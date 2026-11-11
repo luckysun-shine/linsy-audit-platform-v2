@@ -3,7 +3,7 @@ import io
 from openpyxl import Workbook
 
 from app.extensions import db
-from app.models import AuditProject, AuditRecovery, SysPermission, SysRole, SysUser
+from app.models import AuditIssue, AuditProject, AuditRecovery, AuditRectification, AuditRectificationProgress, BizAttachment, SysPermission, SysRole, SysUser
 
 
 def test_admin_can_read_audit_contract_preview(client, auth_headers):
@@ -33,14 +33,14 @@ def test_auditor_is_limited_to_participating_projects(app, client):
     assert all(item["projectCode"] == "SJ2026-14" for item in data["issues"])
 
 
-def test_contract_actions_validate_and_do_not_persist(client, auth_headers):
+def test_contract_actions_validate_and_persist(client, auth_headers):
     project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
         "name": "供应链专项审计", "type": "专项审计", "level": "A", "source": "年度计划",
         "departments": "供应链中心", "owner": "测试管理员", "startDate": "2026-11-10",
         "endDate": "2026-12-20", "summary": "核查供应链结算及价格管理。",
     })
     assert project.status_code == 200
-    assert project.get_json()["data"]["persisted"] is False
+    assert project.get_json()["data"]["persisted"] is True
     assert project.get_json()["data"]["record"]["statusCode"] == "draft"
 
     issue = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
@@ -59,6 +59,36 @@ def test_contract_actions_validate_and_do_not_persist(client, auth_headers):
     assert closure.status_code == 200
     assert closure.get_json()["data"]["canClose"] is False
     assert closure.get_json()["data"]["blockerCount"] >= 2
+
+
+def test_online_audit_chain_is_persisted(app, client, auth_headers):
+    project_response = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name": "线上审计闭环测试", "type": "专项审计", "level": "B", "source": "临时安排",
+        "departments": "测试部门", "owner": "测试管理员", "startDate": "2026-11-11",
+        "endDate": "2026-12-31", "summary": "验证线上项目、问题、整改和进度完整落库。",
+    })
+    project_code = project_response.get_json()["data"]["record"]["code"]
+    issue_response = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
+        "projectCode": project_code, "summary": "测试问题", "risk": "H", "foundAt": "2026-11-11",
+    })
+    issue_code = issue_response.get_json()["data"]["record"]["code"]
+    assert issue_response.get_json()["data"]["persisted"] is True
+    client.post(f"/api/v2/audit/contracts/issues/{issue_code}/confirm", headers=auth_headers, json={
+        "auditor": "测试管理员", "riskL1": "运营管理", "riskL2": "流程执行", "department": "测试部门", "detail": "测试详情",
+    })
+    task_response = client.post(f"/api/v2/audit/contracts/issues/{issue_code}/rectification", headers=auth_headers, json={
+        "title": "完成测试整改", "owner": "测试部门", "auditor": "测试管理员", "dueDate": "2026-12-20", "rectificationType": "流程整改",
+    })
+    task_code = task_response.get_json()["data"]["record"]["code"]
+    progress_response = client.post("/api/v2/audit/contracts/rectifications/progress", headers=auth_headers, json={
+        "taskCode": task_code, "content": "整改已启动。",
+    })
+    assert progress_response.get_json()["data"]["persisted"] is True
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count(AuditProject.id)).where(AuditProject.code == project_code)) == 1
+        assert db.session.scalar(db.select(db.func.count(AuditIssue.id)).where(AuditIssue.code == issue_code)) == 1
+        assert db.session.scalar(db.select(db.func.count(AuditRectification.id)).where(AuditRectification.code == task_code)) == 1
+        assert db.session.scalar(db.select(db.func.count(AuditRectificationProgress.id)).where(AuditRectificationProgress.task_code == task_code)) == 1
 
 
 def test_contract_rejects_invalid_dates_and_risk(client, auth_headers):
@@ -199,16 +229,21 @@ def test_batch_rectification_returns_per_item_result(client, auth_headers):
     assert data["results"][1]["errorCode"] == "INVALID_STATUS_TRANSITION"
 
 
-def test_attachment_preview_versions_without_saving_file(client, auth_headers):
+def test_attachment_versions_are_saved(client, auth_headers):
     response = client.post("/api/v2/audit/contracts/attachments/preview", headers=auth_headers, data={
         "file": (io.BytesIO(b"%PDF-1.4 preview evidence"), "整改确认单.pdf"),
         "objectType": "recovery", "objectCode": "WS2026-002", "category": "成果依据", "currentVersion": "2",
     }, content_type="multipart/form-data")
     assert response.status_code == 200
     data = response.get_json()["data"]
-    assert data["persisted"] is False
-    assert data["record"]["version"] == 3
-    assert data["record"]["parentVersion"] == 2
+    assert data["persisted"] is True
+    assert data["record"]["version"] == 1
+    assert data["record"]["parentVersion"] is None
+    second = client.post("/api/v2/audit/contracts/attachments/preview", headers=auth_headers, data={
+        "file": (io.BytesIO(b"%PDF-1.4 second version"), "整改确认单.pdf"),
+        "objectType": "recovery", "objectCode": "WS2026-002", "category": "成果依据", "currentVersion": "1",
+    }, content_type="multipart/form-data").get_json()["data"]["record"]
+    assert second["version"] == 2 and second["parentVersion"] == 1
 
 
 def test_import_confirmation_only_generates_migration_ticket(client, auth_headers):

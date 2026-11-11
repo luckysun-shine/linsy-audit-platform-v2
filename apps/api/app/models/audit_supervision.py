@@ -22,8 +22,8 @@ class AuditProject(TimestampMixin, db.Model):
     direct_recovery = db.Column(db.Numeric(20, 2), nullable=False, default=0)
     cost_recovery = db.Column(db.Numeric(20, 2), nullable=False, default=0)
     raw_json = db.Column(db.JSON, nullable=False)
-    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), nullable=False, index=True)
-    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), nullable=False, unique=True)
+    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), index=True)
+    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), unique=True)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
 
 
@@ -47,8 +47,8 @@ class AuditIssue(TimestampMixin, db.Model):
     loss_amount = db.Column(db.Numeric(20, 2), nullable=False, default=0)
     recoverable_amount = db.Column(db.Numeric(20, 2), nullable=False, default=0)
     raw_json = db.Column(db.JSON, nullable=False)
-    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), nullable=False, index=True)
-    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), nullable=False, unique=True)
+    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), index=True)
+    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), unique=True)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
 
 
@@ -81,8 +81,8 @@ class AuditRectification(TimestampMixin, db.Model):
     monthly_recovery = db.Column(db.Numeric(20, 2), nullable=False, default=0)
     notes = db.Column(db.Text)
     raw_json = db.Column(db.JSON, nullable=False)
-    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), nullable=False, index=True)
-    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), nullable=False, unique=True)
+    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), index=True)
+    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), unique=True)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
 
 
@@ -117,8 +117,8 @@ class SupervisionCase(TimestampMixin, db.Model):
     documents_json = db.Column(db.JSON, nullable=False, default=list)
     activities_json = db.Column(db.JSON, nullable=False, default=list)
     raw_header_json = db.Column(db.JSON, nullable=False)
-    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), nullable=False, index=True)
-    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), nullable=False)
+    source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), index=True)
+    source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"))
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
 
 
@@ -140,6 +140,30 @@ class AuditRecovery(TimestampMixin, db.Model):
     confirmed_at = db.Column(db.Date)
     activity_json = db.Column(db.JSON, nullable=False, default=list)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class AuditRectificationProgress(TimestampMixin, db.Model):
+    __tablename__ = "v2_audit_rectification_progress"
+
+    task_id = db.Column(db.String(36), db.ForeignKey("v2_audit_rectification.id", ondelete="CASCADE"), nullable=False, index=True)
+    task_code = db.Column(db.String(64), nullable=False, index=True)
+    content = db.Column(db.Text, nullable=False)
+    attachments_json = db.Column(db.JSON, nullable=False, default=list)
+    operator_id = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+    operator_name = db.Column(db.String(255), nullable=False)
+
+
+class SupervisionCaseTimeline(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_case_timeline"
+
+    case_id = db.Column(db.String(36), db.ForeignKey("v2_supervision_case.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_code = db.Column(db.String(64), nullable=False, index=True)
+    event_type = db.Column(db.String(64), nullable=False, default="progress", index=True)
+    title = db.Column(db.String(255), nullable=False)
+    content = db.Column(db.Text, nullable=False)
+    attachment_count = db.Column(db.Integer, nullable=False, default=0)
+    operator_id = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+    operator_name = db.Column(db.String(255), nullable=False)
 
 
 class SupervisionClue(TimestampMixin, db.Model):

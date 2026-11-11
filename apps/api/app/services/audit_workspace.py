@@ -6,10 +6,16 @@ import hashlib
 from pathlib import Path
 import re
 from collections import Counter
+from uuid import uuid4
+
+from flask import current_app
 
 from app.common.errors import AppError
 from app.extensions import db
-from app.models import AuditIssue, AuditProject, AuditRecovery, AuditRectification
+from app.models import (
+    AuditIssue, AuditProject, AuditRecovery, AuditRectification, AuditRectificationProgress,
+    BizAttachment,
+)
 
 
 PROJECTS = [
@@ -119,14 +125,14 @@ class AuditWorkspaceService:
             recovery_models = [item for item in recovery_models if item.project_code in allowed or item.auditor == name]
         issues_by_project = Counter(item.project_code for item in issue_models)
         tasks_by_project = Counter(item.project_code for item in task_models)
-        completed_by_project = Counter(item.project_code for item in task_models if item.status == "整改闭环")
+        completed_by_project = Counter(item.project_code for item in task_models if item.status in {"整改闭环", "已完成"})
         projects = []
         for item in project_models:
             task_count = tasks_by_project[item.code]
             completed = completed_by_project[item.code]
             closed = item.status in {"结项", "已结项"}
             projects.append({
-                "code": item.code, "name": item.name, "statusCode": "closed" if closed else "active",
+                "code": item.code, "name": item.name, "statusCode": "closed" if closed else "draft" if item.status == "草稿" else "active",
                 "status": "已结项" if closed else item.status, "owner": item.owner or "", "members": item.members or "",
                 "type": item.project_type or "", "level": item.level or "", "source": item.source or "",
                 "departments": item.departments or "", "taskCount": task_count, "completedTasks": completed,
@@ -142,9 +148,11 @@ class AuditWorkspaceService:
             "riskL3": item.risk_l3 or "", "department": "、".join(filter(None, [item.department_l1, item.department_l2])),
             "summary": item.summary, "detail": item.detail or "", "risk": item.risk_level or "M",
             "date": item.found_at.isoformat() if item.found_at else "", "loss": float(item.loss_amount or 0),
-            "recoverable": float(item.recoverable_amount or 0), "status": "confirmed",
+            "recoverable": float(item.recoverable_amount or 0), "status": (item.raw_json or {}).get("status", "confirmed"),
         } for item in issue_models]
-        task_status = {"整改闭环": ("completed", "已完成", 100), "整改跟进": ("in_progress", "进行中", 50),
+        task_status = {"整改闭环": ("completed", "已完成", 100), "已完成": ("completed", "已完成", 100),
+                       "整改跟进": ("in_progress", "进行中", 50), "进行中": ("in_progress", "进行中", 50),
+                       "待复核": ("reviewing", "待复核", 90), "待开始": ("pending", "待开始", 0),
                        "整改中止": ("cancelled", "已取消", 0), "": ("pending", "待开始", 0)}
         tasks = []
         for item in task_models:
@@ -169,8 +177,14 @@ class AuditWorkspaceService:
         for item in recoveries:
             row = months.setdefault(item["period"], {"month": item["period"], "direct": 0, "cost": 0})
             row[item["type"]] += item["amount"]
+        allowed_codes = {item["code"] for item in projects + issues + tasks + recoveries}
+        attachment_models = db.session.scalars(db.select(BizAttachment).where(
+            BizAttachment.business_type.in_(["audit_project", "audit_issue", "audit_rectification", "audit_recovery"]),
+            BizAttachment.deleted_at.is_(None),
+        ).order_by(BizAttachment.created_at.desc())).all()
+        attachments = [self._attachment_record(item) for item in attachment_models if item.business_id in allowed_codes]
         return {"source": "database", "migrationPending": False, "scope": "all" if self._can_view_all() else "self",
-                "projects": projects, "issues": issues, "tasks": tasks, "recoveries": recoveries, "attachments": [],
+                "projects": projects, "issues": issues, "tasks": tasks, "recoveries": recoveries, "attachments": attachments,
                 "recoveryMonths": [months[key] for key in sorted(months)], "summary": self._summary(projects, issues, tasks),
                 "workflow": {"project": ["draft", "active", "closing", "closed", "cancelled"],
                              "issue": ["pending_detail", "confirmed", "rectifying", "closed"],
@@ -188,11 +202,20 @@ class AuditWorkspaceService:
         if end < start:
             raise AppError("VALIDATION_ERROR", "计划结项日期不能早于立项日期", 422)
         year = start.year
-        numbers = [int(match.group(1)) for item in PROJECTS
-                   if (match := re.fullmatch(rf"SJ{year}-(\d+)", item["code"]))]
+        stored = db.session.scalars(db.select(AuditProject.code).where(AuditProject.code.like(f"SJ{year}-%"))).all()
+        numbers = [int(match.group(1)) for code in [*[item["code"] for item in PROJECTS], *stored]
+                   if (match := re.fullmatch(rf"SJ{year}-(\d+)", code))]
         code = f"SJ{year}-{max(numbers, default=0) + 1:02d}"
-        return {"persisted": False, "record": {
-            "code": code, "name": str(data["name"]).strip(), "status": "草稿", "statusCode": "draft",
+        project = AuditProject(
+            code=code, name=str(data["name"]).strip(), status="草稿", owner=str(data["owner"]).strip(),
+            members=str(data.get("members") or "").strip(), project_type=str(data["type"]), level=str(data["level"]),
+            source=str(data["source"]), departments=str(data["departments"]).strip(), start_date=start,
+            planned_end_date=end, summary=str(data["summary"]).strip(), raw_json={"origin": "online"},
+            created_by=self.actor.id,
+        )
+        db.session.add(project); db.session.commit()
+        return {"persisted": True, "record": {
+            "code": code, "name": project.name, "status": "草稿", "statusCode": "draft",
             "owner": str(data["owner"]).strip(), "members": str(data.get("members") or "").strip(),
             "type": data["type"], "level": data["level"], "source": data["source"],
             "departments": str(data["departments"]).strip(), "assistDepartments": str(data.get("assistDepartments") or "").strip(),
@@ -203,7 +226,9 @@ class AuditWorkspaceService:
 
     def quick_issue(self, data: dict) -> dict:
         self._required(data, {"projectCode": "归属项目", "summary": "问题概要", "risk": "风险等级", "foundAt": "发现日期"})
-        project = next((item for item in PROJECTS if item["code"] == data["projectCode"]), None)
+        project_model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == str(data["projectCode"])))
+        project = ({"code": project_model.code, "name": project_model.name} if project_model else
+                   next((item for item in PROJECTS if item["code"] == data["projectCode"]), None))
         if not project:
             raise AppError("AUDIT_PROJECT_NOT_FOUND", "归属审计项目不存在", 404)
         summary = str(data["summary"]).strip()
@@ -212,10 +237,17 @@ class AuditWorkspaceService:
         if data["risk"] not in {"H", "M", "L"}:
             raise AppError("VALIDATION_ERROR", "风险等级仅支持 H、M、L", 422)
         found_at = self._date(data["foundAt"], "发现日期")
-        numbers = [int(item["code"][-2:]) for item in ISSUES
-                   if item["projectCode"] == project["code"] and item["code"][-2:].isdigit()]
+        stored = db.session.scalars(db.select(AuditIssue.code).where(AuditIssue.project_code == project["code"])).all()
+        numbers = [int(code[-2:]) for code in [*[item["code"] for item in ISSUES if item["projectCode"] == project["code"]], *stored]
+                   if code[-2:].isdigit()]
         code = f'{project["code"]}{max(numbers, default=0) + 1:02d}'
-        return {"persisted": False, "record": {
+        if project_model:
+            issue_model = AuditIssue(code=code, project_id=project_model.id, project_code=project_model.code,
+                project_name=project_model.name, auditor=self.actor.name, risk_l1="待完善", risk_l2="待完善",
+                department_l1="待完善", summary=summary, detail="", risk_level=str(data["risk"]), found_at=found_at,
+                raw_json={"origin": "online", "status": "pending_detail"}, created_by=self.actor.id)
+            db.session.add(issue_model); db.session.commit()
+        return {"persisted": bool(project_model), "record": {
             "code": code, "projectCode": project["code"], "projectName": project["name"],
             "auditor": self.actor.name, "riskL1": "待完善", "riskL2": "待完善", "department": "待完善",
             "summary": summary, "detail": "", "risk": data["risk"], "date": found_at.isoformat(),
@@ -223,7 +255,10 @@ class AuditWorkspaceService:
         }}
 
     def confirm_issue(self, issue_code: str, data: dict) -> dict:
-        issue = next((item for item in ISSUES if item["code"] == issue_code), None)
+        issue_model = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == issue_code))
+        issue = ({"code": issue_model.code, "projectCode": issue_model.project_code, "projectName": issue_model.project_name,
+                  "summary": issue_model.summary, "risk": issue_model.risk_level, "date": issue_model.found_at.isoformat() if issue_model.found_at else ""}
+                 if issue_model else next((item for item in ISSUES if item["code"] == issue_code), None))
         if not issue:
             raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
         self._required(data, {"auditor": "审计人员", "riskL1": "一级风险类型", "riskL2": "二级风险类型",
@@ -236,10 +271,18 @@ class AuditWorkspaceService:
                        "department": str(data["department"]).strip(), "detail": str(data["detail"]).strip(),
                        "loss": loss, "recoverable": recoverable, "remark": str(data.get("remark") or "").strip(),
                        "status": "confirmed", "detailCompletedAt": datetime.now(timezone.utc).isoformat()})
-        return {"persisted": False, "record": record}
+        if issue_model:
+            issue_model.auditor=record["auditor"]; issue_model.risk_l1=record["riskL1"]; issue_model.risk_l2=record["riskL2"]
+            issue_model.risk_l3=record["riskL3"]; issue_model.department_l1=record["department"]; issue_model.detail=record["detail"]
+            issue_model.loss_amount=loss; issue_model.recoverable_amount=recoverable
+            issue_model.raw_json={**(issue_model.raw_json or {}), "status": "confirmed", "remark": record["remark"]}
+            db.session.commit()
+        return {"persisted": bool(issue_model), "record": record}
 
     def issue_to_rectification(self, issue_code: str, data: dict) -> dict:
-        issue = next((item for item in ISSUES if item["code"] == issue_code), None)
+        issue_model = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == issue_code))
+        issue = ({"code": issue_model.code, "projectCode": issue_model.project_code, "projectName": issue_model.project_name,
+                  "risk": issue_model.risk_level} if issue_model else next((item for item in ISSUES if item["code"] == issue_code), None))
         if not issue:
             raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
         self._required(data, {"title": "整改任务项", "owner": "业务整改负责人", "auditor": "审计跟进人",
@@ -248,12 +291,21 @@ class AuditWorkspaceService:
         if due < date.today():
             raise AppError("VALIDATION_ERROR", "预计完成日期不能早于今天", 422)
         numbers = []
-        for item in TASKS:
-            match = re.fullmatch(re.escape(issue["projectCode"]) + r"ZG(\d+)", item["code"])
+        stored = db.session.scalars(db.select(AuditRectification.code).where(AuditRectification.project_code == issue["projectCode"])).all()
+        for item_code in [*[item["code"] for item in TASKS], *stored]:
+            match = re.fullmatch(re.escape(issue["projectCode"]) + r"ZG(\d+)", item_code)
             if match:
                 numbers.append(int(match.group(1)))
         code = f'{issue["projectCode"]}ZG{max(numbers, default=0) + 1:02d}'
-        return {"persisted": False, "record": {
+        if issue_model:
+            task_model = AuditRectification(code=code, project_id=issue_model.project_id, project_code=issue_model.project_code,
+                project_name=issue_model.project_name, title=str(data["title"]).strip(), owner=str(data["owner"]).strip(),
+                collaborators=str(data.get("collaborators") or "").strip(), auditor=str(data["auditor"]).strip(),
+                rectification_type=str(data["rectificationType"]), risk_level=issue_model.risk_level,
+                issue_codes_json=[issue_code], due_date=due, status="待开始", raw_json={"origin": "online"}, created_by=self.actor.id)
+            issue_model.raw_json={**(issue_model.raw_json or {}), "status": "rectifying"}
+            db.session.add(task_model); db.session.commit()
+        return {"persisted": bool(issue_model), "record": {
             "code": code, "projectCode": issue["projectCode"], "projectName": issue["projectName"],
             "title": str(data["title"]).strip(), "owner": str(data["owner"]).strip(),
             "auditor": str(data["auditor"]).strip(), "dueDate": due.isoformat(), "status": "待开始",
@@ -262,7 +314,15 @@ class AuditWorkspaceService:
         }}
 
     def transition_rectification(self, task_code: str, data: dict) -> dict:
-        task = next((item for item in TASKS if item["code"] == task_code), None)
+        task_model = db.session.scalar(db.select(AuditRectification).where(AuditRectification.code == task_code))
+        status_to_code = {"待开始": "pending", "整改跟进": "in_progress", "进行中": "in_progress", "待复核": "reviewing",
+                          "整改闭环": "completed", "已完成": "completed", "整改中止": "cancelled"}
+        task = ({"code": task_model.code, "projectCode": task_model.project_code, "projectName": task_model.project_name or "",
+                 "title": task_model.title, "owner": task_model.owner or "", "auditor": task_model.auditor or "",
+                 "dueDate": task_model.due_date.isoformat() if task_model.due_date else "", "status": status_to_code.get(task_model.status, "in_progress"),
+                 "progress": 100 if task_model.status in {"整改闭环", "已完成"} else 50,
+                 "risk": task_model.risk_level or "M", "issueCodes": task_model.issue_codes_json or []}
+                if task_model else next((item for item in TASKS if item["code"] == task_code), None))
         if not task:
             raise AppError("AUDIT_TASK_NOT_FOUND", "整改任务不存在", 404)
         action = str(data.get("action") or "")
@@ -279,7 +339,9 @@ class AuditWorkspaceService:
             if new_due <= old_due:
                 raise AppError("VALIDATION_ERROR", "延期完成日期必须晚于原计划完成日期", 422)
             self._required(data, {"reason": "延期原因"})
-            return {"persisted": False, "record": {**deepcopy(task), "dueDate": new_due.isoformat(),
+            if task_model:
+                task_model.due_date = new_due; task_model.notes = str(data["reason"]); db.session.commit()
+            return {"persisted": bool(task_model), "record": {**deepcopy(task), "dueDate": new_due.isoformat(),
                     "status": STATUS_LABELS.get(status, status), "statusCode": status},
                     "event": {"action": action, "operator": self.actor.name, "note": data["reason"]}}
         if action not in transitions:
@@ -292,7 +354,12 @@ class AuditWorkspaceService:
             self._required(data, {"note": "完成说明" if action == "request_complete" else "退回原因"})
         record = {**deepcopy(task), "status": label, "statusCode": target,
                   "progress": 100 if target == "completed" else max(task["progress"], 90) if target == "reviewing" else task["progress"]}
-        return {"persisted": False, "record": record,
+        if task_model:
+            task_model.status = label
+            task_model.completed_at = date.today() if target == "completed" else None
+            task_model.completion_note = str(data.get("note") or task_model.completion_note or "")
+            db.session.commit()
+        return {"persisted": bool(task_model), "record": record,
                 "event": {"action": action, "operator": self.actor.name, "note": str(data.get("note") or "")}}
 
     def batch_transition_rectifications(self, data: dict) -> dict:
@@ -310,11 +377,11 @@ class AuditWorkspaceService:
                        "newDueDate": data.get("newDueDate")}
             try:
                 result = self.transition_rectification(code, payload)
-                results.append({"code": code, "success": True, "record": result["record"], "event": result["event"]})
+                results.append({"code": code, "success": True, "persisted": result["persisted"], "record": result["record"], "event": result["event"]})
             except AppError as error:
                 results.append({"code": code, "success": False, "errorCode": error.code, "message": error.message})
         success_count = sum(item["success"] for item in results)
-        return {"persisted": False, "action": action, "totalCount": len(results), "successCount": success_count,
+        return {"persisted": all(item["success"] and item.get("persisted") for item in results), "action": action, "totalCount": len(results), "successCount": success_count,
                 "errorCount": len(results) - success_count, "results": results}
 
     def validate_recovery(self, data: dict) -> dict:
@@ -417,13 +484,23 @@ class AuditWorkspaceService:
             raise AppError("EMPTY_FILE", "附件内容为空", 422)
         if len(content) > 20 * 1024 * 1024:
             raise AppError("FILE_TOO_LARGE", "单个附件不能超过 20 MB", 422)
-        version = int(data.get("currentVersion") or 0) + 1
         digest = hashlib.sha256(content).hexdigest()
-        return {"persisted": False, "record": {"id": f"preview-att-{digest[:12]}", "objectType": data["objectType"],
-                "objectCode": str(data["objectCode"]), "category": str(data["category"]), "name": original_name,
-                "mimeType": file.mimetype or "application/octet-stream", "size": len(content), "sha256": digest,
-                "version": version, "parentVersion": version - 1 if version > 1 else None, "uploader": self.actor.name,
-                "uploadedAt": datetime.now(timezone.utc).isoformat()}}
+        business_type = f'audit_{data["objectType"]}'
+        previous = db.session.scalar(db.select(BizAttachment).where(
+            BizAttachment.business_type == business_type, BizAttachment.business_id == str(data["objectCode"]),
+            BizAttachment.category == str(data["category"]), BizAttachment.deleted_at.is_(None),
+        ).order_by(BizAttachment.version.desc()))
+        version = (previous.version if previous else 0) + 1
+        storage_key = f"{business_type}/{uuid4().hex}.{extension}"
+        root = Path(current_app.config["UPLOAD_ROOT"]).resolve(); target = (root / storage_key).resolve()
+        if root not in target.parents: raise AppError("INVALID_FILE_PATH", "附件路径无效", 400)
+        target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(content)
+        model = BizAttachment(business_type=business_type, business_id=str(data["objectCode"]), original_name=original_name,
+            storage_key=storage_key, mime_type=file.mimetype or "application/octet-stream", size=len(content), sha256=digest,
+            category=str(data["category"]), version=version, parent_id=previous.id if previous else None,
+            metadata_json={"uploaderName": self.actor.name}, uploader_id=self.actor.id)
+        db.session.add(model); db.session.commit()
+        return {"persisted": True, "record": self._attachment_record(model)}
 
     def confirm_import_plan(self, data: dict) -> dict:
         self._required(data, {"originalName": "文件名", "totalCount": "明细总数", "sheetCount": "工作表数量"})
@@ -447,28 +524,47 @@ class AuditWorkspaceService:
 
     def add_progress(self, data: dict) -> dict:
         self._required(data, {"taskCode": "整改任务", "content": "进度说明"})
-        task = next((item for item in TASKS if item["code"] == data["taskCode"]), None)
+        task_model = db.session.scalar(db.select(AuditRectification).where(AuditRectification.code == str(data["taskCode"])))
+        task = ({"code": task_model.code} if task_model else next((item for item in TASKS if item["code"] == data["taskCode"]), None))
         if not task:
             raise AppError("AUDIT_TASK_NOT_FOUND", "整改任务不存在", 404)
         content = str(data["content"]).strip()
         if len(content) > 500:
             raise AppError("VALIDATION_ERROR", "进度说明不能超过 500 字", 422)
-        event = {"id": f'preview-{task["code"]}-{int(datetime.now().timestamp())}', "taskCode": task["code"],
+        progress = AuditRectificationProgress(task_id=task_model.id, task_code=task_model.code, content=content,
+            attachments_json=data.get("attachments") or [], operator_id=self.actor.id, operator_name=self.actor.name) if task_model else None
+        if progress: db.session.add(progress); db.session.commit()
+        event = {"id": progress.id if progress else f'preview-{task["code"]}-{int(datetime.now().timestamp())}', "taskCode": task["code"],
                  "operator": self.actor.name, "content": content,
-                 "createdAt": datetime.now(timezone.utc).isoformat(), "attachments": data.get("attachments") or []}
-        return {"persisted": False, "record": event}
+                 "createdAt": progress.created_at.replace(tzinfo=timezone.utc).isoformat() if progress else datetime.now(timezone.utc).isoformat(), "attachments": data.get("attachments") or []}
+        return {"persisted": bool(progress), "record": event}
 
     def closure_check(self, project_code: str) -> dict:
-        project = next((item for item in PROJECTS if item["code"] == project_code), None)
+        project_model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == project_code))
+        project = ({"code": project_model.code} if project_model else next((item for item in PROJECTS if item["code"] == project_code), None))
         if not project:
             raise AppError("AUDIT_PROJECT_NOT_FOUND", "审计项目不存在", 404)
-        issue_blockers = [{"type": "issue", "code": item["code"], "title": item["summary"], "reason": "问题尚未关闭"}
-                          for item in ISSUES if item["projectCode"] == project_code and item["status"] != "closed"]
-        task_blockers = [{"type": "rectification", "code": item["code"], "title": item["title"], "reason": "整改任务尚未完成"}
-                         for item in TASKS if item["projectCode"] == project_code and item["status"] not in {"completed", "cancelled"}]
+        if project_model:
+            issue_rows = db.session.scalars(db.select(AuditIssue).where(AuditIssue.project_code == project_code)).all()
+            task_rows = db.session.scalars(db.select(AuditRectification).where(AuditRectification.project_code == project_code)).all()
+            issue_blockers = [{"type":"issue","code":item.code,"title":item.summary,"reason":"问题尚未关闭"} for item in issue_rows if (item.raw_json or {}).get("status") != "closed"]
+            task_blockers = [{"type":"rectification","code":item.code,"title":item.title,"reason":"整改任务尚未完成"} for item in task_rows if item.status not in {"整改闭环","已完成","整改中止"}]
+        else:
+            issue_blockers = [{"type": "issue", "code": item["code"], "title": item["summary"], "reason": "问题尚未关闭"} for item in ISSUES if item["projectCode"] == project_code and item["status"] != "closed"]
+            task_blockers = [{"type": "rectification", "code": item["code"], "title": item["title"], "reason": "整改任务尚未完成"} for item in TASKS if item["projectCode"] == project_code and item["status"] not in {"completed", "cancelled"}]
         blockers = issue_blockers + task_blockers
         return {"projectCode": project_code, "canClose": not blockers, "blockerCount": len(blockers),
-                "blockers": blockers, "checkedAt": datetime.now(timezone.utc).isoformat(), "persisted": False}
+                "blockers": blockers, "checkedAt": datetime.now(timezone.utc).isoformat(), "persisted": bool(project_model)}
+
+    @staticmethod
+    def _attachment_record(item: BizAttachment) -> dict:
+        object_type = item.business_type.removeprefix("audit_")
+        return {"id": item.id, "objectType": object_type, "objectCode": item.business_id,
+                "category": item.category, "name": item.original_name, "mimeType": item.mime_type,
+                "size": item.size, "sha256": item.sha256, "version": item.version,
+                "parentVersion": item.version - 1 if item.parent_id else None,
+                "uploader": (item.metadata_json or {}).get("uploaderName", ""),
+                "uploadedAt": item.created_at.replace(tzinfo=timezone.utc).isoformat(), "persisted": True}
 
     @staticmethod
     def _required(data: dict, fields: dict[str, str]) -> None:

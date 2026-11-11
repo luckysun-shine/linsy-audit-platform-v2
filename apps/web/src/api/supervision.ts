@@ -10,9 +10,9 @@ interface Envelope<T>{code:string;message:string;data:T}
 export const supervisionRepository={
   workspace:()=>request.get<unknown,Envelope<SupervisionWorkspace>>('/v2/supervision/workspace',{silentError:true} as any),
   dashboard:(mode:'audit'|'inspection')=>request.get<unknown,Envelope<Record<string,unknown>>>(`/v2/supervision/dashboard/${mode}`),
-  validateCase:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:false;record:SupervisionCase}>>('/v2/supervision/contracts/cases/validate',data),
-  transitionCase:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:false;record:SupervisionCase;event:Record<string,unknown>}>>(`/v2/supervision/contracts/cases/${encodeURIComponent(code)}/transition`,data),
-  addCaseTimeline:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:false;record:{title:string;content:string;user:string;time:string}}>>(`/v2/supervision/contracts/cases/${encodeURIComponent(code)}/timeline`,data),
+  validateCase:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionCase}>>('/v2/supervision/contracts/cases/validate',data),
+  transitionCase:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionCase;event:Record<string,unknown>}>>(`/v2/supervision/contracts/cases/${encodeURIComponent(code)}/transition`,data),
+  addCaseTimeline:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:{title:string;content:string;user:string;time:string}}>>(`/v2/supervision/contracts/cases/${encodeURIComponent(code)}/timeline`,data),
   validateClue:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionClue}>>('/v2/supervision/contracts/clues/validate',data),
   transitionClue:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionClue;event:Record<string,unknown>}>>(`/v2/supervision/contracts/clues/${encodeURIComponent(code)}/transition`,data),
   validateVisit:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionVisit}>>('/v2/supervision/contracts/visits/validate',data),

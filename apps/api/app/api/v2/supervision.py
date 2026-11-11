@@ -78,12 +78,12 @@ def import_rollback(batch_id: str):
 
 @supervision_bp.post("/contracts/cases/validate")
 @permission_required("supervision:workspace:write")
-def validate_case(): return success(SupervisionWorkspaceService(current_user()).validate_case(payload()), "案件信息校验通过")
+def validate_case(): return success(SupervisionWorkspaceService(current_user()).validate_case(payload()), "监察案件已保存")
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/transition")
 @permission_required("supervision:workspace:write")
-def transition_case(case_code: str): return success(SupervisionWorkspaceService(current_user()).transition_case(case_code, payload()), "案件流转校验通过")
+def transition_case(case_code: str): return success(SupervisionWorkspaceService(current_user()).transition_case(case_code, payload()), "案件状态已更新")
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/timeline")

@@ -122,13 +122,19 @@ class BizAttachment(TimestampMixin, db.Model):
     mime_type = db.Column(db.String(128), nullable=False)
     size = db.Column(db.Integer, nullable=False)
     sha256 = db.Column(db.String(64), nullable=False)
+    category = db.Column(db.String(64), nullable=False, default="其他材料", index=True)
+    version = db.Column(db.Integer, nullable=False, default=1)
+    parent_id = db.Column(db.String(36), db.ForeignKey("v2_biz_attachment.id"), index=True)
+    metadata_json = db.Column(db.JSON, nullable=False, default=dict)
     uploader_id = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
     deleted_at = db.Column(db.DateTime)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "businessType": self.business_type, "businessId": self.business_id,
                 "name": self.original_name, "mimeType": self.mime_type, "size": self.size,
-                "sha256": self.sha256, "uploaderId": self.uploader_id, "createdAt": self.created_at.isoformat()}
+                "sha256": self.sha256, "category": self.category, "version": self.version,
+                "parentId": self.parent_id, "metadata": self.metadata_json or {},
+                "uploaderId": self.uploader_id, "createdAt": self.created_at.isoformat()}
 
 
 class BizOperationLog(TimestampMixin, db.Model):

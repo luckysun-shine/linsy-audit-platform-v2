@@ -1,11 +1,11 @@
 <template>
   <section class="attachment-panel">
-    <header><div><h3>附件与版本记录</h3><p>报告、底稿和证据按业务对象留痕；当前仅校验文件并生成版本预览。</p></div><button class="primary" @click="fileInput?.click()">上传新版本</button></header>
+    <header><div><h3>附件与版本记录</h3><p>报告、底稿和证据按业务对象留痕，自动形成可追溯版本链。</p></div><button class="primary" @click="fileInput?.click()">上传新版本</button></header>
     <input ref="fileInput" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.zip" @change="selectFile" />
     <div class="upload-options"><label>附件分类<select v-model="category"><option>审计报告</option><option>审计底稿</option><option>整改证据</option><option>成果依据</option><option>其他材料</option></select></label><small>上传同一业务对象时，自动在当前最高版本上递增。</small></div>
     <div v-if="items.length" class="attachment-list"><article v-for="item in items" :key="item.id"><i>{{ extension(item.name) }}</i><span><b>{{ item.name }}</b><small>{{ item.category }} · {{ sizeLabel(item.size) }} · {{ formatTime(item.uploadedAt) }}</small></span><em>V{{ item.version }}</em><button @click="selected=item">版本详情</button></article></div>
     <div v-else class="empty">暂无附件。上传后会展示文件摘要和版本关系。</div>
-    <aside v-if="selected"><header><b>{{ selected.name }}</b><button @click="selected=null">×</button></header><dl><div><dt>业务对象</dt><dd>{{ selected.objectType }} / {{ selected.objectCode }}</dd></div><div><dt>版本关系</dt><dd>V{{ selected.version }}<template v-if="selected.parentVersion">，基于 V{{ selected.parentVersion }}</template></dd></div><div><dt>上传人</dt><dd>{{ selected.uploader }}</dd></div><div><dt>SHA-256</dt><dd>{{ selected.sha256 }}</dd></div></dl><p>正式迁移后支持下载鉴权、预览、作废及完整版本链；本次文件未保存。</p></aside>
+    <aside v-if="selected"><header><b>{{ selected.name }}</b><button @click="selected=null">×</button></header><dl><div><dt>业务对象</dt><dd>{{ selected.objectType }} / {{ selected.objectCode }}</dd></div><div><dt>版本关系</dt><dd>V{{ selected.version }}<template v-if="selected.parentVersion">，基于 V{{ selected.parentVersion }}</template></dd></div><div><dt>上传人</dt><dd>{{ selected.uploader }}</dd></div><div><dt>SHA-256</dt><dd>{{ selected.sha256 }}</dd></div></dl><p>文件已安全保存；后续版本将自动关联当前版本，下载与删除仍受权限控制。</p></aside>
     <p v-if="busy" class="notice">正在校验文件并计算摘要…</p><p v-if="error" class="failure">{{ error }}</p>
   </section>
 </template>

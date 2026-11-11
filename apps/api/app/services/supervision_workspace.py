@@ -7,7 +7,7 @@ from typing import Any
 
 from app.common.errors import AppError
 from app.extensions import db
-from app.models import SupervisionCase, SupervisionClue, SupervisionVisit
+from app.models import SupervisionCase, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit
 
 
 CASES = [
@@ -86,7 +86,7 @@ class SupervisionWorkspaceService:
             clues = [self._persistent_clue(item) for item in clue_models]
             visits = [self._persistent_visit(item) for item in visit_models]
             if not self._can_view_all():
-                cases = [item for item in cases if self.actor.name in f"{item['lead']}、{item['assistants']}"]
+                cases = [item for item in cases if self._can_access_case(item)]
                 clues = [item for item in clues if item["owner"] == self.actor.name]
                 visits = [item for item in visits if self.actor.name in item["participants"]]
             return {"source": "database", "migrationPending": False, "persisted": True,
@@ -103,7 +103,8 @@ class SupervisionWorkspaceService:
 
     @staticmethod
     def _persistent_case(item: SupervisionCase) -> dict:
-        status_map = {"已结案": ("closed", 6), "待整改": ("penalty_execution", 5),
+        status_map = {"受理登记": ("registered", 0), "待立案": ("pending_filing", 1),
+                      "已结案": ("closed", 6), "待整改": ("penalty_execution", 5), "处罚执行": ("penalty_execution", 5),
                       "调查中": ("investigating", 2), "待发布结论": ("conclusion_review", 4)}
         status_code, stage = status_map.get(item.status, ("registered", 0))
         accepted = item.accepted_at or date.today()
@@ -114,12 +115,13 @@ class SupervisionWorkspaceService:
         risks = [{**value, "dueDate": value.get("dueDate") or "", "department": value.get("department") or ""}
                  for value in (item.risks_json or [])]
         penalties = [{**value, "amount": float(value.get("amount") or 0)} for value in (item.penalties_json or [])]
+        classification = (item.raw_header_json or {}).get("classification", "internal")
         return {"code": item.code, "name": item.name, "source": item.source or "", "category": item.case_type or "其他",
                 "nature": item.nature or "", "line": item.investigation_line or "", "lead": item.lead or "",
                 "assistants": item.assistants or "", "members": [value for value in re.split(r"[,，、]", f"{item.lead or ''}、{item.assistants or ''}") if value],
-                "accessList": [], "acceptDate": accepted.isoformat(), "department": item.department or "",
-                "statusCode": status_code, "status": item.status, "stage": stage, "classification": "internal",
-                "classificationLabel": "内部", "description": item.description or "", "conclusion": item.conclusion or "",
+                "accessList": (item.raw_header_json or {}).get("accessList", []), "acceptDate": accepted.isoformat(), "department": item.department or "",
+                "statusCode": status_code, "status": item.status, "stage": stage, "classification": classification,
+                "classificationLabel": {"internal":"内部","confidential":"机密","secret":"秘密"}.get(classification, "内部"), "description": item.description or "", "conclusion": item.conclusion or "",
                 "suggestion": item.suggestion or "", "objects": objects, "risks": risks, "penalties": penalties,
                 "documents": item.documents_json or [], "activities": item.activities_json or [],
                 "penaltyAmount": float(item.penalty_amount or 0), "directPeople": item.direct_people or 0,
@@ -129,19 +131,28 @@ class SupervisionWorkspaceService:
         self._required(data, {"name": "案件名称", "source": "案件来源", "category": "案件类别", "line": "业务条线",
                               "lead": "主办人", "acceptDate": "受理日期", "department": "涉及部门", "description": "案件描述",
                               "classification": "密级"})
-        self._date(data["acceptDate"], "受理日期")
+        accepted = self._date(data["acceptDate"], "受理日期")
         if data["classification"] not in {"internal", "confidential", "secret"}:
             raise AppError("VALIDATION_ERROR", "案件密级不支持", 422)
-        code = f"JC{date.today().year}{max(int(item['code'][-3:]) for item in CASES) + 1:03d}"
-        record = {"code": code, **data, "classificationLabel": {"internal": "内部", "confidential": "机密", "secret": "秘密"}[data["classification"]],
-                  "members": self._list(data.get("members")) or [data["lead"]], "accessList": self._list(data.get("accessList")) or [data["lead"]],
-                  "statusCode": "registered", "status": CASE_STATUS["registered"], "stage": 0, "conclusion": "", "suggestion": "",
-                  "objects": [], "risks": [], "penalties": [], "documents": [], "activities": [], "penaltyAmount": 0,
-                  "directPeople": 0, "accountabilityPeople": 0, "openedDays": 0}
-        return {"persisted": False, "record": record}
+        year = accepted.year
+        stored = db.session.scalars(db.select(SupervisionCase.code).where(SupervisionCase.code.like(f"JC{year}%"))).all()
+        numbers = [int(match.group(1)) for code in [*[item["code"] for item in CASES], *stored]
+                   if (match := re.fullmatch(rf"JC{year}(\d{{3}})", code))]
+        code = f"JC{year}{max(numbers, default=0) + 1:03d}"
+        members = self._list(data.get("members"))
+        assistants = [name for name in members if name != str(data["lead"]).strip()]
+        model = SupervisionCase(code=code, name=str(data["name"]).strip(), source=str(data["source"]).strip(),
+            case_type=str(data["category"]).strip(), investigation_line=str(data["line"]).strip(), lead=str(data["lead"]).strip(),
+            assistants="、".join(assistants), accepted_at=accepted, description=str(data["description"]).strip(),
+            department=str(data["department"]).strip(), status=CASE_STATUS["registered"], objects_json=[], risks_json=[],
+            penalties_json=[], documents_json=[], activities_json=[], raw_header_json={"origin":"online", "classification":data["classification"], "accessList":self._list(data.get("accessList"))},
+            created_by=self.actor.id)
+        db.session.add(model); db.session.commit()
+        return {"persisted": True, "record": self._persistent_case(model)}
 
     def transition_case(self, case_code: str, data: dict) -> dict:
-        case = self._case(case_code, data)
+        model = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == case_code))
+        case = self._persistent_case(model) if model else self._case(case_code, data)
         current = str(data.get("currentStatus") or case["statusCode"])
         action = str(data.get("action") or "")
         transitions = {"submit_filing": ("registered", "pending_filing"), "approve_filing": ("pending_filing", "investigating"),
@@ -154,13 +165,30 @@ class SupervisionWorkspaceService:
             raise AppError("INVALID_STATUS_TRANSITION", "当前案件状态不能执行该操作", 409, {"current": current, "required": source})
         if action in {"submit_conclusion", "approve_conclusion", "archive", "return_investigation"}:
             self._required(data, {"note": "办理说明"})
+        event = self._event(action, data.get("note"))
         record = {**case, "statusCode": target, "status": CASE_STATUS[target], "stage": 6 if target == "closed" else list(CASE_STATUS).index(target)}
-        return {"persisted": False, "record": record, "event": self._event(action, data.get("note"))}
+        if model:
+            model.status = CASE_STATUS[target]; model.closed_at = date.today() if target == "closed" else None
+            model.activities_json = [*(model.activities_json or []), {"title": CASE_STATUS[target], "content": event["note"] or "案件状态已更新", "user": self.actor.name, "time": event["createdAt"]}]
+            timeline = SupervisionCaseTimeline(case_id=model.id, case_code=model.code, event_type="transition",
+                title=CASE_STATUS[target], content=event["note"] or f"案件流转至{CASE_STATUS[target]}", attachment_count=0,
+                operator_id=self.actor.id, operator_name=self.actor.name)
+            db.session.add(timeline); db.session.commit(); record = self._persistent_case(model)
+        return {"persisted": bool(model), "record": record, "event": event}
 
     def add_case_timeline(self, case_code: str, data: dict) -> dict:
-        self._case(case_code, data)
+        model = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == case_code))
+        if not model: self._case(case_code, data)
         self._required(data, {"title": "记录类型", "content": "办理内容"})
-        return {"persisted": False, "record": {"id": f"CASE-EVENT-{int(datetime.now().timestamp())}", "caseCode": case_code,
+        timeline = SupervisionCaseTimeline(case_id=model.id, case_code=model.code, event_type=str(data.get("eventType") or "progress"),
+            title=str(data["title"]), content=str(data["content"]), attachment_count=int(data.get("attachmentCount") or 0),
+            operator_id=self.actor.id, operator_name=self.actor.name) if model else None
+        if timeline:
+            db.session.add(timeline); db.session.flush()
+            model.activities_json = [{"id":timeline.id, "title":timeline.title, "content":timeline.content, "user":self.actor.name,
+                                      "time":datetime.now(timezone.utc).isoformat(), "attachmentCount":timeline.attachment_count}, *(model.activities_json or [])]
+            db.session.commit()
+        return {"persisted": bool(timeline), "record": {"id": timeline.id if timeline else f"CASE-EVENT-{int(datetime.now().timestamp())}", "caseCode": case_code,
                 "title": str(data["title"]), "content": str(data["content"]), "user": self.actor.name,
                 "time": datetime.now(timezone.utc).isoformat(), "attachmentCount": int(data.get("attachmentCount") or 0)}}
 
@@ -211,7 +239,29 @@ class SupervisionWorkspaceService:
         if action in {"assess_valid", "request_feedback", "close"}: self._required(data, {"note": "办理意见"})
         record = {**clue, "statusCode": target, "status": CLUE_STATUS[target]}
         if action == "assign": record["owner"] = data["owner"]
-        if action == "convert_case": record["caseCode"] = f"PENDING-{clue_code}" if model else f"PREVIEW-{clue_code}"
+        if action == "convert_case":
+            if model and model.case_code:
+                record["caseCode"] = model.case_code
+            elif model:
+                year = date.today().year
+                codes = db.session.scalars(db.select(SupervisionCase.code).where(SupervisionCase.code.like(f"JC{year}%"))).all()
+                numbers = [int(match.group(1)) for code in [*[item["code"] for item in CASES], *codes]
+                           if (match := re.fullmatch(rf"JC{year}(\d{{3}})", code))]
+                case_code = f"JC{year}{max(numbers, default=0) + 1:03d}"
+                case_model = SupervisionCase(code=case_code, name=str(data["caseName"]).strip(), source="举报投诉线索转案",
+                    case_type="线索转案", investigation_line="待完善", lead=model.owner or self.actor.name,
+                    accepted_at=date.today(), description=model.summary, department=model.department or "待完善",
+                    status=CASE_STATUS["registered"], objects_json=[{"type":"线索对象","name":value} for value in (model.related_objects_json or [])],
+                    risks_json=[], penalties_json=[], documents_json=[], activities_json=[{"title":"由线索转为案件","content":str(data["note"]),"user":self.actor.name,"time":datetime.now(timezone.utc).isoformat()}],
+                    raw_header_json={"origin":"clue_conversion","clueCode":model.code,"classification":"confidential" if model.sensitivity == "major" else "internal"},
+                    created_by=self.actor.id)
+                db.session.add(case_model); db.session.flush()
+                db.session.add(SupervisionCaseTimeline(case_id=case_model.id, case_code=case_code, event_type="clue_conversion",
+                    title="由线索转为案件", content=str(data["note"]), attachment_count=0,
+                    operator_id=self.actor.id, operator_name=self.actor.name))
+                record["caseCode"] = case_code
+            else:
+                record["caseCode"] = f"PREVIEW-{clue_code}"
         if action == "request_feedback": record["feedback"] = str(data["note"])
         event = self._event(action, data.get("note"))
         if model:
@@ -281,6 +331,8 @@ class SupervisionWorkspaceService:
                 "rules": ["案件和线索编号唯一", "关联案件必须存在", "日期统一为 YYYY-MM-DD", "附件只迁移索引与校验摘要"]}
 
     def _case(self, code: str, data: dict) -> dict:
+        model = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == code))
+        if model: return self._persistent_case(model)
         case = next((deepcopy(item) for item in CASES if item["code"] == code), None)
         if case: return case
         self._required(data, {"name": "案件名称", "lead": "主办人", "acceptDate": "受理日期", "description": "案件描述"})

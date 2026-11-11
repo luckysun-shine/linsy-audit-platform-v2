@@ -31,19 +31,19 @@ def _payload() -> dict:
 @audit_bp.post("/contracts/projects/validate")
 @permission_required("audit:workspace:write")
 def validate_project():
-    return success(AuditWorkspaceService(current_user()).validate_project(_payload()), "立项信息校验通过")
+    return success(AuditWorkspaceService(current_user()).validate_project(_payload()), "审计项目已保存")
 
 
 @audit_bp.post("/contracts/issues/quick")
 @permission_required("audit:workspace:write")
 def quick_issue():
-    return success(AuditWorkspaceService(current_user()).quick_issue(_payload()), "问题快速登记校验通过")
+    return success(AuditWorkspaceService(current_user()).quick_issue(_payload()), "审计问题已登记")
 
 
 @audit_bp.post("/contracts/rectifications/progress")
 @permission_required("audit:workspace:write")
 def add_progress():
-    return success(AuditWorkspaceService(current_user()).add_progress(_payload()), "整改进度校验通过")
+    return success(AuditWorkspaceService(current_user()).add_progress(_payload()), "整改进度已保存")
 
 
 @audit_bp.post("/contracts/projects/<project_code>/closure-check")
@@ -55,19 +55,19 @@ def closure_check(project_code: str):
 @audit_bp.post("/contracts/issues/<issue_code>/confirm")
 @permission_required("audit:workspace:write")
 def confirm_issue(issue_code: str):
-    return success(AuditWorkspaceService(current_user()).confirm_issue(issue_code, _payload()), "问题信息校验通过")
+    return success(AuditWorkspaceService(current_user()).confirm_issue(issue_code, _payload()), "问题信息已确认")
 
 
 @audit_bp.post("/contracts/issues/<issue_code>/rectification")
 @permission_required("audit:workspace:write")
 def issue_to_rectification(issue_code: str):
-    return success(AuditWorkspaceService(current_user()).issue_to_rectification(issue_code, _payload()), "整改任务校验通过")
+    return success(AuditWorkspaceService(current_user()).issue_to_rectification(issue_code, _payload()), "整改任务已创建")
 
 
 @audit_bp.post("/contracts/rectifications/<task_code>/transition")
 @permission_required("audit:workspace:write")
 def transition_rectification(task_code: str):
-    return success(AuditWorkspaceService(current_user()).transition_rectification(task_code, _payload()), "整改状态校验通过")
+    return success(AuditWorkspaceService(current_user()).transition_rectification(task_code, _payload()), "整改状态已更新")
 
 
 @audit_bp.get("/contracts/import-schema")
@@ -151,4 +151,4 @@ def preview_attachment():
         from app.common.errors import AppError
         raise AppError("VALIDATION_ERROR", "请选择附件", 422)
     data = {key: value for key, value in request.form.items()}
-    return success(AuditWorkspaceService(current_user()).preview_attachment(file, data), "附件版本校验通过")
+    return success(AuditWorkspaceService(current_user()).preview_attachment(file, data), "附件版本已保存")

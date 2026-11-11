@@ -39,7 +39,7 @@ def test_case_timeline_contract(client, auth_headers):
 
 
 from app.extensions import db
-from app.models import SupervisionClue, SupervisionVisit
+from app.models import SupervisionCase, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit
 
 
 def test_clue_creation_and_assignment(app, client, auth_headers):
@@ -59,8 +59,14 @@ def test_clue_creation_and_assignment(app, client, auth_headers):
                            json={"action": "assign", "currentStatus": "pending_assignment", "owner": "何静"})
     assert assigned.status_code == 200
     assert assigned.get_json()["data"]["record"]["owner"] == "何静"
+    converted = client.post(f"/api/v2/supervision/contracts/clues/{code}/transition", headers=auth_headers,
+                            json={"action": "convert_case", "currentStatus": "investigating", "caseName": "门店费用调查案件", "note": "具备立案条件"})
+    case_code = converted.get_json()["data"]["record"]["caseCode"]
+    assert case_code.startswith("JC2026")
     with app.app_context():
         assert db.session.scalar(db.select(db.func.count(SupervisionClue.id))) == 1
+        assert db.session.scalar(db.select(db.func.count(SupervisionCase.id)).where(SupervisionCase.code == case_code)) == 1
+        assert db.session.scalar(db.select(db.func.count(SupervisionCaseTimeline.id)).where(SupervisionCaseTimeline.case_code == case_code)) == 1
 
 
 def test_clue_convert_case_requires_investigation(client, auth_headers):
