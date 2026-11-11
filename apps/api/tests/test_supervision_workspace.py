@@ -39,7 +39,49 @@ def test_case_timeline_contract(client, auth_headers):
 
 
 from app.extensions import db
-from app.models import SupervisionCase, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit
+from app.models import (
+    SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
+    SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
+)
+
+
+def test_case_detail_ledgers_and_master_update_are_persisted(app, client, auth_headers):
+    created = client.post("/api/v2/supervision/contracts/cases/validate", headers=auth_headers, json={
+        "name":"线上案件明细测试", "source":"举报", "category":"员工违规", "line":"运营线", "lead":"何静",
+        "acceptDate":"2026-11-11", "department":"运营中心", "description":"验证案件明细在线闭环", "classification":"internal",
+    }).get_json()["data"]["record"]
+    code = created["code"]
+    updated = client.put(f"/api/v2/supervision/contracts/cases/{code}", headers=auth_headers, json={
+        **created, "lead":"何静", "acceptDate":"2026-11-11", "department":"运营与服务中心", "description":"更新后的案件描述",
+    })
+    assert updated.status_code == 200 and updated.get_json()["data"]["record"]["department"] == "运营与服务中心"
+    obj = client.post(f"/api/v2/supervision/contracts/cases/{code}/objects", headers=auth_headers,
+                      json={"type":"员工", "name":"测试员工", "detail":"运营岗位", "risk":True})
+    assert obj.status_code == 200 and obj.get_json()["data"]["record"]["risk"] is True
+    risk = client.post(f"/api/v2/supervision/contracts/cases/{code}/risks", headers=auth_headers, json={
+        "type":"流程执行风险", "urgent":True, "description":"审批流程未完整执行", "action":"补齐审批并复核",
+        "department":"运营与服务中心", "dueDate":"2026-12-20",
+    }).get_json()["data"]["record"]
+    completed = client.post(f"/api/v2/supervision/contracts/cases/{code}/risks/{risk['code']}/transition", headers=auth_headers,
+                            json={"action":"complete", "note":"整改证据已复核"})
+    assert completed.status_code == 200 and completed.get_json()["data"]["record"]["status"] == "已完成"
+    penalty = client.post(f"/api/v2/supervision/contracts/cases/{code}/penalties", headers=auth_headers, json={
+        "name":"测试员工", "type":"员工", "suggestion":"书面警告", "actual":"书面警告", "amount":500,
+        "status":"已执行", "directPeople":1, "accountabilityPeople":1,
+    })
+    assert penalty.status_code == 200 and penalty.get_json()["data"]["case"]["penaltyAmount"] == 500
+    document = client.post(f"/api/v2/supervision/contracts/cases/{code}/documents", headers=auth_headers, json={
+        "type":"案件报告", "name":"线上案件调查报告.pdf", "category":"案件报告", "status":"已归档",
+    })
+    assert document.status_code == 200 and document.get_json()["data"]["record"]["version"] == 1
+    workspace = client.get("/api/v2/supervision/workspace", headers=auth_headers).get_json()["data"]
+    record = next(item for item in workspace["cases"] if item["code"] == code)
+    assert record["objects"][-1]["name"] == "测试员工" and record["risks"][-1]["status"] == "已完成"
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count(SupervisionCaseObject.id))) == 1
+        assert db.session.scalar(db.select(db.func.count(SupervisionCaseRisk.id))) == 1
+        assert db.session.scalar(db.select(db.func.count(SupervisionCasePenalty.id))) == 1
+        assert db.session.scalar(db.select(db.func.count(SupervisionCaseDocument.id))) == 1
 
 
 def test_clue_creation_and_assignment(app, client, auth_headers):

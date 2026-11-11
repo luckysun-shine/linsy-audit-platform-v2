@@ -131,8 +131,9 @@ class AuditWorkspaceService:
             task_count = tasks_by_project[item.code]
             completed = completed_by_project[item.code]
             closed = item.status in {"结项", "已结项"}
+            project_status = {"草稿":"draft", "进行中":"active", "结项中":"closing", "结项":"closed", "已结项":"closed", "已取消":"cancelled"}.get(item.status, "active")
             projects.append({
-                "code": item.code, "name": item.name, "statusCode": "closed" if closed else "draft" if item.status == "草稿" else "active",
+                "code": item.code, "name": item.name, "statusCode": project_status,
                 "status": "已结项" if closed else item.status, "owner": item.owner or "", "members": item.members or "",
                 "type": item.project_type or "", "level": item.level or "", "source": item.source or "",
                 "departments": item.departments or "", "taskCount": task_count, "completedTasks": completed,
@@ -224,6 +225,28 @@ class AuditWorkspaceService:
             "costRecovery": 0, "progress": 0, "stage": 0, "health": "healthy",
         }}
 
+    def transition_project(self, project_code: str, data: dict) -> dict:
+        model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == project_code))
+        if not model: raise AppError("AUDIT_PROJECT_NOT_FOUND", "审计项目不存在", 404)
+        status_codes = {"草稿":"draft", "进行中":"active", "结项中":"closing", "结项":"closed", "已结项":"closed", "已取消":"cancelled"}
+        current = status_codes.get(model.status, str(data.get("currentStatus") or "active"))
+        action = str(data.get("action") or "")
+        transitions = {"activate": ({"draft"}, "active", "进行中"), "submit_close": ({"active"}, "closing", "结项中"),
+                       "approve_close": ({"closing"}, "closed", "已结项"), "cancel": ({"draft", "active"}, "cancelled", "已取消")}
+        if action not in transitions: raise AppError("VALIDATION_ERROR", "不支持的项目流转操作", 422)
+        allowed, target, label = transitions[action]
+        if current not in allowed: raise AppError("INVALID_STATUS_TRANSITION", "当前项目状态不能执行该操作", 409)
+        if action in {"submit_close", "approve_close", "cancel"}: self._required(data, {"note":"办理说明"})
+        if action == "approve_close":
+            check = self.closure_check(project_code)
+            if not check["canClose"]: raise AppError("PROJECT_CLOSURE_BLOCKED", "项目仍有未关闭问题或未完成整改", 409, check)
+        model.status = label
+        model.raw_json = {**(model.raw_json or {}), "statusCode":target,
+                          "activities":[*((model.raw_json or {}).get("activities") or []), {"action":action,"note":str(data.get("note") or ""),"operator":self.actor.name,"createdAt":datetime.now(timezone.utc).isoformat()}]}
+        db.session.commit()
+        record = next(item for item in self._build_persistent()["projects"] if item["code"] == project_code)
+        return {"persisted": True, "record": record}
+
     def quick_issue(self, data: dict) -> dict:
         self._required(data, {"projectCode": "归属项目", "summary": "问题概要", "risk": "风险等级", "foundAt": "发现日期"})
         project_model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == str(data["projectCode"])))
@@ -278,6 +301,30 @@ class AuditWorkspaceService:
             issue_model.raw_json={**(issue_model.raw_json or {}), "status": "confirmed", "remark": record["remark"]}
             db.session.commit()
         return {"persisted": bool(issue_model), "record": record}
+
+    def transition_issue(self, issue_code: str, data: dict) -> dict:
+        model = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == issue_code))
+        if not model: raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
+        current = str((model.raw_json or {}).get("status") or "confirmed")
+        action = str(data.get("action") or "")
+        if action == "close":
+            if current not in {"confirmed", "rectifying"}: raise AppError("INVALID_STATUS_TRANSITION", "当前问题不能关闭", 409)
+            self._required(data, {"note":"关闭说明"})
+            tasks = db.session.scalars(db.select(AuditRectification).where(AuditRectification.project_id == model.project_id)).all()
+            related = [task for task in tasks if issue_code in (task.issue_codes_json or [])]
+            blockers = [task.code for task in related if task.status not in {"整改闭环", "已完成", "整改中止"}]
+            if blockers: raise AppError("ISSUE_CLOSURE_BLOCKED", "关联整改任务尚未完成", 409, {"taskCodes":blockers})
+            target = "closed"
+        elif action == "reopen":
+            if current != "closed": raise AppError("INVALID_STATUS_TRANSITION", "仅已关闭问题可以重新打开", 409)
+            self._required(data, {"note":"重新打开原因"}); target = "confirmed"
+        else: raise AppError("VALIDATION_ERROR", "不支持的问题流转操作", 422)
+        event = {"action":action,"note":str(data["note"]),"operator":self.actor.name,"createdAt":datetime.now(timezone.utc).isoformat()}
+        model.raw_json = {**(model.raw_json or {}), "status":target,
+                          "activities":[*((model.raw_json or {}).get("activities") or []), event]}
+        db.session.commit()
+        record = next(item for item in self._build_persistent()["issues"] if item["code"] == issue_code)
+        return {"persisted": True, "record": record, "event": event}
 
     def issue_to_rectification(self, issue_code: str, data: dict) -> dict:
         issue_model = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == issue_code))

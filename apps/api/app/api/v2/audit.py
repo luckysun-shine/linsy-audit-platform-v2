@@ -34,6 +34,12 @@ def validate_project():
     return success(AuditWorkspaceService(current_user()).validate_project(_payload()), "审计项目已保存")
 
 
+@audit_bp.post("/contracts/projects/<project_code>/transition")
+@permission_required("audit:workspace:write")
+def transition_project(project_code: str):
+    return success(AuditWorkspaceService(current_user()).transition_project(project_code, _payload()), "审计项目状态已更新")
+
+
 @audit_bp.post("/contracts/issues/quick")
 @permission_required("audit:workspace:write")
 def quick_issue():
@@ -56,6 +62,12 @@ def closure_check(project_code: str):
 @permission_required("audit:workspace:write")
 def confirm_issue(issue_code: str):
     return success(AuditWorkspaceService(current_user()).confirm_issue(issue_code, _payload()), "问题信息已确认")
+
+
+@audit_bp.post("/contracts/issues/<issue_code>/transition")
+@permission_required("audit:workspace:write")
+def transition_issue(issue_code: str):
+    return success(AuditWorkspaceService(current_user()).transition_issue(issue_code, _payload()), "审计问题状态已更新")
 
 
 @audit_bp.post("/contracts/issues/<issue_code>/rectification")

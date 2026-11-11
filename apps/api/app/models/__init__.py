@@ -18,7 +18,8 @@ from app.models.model_registry import (
 from app.models.data_requirements import DataRequirement, DataRequirementDelivery, DataRequirementRevision
 from app.models.audit_supervision import (
     AuditIssue, AuditProject, AuditRecovery, AuditRectification, AuditRectificationProgress,
-    SupervisionCase, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
+    SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
+    SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
 )
 
 __all__ = [
@@ -32,5 +33,6 @@ __all__ = [
     "ModelDependencyStep", "ModelProject", "ModelProjectRevision", "ModelRunRecord", "ModelSqlVersion",
     "DataRequirement", "DataRequirementDelivery", "DataRequirementRevision",
     "AuditProject", "AuditIssue", "AuditRectification", "AuditRectificationProgress", "AuditRecovery",
-    "SupervisionCase", "SupervisionCaseTimeline", "SupervisionClue", "SupervisionVisit",
+    "SupervisionCase", "SupervisionCaseDocument", "SupervisionCaseObject", "SupervisionCasePenalty",
+    "SupervisionCaseRisk", "SupervisionCaseTimeline", "SupervisionClue", "SupervisionVisit",
 ]

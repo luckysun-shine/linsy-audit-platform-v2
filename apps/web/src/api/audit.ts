@@ -16,8 +16,10 @@ interface Envelope<T>{code:string;message:string;data:T}
 export const auditRepository={
   workspace:()=>request.get<unknown,Envelope<AuditWorkspaceData>>('/v2/audit/workspace',{silentError:true} as any),
   validateProject:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditProject}>>('/v2/audit/contracts/projects/validate',data),
+  transitionProject:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditProject}>>(`/v2/audit/contracts/projects/${encodeURIComponent(code)}/transition`,data),
   quickIssue:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditIssue}>>('/v2/audit/contracts/issues/quick',data),
   confirmIssue:(issueCode:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditIssue}>>(`/v2/audit/contracts/issues/${encodeURIComponent(issueCode)}/confirm`,data),
+  transitionIssue:(issueCode:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditIssue;event:Record<string,unknown>}>>(`/v2/audit/contracts/issues/${encodeURIComponent(issueCode)}/transition`,data),
   issueToRectification:(issueCode:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditTask}>>(`/v2/audit/contracts/issues/${encodeURIComponent(issueCode)}/rectification`,data),
   transitionRectification:(taskCode:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditTask;event:{action:string;operator:string;note:string}}>>(`/v2/audit/contracts/rectifications/${encodeURIComponent(taskCode)}/transition`,data),
   importSchema:()=>request.get<unknown,Envelope<AuditImportSchema>>('/v2/audit/contracts/import-schema'),

@@ -166,6 +166,71 @@ class SupervisionCaseTimeline(TimestampMixin, db.Model):
     operator_name = db.Column(db.String(255), nullable=False)
 
 
+class SupervisionCaseObject(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_case_object"
+
+    case_id = db.Column(db.String(36), db.ForeignKey("v2_supervision_case.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_code = db.Column(db.String(64), nullable=False, index=True)
+    object_type = db.Column(db.String(64), nullable=False, index=True)
+    name = db.Column(db.String(500), nullable=False, index=True)
+    detail = db.Column(db.Text)
+    risk_flag = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    profile_type = db.Column(db.String(32))
+    profile_id = db.Column(db.String(64))
+    status = db.Column(db.String(32), nullable=False, default="investigating", index=True)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class SupervisionCaseRisk(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_case_risk"
+
+    code = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    case_id = db.Column(db.String(36), db.ForeignKey("v2_supervision_case.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_code = db.Column(db.String(64), nullable=False, index=True)
+    risk_type = db.Column(db.String(255), nullable=False, index=True)
+    urgent = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    description = db.Column(db.Text, nullable=False)
+    action = db.Column(db.Text, nullable=False)
+    department = db.Column(db.String(255), nullable=False, index=True)
+    due_date = db.Column(db.Date, nullable=False, index=True)
+    status = db.Column(db.String(32), nullable=False, default="进行中", index=True)
+    progress_json = db.Column(db.JSON, nullable=False, default=list)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class SupervisionCasePenalty(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_case_penalty"
+
+    code = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    case_id = db.Column(db.String(36), db.ForeignKey("v2_supervision_case.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_code = db.Column(db.String(64), nullable=False, index=True)
+    subject_name = db.Column(db.String(500), nullable=False, index=True)
+    subject_type = db.Column(db.String(64), nullable=False)
+    suggestion = db.Column(db.Text, nullable=False)
+    actual = db.Column(db.Text)
+    amount = db.Column(db.Numeric(20, 2), nullable=False, default=0)
+    status = db.Column(db.String(32), nullable=False, default="待审批", index=True)
+    direct_people = db.Column(db.Integer, nullable=False, default=0)
+    accountability_people = db.Column(db.Integer, nullable=False, default=0)
+    executed_at = db.Column(db.Date)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class SupervisionCaseDocument(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_case_document"
+
+    code = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    case_id = db.Column(db.String(36), db.ForeignKey("v2_supervision_case.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_code = db.Column(db.String(64), nullable=False, index=True)
+    document_type = db.Column(db.String(64), nullable=False, index=True)
+    name = db.Column(db.String(500), nullable=False)
+    status = db.Column(db.String(32), nullable=False, default="已归档", index=True)
+    category = db.Column(db.String(64), nullable=False, index=True)
+    version = db.Column(db.Integer, nullable=False, default=1)
+    attachment_id = db.Column(db.String(36), db.ForeignKey("v2_biz_attachment.id"), index=True)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
 class SupervisionClue(TimestampMixin, db.Model):
     __tablename__ = "v2_supervision_clue"
 

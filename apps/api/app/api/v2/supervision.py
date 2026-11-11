@@ -81,6 +81,11 @@ def import_rollback(batch_id: str):
 def validate_case(): return success(SupervisionWorkspaceService(current_user()).validate_case(payload()), "监察案件已保存")
 
 
+@supervision_bp.put("/contracts/cases/<case_code>")
+@permission_required("supervision:workspace:write")
+def update_case(case_code: str): return success(SupervisionWorkspaceService(current_user()).update_case(case_code, payload()), "案件主档已保存")
+
+
 @supervision_bp.post("/contracts/cases/<case_code>/transition")
 @permission_required("supervision:workspace:write")
 def transition_case(case_code: str): return success(SupervisionWorkspaceService(current_user()).transition_case(case_code, payload()), "案件状态已更新")
@@ -89,6 +94,32 @@ def transition_case(case_code: str): return success(SupervisionWorkspaceService(
 @supervision_bp.post("/contracts/cases/<case_code>/timeline")
 @permission_required("supervision:workspace:write")
 def case_timeline(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_timeline(case_code, payload()), "案件记录校验通过")
+
+
+@supervision_bp.post("/contracts/cases/<case_code>/objects")
+@permission_required("supervision:workspace:write")
+def add_case_object(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_object(case_code, payload()), "调查对象已保存")
+
+
+@supervision_bp.post("/contracts/cases/<case_code>/risks")
+@permission_required("supervision:workspace:write")
+def add_case_risk(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_risk(case_code, payload()), "风险整改事项已保存")
+
+
+@supervision_bp.post("/contracts/cases/<case_code>/risks/<risk_code>/transition")
+@permission_required("supervision:workspace:write")
+def transition_case_risk(case_code: str, risk_code: str):
+    return success(SupervisionWorkspaceService(current_user()).transition_case_risk(case_code, risk_code, payload()), "风险整改状态已更新")
+
+
+@supervision_bp.post("/contracts/cases/<case_code>/penalties")
+@permission_required("supervision:workspace:write")
+def add_case_penalty(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_penalty(case_code, payload()), "处罚记录已保存")
+
+
+@supervision_bp.post("/contracts/cases/<case_code>/documents")
+@permission_required("supervision:workspace:write")
+def add_case_document(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_document(case_code, payload()), "案件文档已归档")
 
 
 @supervision_bp.post("/contracts/clues/validate")

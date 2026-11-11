@@ -91,6 +91,40 @@ def test_online_audit_chain_is_persisted(app, client, auth_headers):
         assert db.session.scalar(db.select(db.func.count(AuditRectificationProgress.id)).where(AuditRectificationProgress.task_code == task_code)) == 1
 
 
+def test_project_and_issue_status_workflows(client, auth_headers):
+    project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name":"状态流转测试项目", "type":"专项审计", "level":"C", "source":"临时安排", "departments":"测试部门",
+        "owner":"测试管理员", "startDate":"2026-11-11", "endDate":"2026-12-31", "summary":"验证项目和问题状态流转。",
+    }).get_json()["data"]["record"]
+    code = project["code"]
+    active = client.post(f"/api/v2/audit/contracts/projects/{code}/transition", headers=auth_headers,
+                         json={"action":"activate", "currentStatus":"draft"})
+    assert active.status_code == 200 and active.get_json()["data"]["record"]["statusCode"] == "active"
+    closing = client.post(f"/api/v2/audit/contracts/projects/{code}/transition", headers=auth_headers,
+                          json={"action":"submit_close", "note":"项目工作已完成"})
+    assert closing.get_json()["data"]["record"]["statusCode"] == "closing"
+    closed = client.post(f"/api/v2/audit/contracts/projects/{code}/transition", headers=auth_headers,
+                         json={"action":"approve_close", "note":"同意结项"})
+    assert closed.status_code == 200 and closed.get_json()["data"]["record"]["statusCode"] == "closed"
+
+    issue_project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name":"问题关闭测试项目", "type":"专项审计", "level":"C", "source":"临时安排", "departments":"测试部门",
+        "owner":"测试管理员", "startDate":"2026-11-11", "endDate":"2026-12-31", "summary":"验证问题关闭和重新打开。",
+    }).get_json()["data"]["record"]
+    issue = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
+        "projectCode":issue_project["code"], "summary":"可直接关闭的测试问题", "risk":"L", "foundAt":"2026-11-11",
+    }).get_json()["data"]["record"]
+    client.post(f"/api/v2/audit/contracts/issues/{issue['code']}/confirm", headers=auth_headers, json={
+        "auditor":"测试管理员", "riskL1":"测试风险", "riskL2":"测试子类", "department":"测试部门", "detail":"已完成核查",
+    })
+    closed_issue = client.post(f"/api/v2/audit/contracts/issues/{issue['code']}/transition", headers=auth_headers,
+                               json={"action":"close", "note":"无需整改，直接关闭"})
+    assert closed_issue.status_code == 200 and closed_issue.get_json()["data"]["record"]["status"] == "closed"
+    reopened = client.post(f"/api/v2/audit/contracts/issues/{issue['code']}/transition", headers=auth_headers,
+                           json={"action":"reopen", "note":"补充核查"})
+    assert reopened.status_code == 200 and reopened.get_json()["data"]["record"]["status"] == "confirmed"
+
+
 def test_contract_rejects_invalid_dates_and_risk(client, auth_headers):
     response = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
         "projectCode": "SJ2026-15", "summary": "测试问题", "risk": "X", "foundAt": "2026/11/09",
