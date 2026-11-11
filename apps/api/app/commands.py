@@ -37,6 +37,9 @@ BASE_PERMISSIONS = [
     ("supervision:workspace:read", "查看监察案件、线索和走访", "监察管理"),
     ("supervision:workspace:write", "维护监察案件、线索和走访", "监察管理"),
     ("supervision:workspace:all", "查看全部监察业务和敏感内容", "监察管理"),
+    ("supervision:case:approve", "审批监察案件立案与调查结论", "监察案件台账"),
+    ("supervision:case:archive", "执行监察案件结案归档", "监察案件台账"),
+    ("supervision:attachment:write", "上传和维护监察案件材料", "监察案件台账"),
     ("risk:governance:read", "查看风险分类、配置和覆盖率", "风险管理"),
     ("risk:governance:write", "维护风险分类和配置草稿", "风险管理"),
     ("risk:governance:publish", "发布风险配置版本", "风险管理"),
@@ -112,6 +115,7 @@ ROLE_TEMPLATES = {
         "监察人员", "办理监察案件、举报线索、走访和画像处置",
         COMMON_STAFF_PERMISSIONS | {
             "management:dashboard:read", "supervision:workspace:read", "supervision:workspace:write",
+            "supervision:attachment:write",
             "supervision:profile:read", "supervision:profile:write", "supervision:profile:execute",
         },
     ),
@@ -251,6 +255,25 @@ def register_commands(app: Flask) -> None:
         _upsert_admin(username.strip(), name.strip(), password, roles["platform_admin"])
         db.session.commit()
         click.echo(f"V2 权限、标准角色及管理员 {username} 初始化完成。")
+
+    @app.cli.command("normalize-supervision-details")
+    @click.option("--apply", "apply_changes", is_flag=True, help="将历史 JSON 案件明细写入结构化明细表。")
+    @click.option("--confirm", default="", help="正式执行必须传入 NORMALIZE_SUPERVISION_DETAILS。")
+    def normalize_supervision_details(apply_changes: bool, confirm: str) -> None:
+        """Preview or normalize imported supervision detail JSON."""
+        from app.services.supervision_detail_migration import SupervisionDetailMigration
+
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "system_migration"))
+        if not actor:
+            raise click.ClickException("缺少 system_migration 迁移账号，请先执行一次业务工作簿导入")
+        service = SupervisionDetailMigration(actor.id)
+        if not apply_changes:
+            click.echo(json.dumps(service.preview(), ensure_ascii=False, indent=2))
+            click.echo("DRY-RUN：未写入任何数据。")
+            return
+        if confirm != "NORMALIZE_SUPERVISION_DETAILS":
+            raise click.ClickException("操作被拒绝：请同时传入 --confirm NORMALIZE_SUPERVISION_DETAILS")
+        click.echo(json.dumps(service.apply(), ensure_ascii=False, indent=2))
 
     @app.cli.command("migrate-legacy-identities")
     @click.option("--apply", "apply_changes", is_flag=True, help="写入 V2 表；不传时仅预检。")

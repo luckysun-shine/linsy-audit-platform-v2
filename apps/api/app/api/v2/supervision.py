@@ -122,6 +122,16 @@ def add_case_penalty(case_code: str): return success(SupervisionWorkspaceService
 def add_case_document(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_document(case_code, payload()), "案件文档已归档")
 
 
+@supervision_bp.post("/contracts/cases/<case_code>/documents/upload")
+@permission_required("supervision:workspace:write", "supervision:attachment:write")
+def upload_case_document(case_code: str):
+    file = request.files.get("file")
+    if not file or not file.filename:
+        raise AppError("VALIDATION_ERROR", "请选择需要归档的案件文件", 422)
+    data = {key: value for key, value in request.form.items()}
+    return success(SupervisionWorkspaceService(current_user()).upload_case_document(case_code, file, data), "案件文件已上传并归档", 201)
+
+
 @supervision_bp.post("/contracts/clues/validate")
 @permission_required("supervision:workspace:write")
 def validate_clue(): return success(SupervisionWorkspaceService(current_user()).validate_clue(payload()), "线索已登记并保存")

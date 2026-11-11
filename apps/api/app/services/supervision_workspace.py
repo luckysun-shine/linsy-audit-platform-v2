@@ -2,14 +2,20 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date, datetime, timezone
+import hashlib
+from pathlib import Path
 import re
 from typing import Any
 from collections import defaultdict
+from uuid import uuid4
 
+from flask import current_app
+
+from app.common.audit import write_operation
 from app.common.errors import AppError
 from app.extensions import db
 from app.models import (
-    SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
+    BizAttachment, SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
     SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
 )
 
@@ -113,20 +119,23 @@ class SupervisionWorkspaceService:
                       "调查中": ("investigating", 2), "待发布结论": ("conclusion_review", 4)}
         status_code, stage = status_map.get(item.status, ("registered", 0))
         accepted = item.accepted_at or date.today()
+        normalized_sections = set((item.raw_header_json or {}).get("detailsNormalizedSections", []))
         objects = []
-        for value in item.objects_json or []:
+        for value in ([] if "objects" in normalized_sections else item.objects_json or []):
             detail = value.get("detail") or " · ".join(filter(None, [value.get("department"), value.get("position"), value.get("category")]))
             objects.append({**value, "detail": detail})
         risks = [{**value, "dueDate": value.get("dueDate") or "", "department": value.get("department") or ""}
-                 for value in (item.risks_json or [])]
-        penalties = [{**value, "amount": float(value.get("amount") or 0)} for value in (item.penalties_json or [])]
-        documents = list(item.documents_json or [])
+                 for value in ([] if "risks" in normalized_sections else item.risks_json or [])]
+        penalties = [{**value, "amount": float(value.get("amount") or 0)}
+                     for value in ([] if "penalties" in normalized_sections else item.penalties_json or [])]
+        documents = [] if "documents" in normalized_sections else list(item.documents_json or [])
         if detail_maps:
             objects.extend(SupervisionWorkspaceService._object_record(value) for value in detail_maps["objects"].get(item.id, []))
             risks.extend(SupervisionWorkspaceService._risk_record(value) for value in detail_maps["risks"].get(item.id, []))
             penalties.extend(SupervisionWorkspaceService._penalty_record(value) for value in detail_maps["penalties"].get(item.id, []))
-            documents.extend(SupervisionWorkspaceService._document_record(value) for value in detail_maps["documents"].get(item.id, []))
-        child_penalty_amount = sum(value["amount"] for value in penalties[len(item.penalties_json or []):])
+            documents.extend(SupervisionWorkspaceService._document_record(value, detail_maps.get("attachments", {}).get(value.attachment_id)) for value in detail_maps["documents"].get(item.id, []))
+        legacy_penalty_count = 0 if "penalties" in normalized_sections else len(item.penalties_json or [])
+        child_penalty_amount = sum(value["amount"] for value in penalties[legacy_penalty_count:])
         child_direct_people = sum(value.direct_people for value in detail_maps["penalties"].get(item.id, [])) if detail_maps else 0
         child_accountability_people = sum(value.accountability_people for value in detail_maps["penalties"].get(item.id, [])) if detail_maps else 0
         classification = (item.raw_header_json or {}).get("classification", "internal")
@@ -138,9 +147,9 @@ class SupervisionWorkspaceService:
                 "classificationLabel": {"internal":"内部","confidential":"机密","secret":"秘密"}.get(classification, "内部"), "description": item.description or "", "conclusion": item.conclusion or "",
                 "suggestion": item.suggestion or "", "objects": objects, "risks": risks, "penalties": penalties,
                 "documents": documents, "activities": item.activities_json or [],
-                "penaltyAmount": float(item.penalty_amount or 0) + child_penalty_amount,
-                "directPeople": (item.direct_people or 0) + child_direct_people,
-                "accountabilityPeople": (item.accountability_people or 0) + child_accountability_people,
+                "penaltyAmount": (0 if "penalties" in normalized_sections else float(item.penalty_amount or 0)) + child_penalty_amount,
+                "directPeople": (0 if "penalties" in normalized_sections else (item.direct_people or 0)) + child_direct_people,
+                "accountabilityPeople": (0 if "penalties" in normalized_sections else (item.accountability_people or 0)) + child_accountability_people,
                 "openedDays": max((date.today() - accepted).days, 0)}
 
     @staticmethod
@@ -150,11 +159,15 @@ class SupervisionWorkspaceService:
         return result
 
     def _detail_maps(self) -> dict:
+        attachments = db.session.scalars(db.select(BizAttachment).where(
+            BizAttachment.business_type == "supervision_case", BizAttachment.deleted_at.is_(None),
+        )).all()
         return {
             "objects": self._group(db.session.scalars(db.select(SupervisionCaseObject).order_by(SupervisionCaseObject.created_at)).all()),
             "risks": self._group(db.session.scalars(db.select(SupervisionCaseRisk).order_by(SupervisionCaseRisk.created_at)).all()),
             "penalties": self._group(db.session.scalars(db.select(SupervisionCasePenalty).order_by(SupervisionCasePenalty.created_at)).all()),
             "documents": self._group(db.session.scalars(db.select(SupervisionCaseDocument).order_by(SupervisionCaseDocument.created_at)).all()),
+            "attachments": {item.id: item for item in attachments},
         }
 
     def _case_record(self, item: SupervisionCase) -> dict:
@@ -163,6 +176,10 @@ class SupervisionWorkspaceService:
         maps["risks"][item.id] = db.session.scalars(db.select(SupervisionCaseRisk).where(SupervisionCaseRisk.case_id == item.id)).all()
         maps["penalties"][item.id] = db.session.scalars(db.select(SupervisionCasePenalty).where(SupervisionCasePenalty.case_id == item.id)).all()
         maps["documents"][item.id] = db.session.scalars(db.select(SupervisionCaseDocument).where(SupervisionCaseDocument.case_id == item.id)).all()
+        attachment_ids = [value.attachment_id for value in maps["documents"][item.id] if value.attachment_id]
+        maps["attachments"] = {value.id: value for value in db.session.scalars(
+            db.select(BizAttachment).where(BizAttachment.id.in_(attachment_ids), BizAttachment.deleted_at.is_(None))
+        ).all()} if attachment_ids else {}
         return self._persistent_case(item, maps)
 
     def validate_case(self, data: dict) -> dict:
@@ -190,6 +207,7 @@ class SupervisionWorkspaceService:
 
     def update_case(self, case_code: str, data: dict) -> dict:
         model = self._case_model(case_code)
+        self._require_case_access(model)
         self._required(data, {"lead": "主办人", "acceptDate": "受理日期", "department": "涉及部门", "description": "案件描述"})
         model.name = str(data.get("name") or model.name).strip()
         model.lead = str(data["lead"]).strip(); model.assistants = str(data.get("assistants") or "").strip()
@@ -205,6 +223,7 @@ class SupervisionWorkspaceService:
 
     def add_case_object(self, case_code: str, data: dict) -> dict:
         model = self._case_model(case_code)
+        self._require_case_access(model)
         self._required(data, {"type": "对象类型", "name": "对象名称", "detail": "对象说明"})
         record = SupervisionCaseObject(case_id=model.id, case_code=model.code, object_type=str(data["type"]).strip(),
             name=str(data["name"]).strip(), detail=str(data["detail"]).strip(), risk_flag=bool(data.get("risk")),
@@ -215,6 +234,7 @@ class SupervisionWorkspaceService:
 
     def add_case_risk(self, case_code: str, data: dict) -> dict:
         model = self._case_model(case_code)
+        self._require_case_access(model)
         self._required(data, {"type": "风险类型", "description": "风险描述", "action": "整改要求",
                               "department": "责任部门", "dueDate": "计划完成日期"})
         due = self._date(data["dueDate"], "计划完成日期")
@@ -230,6 +250,7 @@ class SupervisionWorkspaceService:
 
     def transition_case_risk(self, case_code: str, risk_code: str, data: dict) -> dict:
         model = self._case_model(case_code)
+        self._require_case_access(model)
         risk = db.session.scalar(db.select(SupervisionCaseRisk).where(SupervisionCaseRisk.case_id == model.id, SupervisionCaseRisk.code == risk_code))
         if not risk: raise AppError("CASE_RISK_NOT_FOUND", "案件风险不存在", 404)
         action = str(data.get("action") or "")
@@ -244,6 +265,7 @@ class SupervisionWorkspaceService:
 
     def add_case_penalty(self, case_code: str, data: dict) -> dict:
         model = self._case_model(case_code)
+        self._require_case_access(model)
         self._required(data, {"name": "处罚对象", "type": "对象类型", "suggestion": "建议处罚"})
         amount = self._amount(data.get("amount"), "经济处罚金额")
         year = date.today().year
@@ -259,6 +281,7 @@ class SupervisionWorkspaceService:
 
     def add_case_document(self, case_code: str, data: dict) -> dict:
         model = self._case_model(case_code)
+        self._require_case_access(model)
         self._required(data, {"type": "文档类型", "name": "文档名称", "category": "文档分类"})
         year = date.today().year
         codes = db.session.scalars(db.select(SupervisionCaseDocument.code).where(SupervisionCaseDocument.code.like(f"WD{year}-%"))).all()
@@ -272,8 +295,67 @@ class SupervisionWorkspaceService:
         db.session.add(record); self._append_activity(model, "归档案件文档", record.name); db.session.commit()
         return {"persisted": True, "record": self._document_record(record), "case": self._case_record(model)}
 
+    def upload_case_document(self, case_code: str, file, data: dict) -> dict:
+        model = self._case_model(case_code)
+        self._require_case_access(model)
+        self._required(data, {"type": "文档类型", "category": "文档分类"})
+        original_name = Path((file.filename or "").replace("\\", "/")).name.strip()
+        extension = Path(original_name).suffix.lower().lstrip(".")
+        if not original_name or extension not in current_app.config["ALLOWED_UPLOAD_EXTENSIONS"]:
+            raise AppError("FILE_TYPE_NOT_ALLOWED", "仅支持文档、表格、图片或 ZIP 证据包", 415)
+        content = file.read(current_app.config["MAX_CONTENT_LENGTH"] + 1)
+        if not content:
+            raise AppError("EMPTY_FILE", "案件文件内容为空", 422)
+        if len(content) > current_app.config["MAX_CONTENT_LENGTH"]:
+            raise AppError("FILE_TOO_LARGE", "单个案件文件不能超过 20 MB", 422)
+        category = str(data["category"]).strip()
+        previous = db.session.scalar(db.select(BizAttachment).where(
+            BizAttachment.business_type == "supervision_case", BizAttachment.business_id == model.code,
+            BizAttachment.category == category, BizAttachment.original_name == original_name,
+            BizAttachment.deleted_at.is_(None),
+        ).order_by(BizAttachment.version.desc()))
+        version = (previous.version if previous else 0) + 1
+        storage_key = f"supervision_case/{uuid4().hex}.{extension}"
+        root = Path(current_app.config["UPLOAD_ROOT"]).resolve()
+        target = (root / storage_key).resolve()
+        if root not in target.parents:
+            raise AppError("INVALID_FILE_PATH", "附件路径无效", 400)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        attachment = BizAttachment(
+            business_type="supervision_case", business_id=model.code, original_name=original_name,
+            storage_key=storage_key, mime_type=file.mimetype or "application/octet-stream", size=len(content),
+            sha256=hashlib.sha256(content).hexdigest(), category=category, version=version,
+            parent_id=previous.id if previous else None,
+            metadata_json={"uploaderName": self.actor.name, "classification": (model.raw_header_json or {}).get("classification", "internal")},
+            uploader_id=self.actor.id,
+        )
+        year = date.today().year
+        codes = db.session.scalars(db.select(SupervisionCaseDocument.code).where(SupervisionCaseDocument.code.like(f"WD{year}-%"))).all()
+        numbers = [int(match.group(1)) for code in codes if (match := re.fullmatch(rf"WD{year}-(\d+)", code))]
+        document = SupervisionCaseDocument(
+            code=f"WD{year}-{max(numbers, default=0)+1:04d}", case_id=model.id, case_code=model.code,
+            document_type=str(data["type"]).strip(), name=original_name,
+            status=str(data.get("status") or "已归档"), category=category, version=version,
+            attachment_id=attachment.id, created_by=self.actor.id,
+        )
+        db.session.add_all([attachment, document])
+        db.session.flush()
+        document.attachment_id = attachment.id
+        self._append_activity(model, "上传案件文件", f"{original_name}（V{version}）")
+        write_operation(self.actor.id, "upload", "supervision_case_attachment", attachment.id, {"caseCode": model.code, "category": category})
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            target.unlink(missing_ok=True)
+            raise
+        return {"persisted": True, "record": self._document_record(document, attachment), "case": self._case_record(model)}
+
     def transition_case(self, case_code: str, data: dict) -> dict:
         model = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == case_code))
+        if model:
+            self._require_case_access(model)
         case = self._case_record(model) if model else self._case(case_code, data)
         current = str(data.get("currentStatus") or case["statusCode"])
         action = str(data.get("action") or "")
@@ -282,6 +364,7 @@ class SupervisionWorkspaceService:
                        "archive": ("penalty_execution", "closed"), "return_investigation": ("conclusion_review", "investigating")}
         if action not in transitions:
             raise AppError("VALIDATION_ERROR", "不支持的案件流转操作", 422)
+        self._require_transition_permission(action)
         source, target = transitions[action]
         if current != source:
             raise AppError("INVALID_STATUS_TRANSITION", "当前案件状态不能执行该操作", 409, {"current": current, "required": source})
@@ -301,6 +384,7 @@ class SupervisionWorkspaceService:
     def add_case_timeline(self, case_code: str, data: dict) -> dict:
         model = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == case_code))
         if not model: self._case(case_code, data)
+        if model: self._require_case_access(model)
         self._required(data, {"title": "记录类型", "content": "办理内容"})
         timeline = SupervisionCaseTimeline(case_id=model.id, case_code=model.code, event_type=str(data.get("eventType") or "progress"),
             title=str(data["title"]), content=str(data["content"]), attachment_count=int(data.get("attachmentCount") or 0),
@@ -481,10 +565,12 @@ class SupervisionWorkspaceService:
                 "executedAt": item.executed_at.isoformat() if item.executed_at else ""}
 
     @staticmethod
-    def _document_record(item: SupervisionCaseDocument) -> dict:
+    def _document_record(item: SupervisionCaseDocument, attachment: BizAttachment | None = None) -> dict:
         return {"id": item.id, "type": item.document_type, "no": item.code, "name": item.name,
                 "status": item.status, "category": item.category, "version": item.version,
-                "attachmentId": item.attachment_id or ""}
+                "attachmentId": item.attachment_id or "", "mimeType": attachment.mime_type if attachment else "",
+                "size": attachment.size if attachment else 0, "sha256": attachment.sha256 if attachment else "",
+                "uploadedAt": attachment.created_at.isoformat() if attachment and attachment.created_at else ""}
 
     @staticmethod
     def _amount(value: Any, label: str) -> float:
@@ -505,6 +591,27 @@ class SupervisionWorkspaceService:
         model = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == code))
         if not model: raise AppError("SUPERVISION_CASE_NOT_FOUND", "监察案件不存在", 404)
         return model
+
+    def _require_case_access(self, model: SupervisionCase) -> None:
+        if self._can_view_all():
+            return
+        header = model.raw_header_json or {}
+        members = {value.strip() for value in re.split(r"[,，、]", f"{model.lead or ''}、{model.assistants or ''}") if value.strip()}
+        members.update(str(value).strip() for value in header.get("accessList", []) if str(value).strip())
+        if self.actor.name not in members:
+            raise AppError("PERMISSION_DENIED", "当前账号不在该案件成员或授权名单中", 403)
+
+    def _require_transition_permission(self, action: str) -> None:
+        codes = set(self.actor.permission_codes)
+        if "*" in codes:
+            return
+        required = None
+        if action in {"approve_filing", "approve_conclusion", "return_investigation"}:
+            required = "supervision:case:approve"
+        elif action == "archive":
+            required = "supervision:case:archive"
+        if required and required not in codes:
+            raise AppError("PERMISSION_DENIED", "当前角色无权执行该案件审批操作", 403, {"required": [required]})
 
     @staticmethod
     def _persistent_clue(item: SupervisionClue) -> dict:

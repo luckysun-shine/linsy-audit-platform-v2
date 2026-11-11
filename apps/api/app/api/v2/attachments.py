@@ -13,12 +13,38 @@ from app.common.errors import AppError
 from app.common.response import success
 from app.common.security import current_user
 from app.extensions import db
-from app.models import BizAttachment
+from app.models import BizAttachment, SupervisionCase
 from app.models.system import utcnow
 
 
 attachments_bp = Blueprint("attachments", __name__)
 SAFE_BUSINESS_TYPE = re.compile(r"^[a-z0-9_-]{1,64}$")
+
+
+def _ensure_business_access(record: BizAttachment, write: bool = False) -> None:
+    user = current_user()
+    codes = set(user.permission_codes)
+    if "*" in codes:
+        return
+    if record.business_type.startswith("audit_"):
+        required = "audit:workspace:write" if write else "audit:workspace:read"
+        if required not in codes:
+            raise AppError("PERMISSION_DENIED", "无权访问该审计附件", 403)
+        return
+    if record.business_type == "supervision_case":
+        required = "supervision:attachment:write" if write else "supervision:workspace:read"
+        if required not in codes:
+            raise AppError("PERMISSION_DENIED", "无权访问该案件材料", 403)
+        case = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == record.business_id))
+        if not case:
+            raise AppError("SUPERVISION_CASE_NOT_FOUND", "监察案件不存在", 404)
+        if "supervision:workspace:all" in codes:
+            return
+        header = case.raw_header_json or {}
+        members = {value.strip() for value in re.split(r"[,，、]", f"{case.lead or ''}、{case.assistants or ''}") if value.strip()}
+        members.update(str(value).strip() for value in header.get("accessList", []) if str(value).strip())
+        if user.name not in members:
+            raise AppError("PERMISSION_DENIED", "当前账号不在该案件成员或授权名单中", 403)
 
 
 def _path(storage_key: str) -> Path:
@@ -55,6 +81,7 @@ def upload():
                            original_name=original_name, storage_key=storage_key,
                            mime_type=file.mimetype or "application/octet-stream", size=len(content),
                            sha256=hashlib.sha256(content).hexdigest(), uploader_id=user.id)
+    _ensure_business_access(record, write=True)
     db.session.add(record)
     db.session.flush()
     write_operation(user.id, "upload", "attachment", record.id, {"businessType": business_type})
@@ -67,12 +94,18 @@ def upload():
 def list_attachments():
     business_type = request.args.get("businessType", "")
     business_id = request.args.get("businessId", "")
+    user = current_user()
+    if "*" not in user.permission_codes and (not business_type or not business_id):
+        raise AppError("VALIDATION_ERROR", "查询附件时必须指定业务类型和业务编号", 422)
     statement = db.select(BizAttachment).where(BizAttachment.deleted_at.is_(None))
     if business_type:
         statement = statement.where(BizAttachment.business_type == business_type)
     if business_id:
         statement = statement.where(BizAttachment.business_id == business_id)
-    return success([item.to_dict() for item in db.session.scalars(statement.order_by(BizAttachment.created_at.desc())).all()])
+    records = db.session.scalars(statement.order_by(BizAttachment.created_at.desc())).all()
+    for record in records:
+        _ensure_business_access(record)
+    return success([item.to_dict() for item in records])
 
 
 @attachments_bp.get("/<attachment_id>/download")
@@ -81,6 +114,7 @@ def download(attachment_id: str):
     record = db.session.get(BizAttachment, attachment_id)
     if not record or record.deleted_at:
         raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
+    _ensure_business_access(record)
     target = _path(record.storage_key)
     if not target.is_file():
         raise AppError("ATTACHMENT_FILE_MISSING", "附件文件缺失", 404)
@@ -94,6 +128,7 @@ def delete(attachment_id: str):
     if not record or record.deleted_at:
         raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
     user = current_user()
+    _ensure_business_access(record, write=True)
     if record.uploader_id != user.id and "*" not in user.permission_codes:
         raise AppError("PERMISSION_DENIED", "只能删除自己上传的附件", 403)
     record.deleted_at = utcnow()

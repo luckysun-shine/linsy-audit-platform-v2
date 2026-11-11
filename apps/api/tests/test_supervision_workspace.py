@@ -38,11 +38,16 @@ def test_case_timeline_contract(client, auth_headers):
     assert response.get_json()["data"]["record"]["attachmentCount"] == 2
 
 
+from io import BytesIO
+from datetime import date
+
 from app.extensions import db
 from app.models import (
-    SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
+    BizAttachment, SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
     SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
+    SysPermission, SysRole, SysUser,
 )
+from app.services.supervision_detail_migration import SupervisionDetailMigration
 
 
 def test_case_detail_ledgers_and_master_update_are_persisted(app, client, auth_headers):
@@ -82,6 +87,78 @@ def test_case_detail_ledgers_and_master_update_are_persisted(app, client, auth_h
         assert db.session.scalar(db.select(db.func.count(SupervisionCaseRisk.id))) == 1
         assert db.session.scalar(db.select(db.func.count(SupervisionCasePenalty.id))) == 1
         assert db.session.scalar(db.select(db.func.count(SupervisionCaseDocument.id))) == 1
+
+
+def test_case_file_upload_version_and_download(app, client, auth_headers):
+    created = client.post("/api/v2/supervision/contracts/cases/validate", headers=auth_headers, json={
+        "name":"文件中心测试", "source":"交办", "category":"员工违规", "line":"运营线", "lead":"测试管理员",
+        "acceptDate":"2026-11-11", "department":"运营中心", "description":"验证案件文件中心", "classification":"secret",
+    }).get_json()["data"]["record"]
+    path = f"/api/v2/supervision/contracts/cases/{created['code']}/documents/upload"
+    first = client.post(path, headers=auth_headers, data={
+        "type":"案件报告", "category":"案件报告", "status":"已归档",
+        "file":(BytesIO(b"first report"), "case-report.pdf"),
+    }, content_type="multipart/form-data")
+    assert first.status_code == 201
+    first_doc = first.get_json()["data"]["record"]
+    assert first_doc["version"] == 1 and first_doc["attachmentId"] and first_doc["size"] == 12
+    second = client.post(path, headers=auth_headers, data={
+        "type":"案件报告", "category":"案件报告", "status":"已归档",
+        "file":(BytesIO(b"second report"), "case-report.pdf"),
+    }, content_type="multipart/form-data")
+    second_doc = second.get_json()["data"]["record"]
+    assert second_doc["version"] == 2
+    downloaded = client.get(f"/api/v2/attachments/{second_doc['attachmentId']}/download", headers=auth_headers)
+    assert downloaded.status_code == 200 and downloaded.data == b"second report"
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count(BizAttachment.id)).where(BizAttachment.business_type == "supervision_case")) == 2
+
+
+def test_case_approval_requires_lead_permission(app, client, auth_headers):
+    created = client.post("/api/v2/supervision/contracts/cases/validate", headers=auth_headers, json={
+        "name":"审批权限测试", "source":"交办", "category":"员工违规", "line":"运营线", "lead":"监察测试员",
+        "acceptDate":"2026-11-11", "department":"运营中心", "description":"验证案件审批权限", "classification":"internal",
+    }).get_json()["data"]["record"]
+    with app.app_context():
+        permissions = []
+        for code in ("supervision:workspace:read", "supervision:workspace:write", "supervision:attachment:write"):
+            permission = SysPermission(code=code, name=code, module="测试")
+            db.session.add(permission); permissions.append(permission)
+        role = SysRole(code="case_operator", name="监察测试角色", permissions=permissions)
+        user = SysUser(username="case_operator", name="监察测试员", password_hash="", status="active", roles=[role])
+        user.set_password("Operator123!"); db.session.add(user); db.session.commit()
+    token = client.post("/api/v2/auth/login", json={"username":"case_operator", "password":"Operator123!"}).get_json()["data"]["accessToken"]
+    headers = {"Authorization": f"Bearer {token}"}
+    submitted = client.post(f"/api/v2/supervision/contracts/cases/{created['code']}/transition", headers=headers,
+                            json={"action":"submit_filing", "currentStatus":"registered"})
+    assert submitted.status_code == 200
+    denied = client.post(f"/api/v2/supervision/contracts/cases/{created['code']}/transition", headers=headers,
+                         json={"action":"approve_filing", "currentStatus":"pending_filing"})
+    assert denied.status_code == 403
+
+
+def test_legacy_case_json_details_can_be_normalized_once(app):
+    with app.app_context():
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "admin"))
+        case = SupervisionCase(
+            code="JC2026999", name="历史明细迁移测试", source="历史导入", case_type="员工违规", investigation_line="运营线",
+            lead=actor.name, accepted_at=date(2026, 1, 1), description="历史案件", department="运营中心", status="调查中",
+            objects_json=[{"type":"员工", "name":"员工甲", "detail":"业务岗位", "risk":True}],
+            risks_json=[{"type":"流程风险", "description":"流程缺失", "action":"补齐流程", "department":"运营中心", "dueDate":"2026-12-31"}],
+            penalties_json=[{"name":"员工甲", "type":"员工", "suggestion":"书面警告", "actual":"书面警告", "amount":100}],
+            documents_json=[{"type":"证据", "name":"历史证据.pdf", "category":"调查证据", "version":1}],
+            activities_json=[], raw_header_json={"origin":"legacy"}, created_by=actor.id,
+        )
+        db.session.add(case); db.session.commit()
+        service = SupervisionDetailMigration(actor.id)
+        preview = service.preview()
+        assert preview["affectedCases"] == 1 and preview["detailCounts"] == {"objects":1, "risks":1, "penalties":1, "documents":1}
+        applied = service.apply()
+        assert applied["affectedCases"] == 1
+        assert service.preview()["affectedCases"] == 0
+        db.session.refresh(case)
+        assert case.objects_json[0]["name"] == "员工甲"
+        assert set(case.raw_header_json["detailsNormalizedSections"]) == {"objects", "risks", "penalties", "documents"}
 
 
 def test_clue_creation_and_assignment(app, client, auth_headers):
