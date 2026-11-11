@@ -1,0 +1,32 @@
+"""Application models exported here so Alembic can discover all tables."""
+
+from app.models.system import (
+    BizAttachment, BizOperationLog, PositionRiskDimension, PositionRiskRule, PositionRiskVersion,
+    SysAsyncTask, SysDataScope, SysDictionary,
+    SysParameter, SysParameterRevision, SysPermission, SysRevokedToken, SysRole,
+    SysUser, role_permissions, user_roles,
+)
+from app.models.imports import ImportBatch, ImportRow, PositionRiskSourceRecord
+from app.models.management import (
+    ManagementConsultation, ManagementMetric, ManagementMetricMonthValue, ManagementWorkDetail,
+    ManagementMonthlyPlan, ManagementPlanProgress,
+)
+from app.models.weekly import WeeklyAnalysisRevision, WeeklyMailSetting, WeeklyReport, WeeklySyncBatch
+from app.models.model_registry import (
+    ModelDependencyStep, ModelProject, ModelProjectRevision, ModelRunRecord, ModelSqlVersion,
+)
+from app.models.data_requirements import DataRequirement, DataRequirementDelivery, DataRequirementRevision
+from app.models.audit_supervision import AuditIssue, AuditProject, AuditRectification, SupervisionCase
+
+__all__ = [
+    "BizAttachment", "BizOperationLog", "PositionRiskDimension", "PositionRiskRule", "PositionRiskVersion",
+    "SysAsyncTask", "SysDataScope", "SysDictionary",
+    "SysParameter", "SysParameterRevision", "SysPermission", "SysRevokedToken", "SysRole", "SysUser",
+    "role_permissions", "user_roles", "ImportBatch", "ImportRow", "PositionRiskSourceRecord",
+    "ManagementConsultation", "ManagementMetric", "ManagementMetricMonthValue", "ManagementWorkDetail",
+    "ManagementMonthlyPlan", "ManagementPlanProgress",
+    "WeeklyAnalysisRevision", "WeeklyMailSetting", "WeeklyReport", "WeeklySyncBatch",
+    "ModelDependencyStep", "ModelProject", "ModelProjectRevision", "ModelRunRecord", "ModelSqlVersion",
+    "DataRequirement", "DataRequirementDelivery", "DataRequirementRevision",
+    "AuditProject", "AuditIssue", "AuditRectification", "SupervisionCase",
+]

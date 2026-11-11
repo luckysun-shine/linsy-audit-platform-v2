@@ -1,0 +1,200 @@
+import io
+
+from openpyxl import Workbook
+
+from app.extensions import db
+from app.models import SysPermission, SysRole, SysUser
+
+
+def test_admin_can_read_audit_contract_preview(client, auth_headers):
+    response = client.get("/api/v2/audit/workspace", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["source"] == "contract_preview"
+    assert data["migrationPending"] is True
+    assert data["summary"]["projectCount"] == len(data["projects"])
+    assert data["summary"]["highRiskIssueCount"] == 2
+    assert data["workflow"]["issue"][0] == "pending_detail"
+
+
+def test_auditor_is_limited_to_participating_projects(app, client):
+    with app.app_context():
+        permission = SysPermission(code="audit:workspace:read", name="查看审计业务工作台", module="审计业务台账")
+        role = SysRole(code="auditor", name="审计人员", permissions=[permission])
+        user = SysUser(username="audit_user", name="鲁大师", password_hash="", status="active", roles=[role])
+        user.set_password("Audit123!")
+        db.session.add(user)
+        db.session.commit()
+    login = client.post("/api/v2/auth/login", json={"username": "audit_user", "password": "Audit123!"})
+    headers = {"Authorization": f"Bearer {login.get_json()['data']['accessToken']}"}
+    data = client.get("/api/v2/audit/workspace", headers=headers).get_json()["data"]
+    assert data["scope"] == "self"
+    assert {item["code"] for item in data["projects"]} == {"SJ2026-14"}
+    assert all(item["projectCode"] == "SJ2026-14" for item in data["issues"])
+
+
+def test_contract_actions_validate_and_do_not_persist(client, auth_headers):
+    project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name": "供应链专项审计", "type": "专项审计", "level": "A", "source": "年度计划",
+        "departments": "供应链中心", "owner": "测试管理员", "startDate": "2026-11-10",
+        "endDate": "2026-12-20", "summary": "核查供应链结算及价格管理。",
+    })
+    assert project.status_code == 200
+    assert project.get_json()["data"]["persisted"] is False
+    assert project.get_json()["data"]["record"]["statusCode"] == "draft"
+
+    issue = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
+        "projectCode": "SJ2026-15", "summary": "结算口径存在差异", "risk": "M", "foundAt": "2026-11-09",
+    })
+    assert issue.status_code == 200
+    assert issue.get_json()["data"]["record"]["status"] == "pending_detail"
+
+    progress = client.post("/api/v2/audit/contracts/rectifications/progress", headers=auth_headers, json={
+        "taskCode": "SJ2026-15ZG01", "content": "业务已补充第一批结算底表。",
+    })
+    assert progress.status_code == 200
+    assert progress.get_json()["data"]["record"]["operator"] == "测试管理员"
+
+    closure = client.post("/api/v2/audit/contracts/projects/SJ2026-15/closure-check", headers=auth_headers)
+    assert closure.status_code == 200
+    assert closure.get_json()["data"]["canClose"] is False
+    assert closure.get_json()["data"]["blockerCount"] >= 2
+
+
+def test_contract_rejects_invalid_dates_and_risk(client, auth_headers):
+    response = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
+        "projectCode": "SJ2026-15", "summary": "测试问题", "risk": "X", "foundAt": "2026/11/09",
+    })
+    assert response.status_code == 422
+    assert response.get_json()["code"] == "VALIDATION_ERROR"
+
+
+def test_issue_confirmation_rectification_and_transition_contracts(client, auth_headers):
+    confirmed = client.post("/api/v2/audit/contracts/issues/SJ2026-1501/confirm", headers=auth_headers, json={
+        "auditor": "测试管理员", "riskL1": "财务管理", "riskL2": "结算管理", "department": "财经中心",
+        "detail": "结算底表与业务系统存在字段口径差异。", "loss": 12000, "recoverable": 8000,
+    })
+    assert confirmed.status_code == 200
+    assert confirmed.get_json()["data"]["record"]["status"] == "confirmed"
+
+    generated = client.post("/api/v2/audit/contracts/issues/SJ2026-1501/rectification", headers=auth_headers, json={
+        "title": "统一结算字段口径", "owner": "财经中心", "auditor": "测试管理员",
+        "dueDate": "2026-12-15", "rectificationType": "流程整改",
+    })
+    assert generated.status_code == 200
+    assert generated.get_json()["data"]["record"]["issueCodes"] == ["SJ2026-1501"]
+
+    completed = client.post("/api/v2/audit/contracts/rectifications/SJ2026-14ZG01/transition", headers=auth_headers, json={
+        "action": "request_complete", "currentStatus": "in_progress", "note": "整改材料已提交。",
+    })
+    assert completed.status_code == 200
+    assert completed.get_json()["data"]["record"]["statusCode"] == "reviewing"
+
+    rejected = client.post("/api/v2/audit/contracts/rectifications/SJ2026-14ZG01/transition", headers=auth_headers, json={
+        "action": "approve", "currentStatus": "in_progress",
+    })
+    assert rejected.status_code == 409
+
+
+def test_audit_import_schema_describes_three_related_sheets(client, auth_headers):
+    response = client.get("/api/v2/audit/contracts/import-schema", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert [sheet["code"] for sheet in data["sheets"]] == ["projects", "issues", "rectifications"]
+    assert data["persisted"] is False
+
+
+def _audit_workbook(invalid_relation: bool = False) -> io.BytesIO:
+    workbook = Workbook()
+    project = workbook.active
+    project.title = "🚩项目"
+    project.append(["项目编码", "项目名称", "项目负责人", "项目类型", "项目等级", "项目来源", "覆盖部门", "立项时间", "计划结项时间"])
+    project.append(["SJ2026-99", "测试审计项目", "测试管理员", "专项审计", "A", "年度计划", "财经中心", "2026-11-01", "2026-12-31"])
+    issue = workbook.create_sheet("问题发现")
+    issue.append(["问题编码", "归属项目", "问题概要", "风险等级", "发现时间", "问题详情"])
+    issue.append(["SJ2026-9901", "SJ2026-98" if invalid_relation else "SJ2026-99", "测试问题", "高风险", "2026-11-09", "测试问题详情"])
+    task = workbook.create_sheet("⏩️整改任务")
+    task.append(["任务编码", "归属项目", "归属问题", "任务项", "业务整改负责人", "审计跟进人", "预计完成时间", "整改状态"])
+    task.append(["SJ2026-99ZG01", "SJ2026-99", "SJ2026-9901", "完成测试整改", "财经中心", "测试管理员", "2026-12-15", "进行中"])
+    content = io.BytesIO()
+    workbook.save(content)
+    content.seek(0)
+    return content
+
+
+def test_audit_workbook_preflight_reads_three_related_sheets_without_persisting(client, auth_headers):
+    response = client.post("/api/v2/audit/contracts/import-preflight", headers=auth_headers,
+                           data={"file": (_audit_workbook(), "审计项目管理系统.xlsx")},
+                           content_type="multipart/form-data")
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["status"] == "ready"
+    assert data["persisted"] is False
+    assert data["sheetCount"] == 3
+    assert data["totalCount"] == 3
+    assert data["errorCount"] == 0
+    assert [sheet["sourceSheet"] for sheet in data["sheets"]] == ["🚩项目", "问题发现", "⏩️整改任务"]
+
+
+def test_audit_workbook_preflight_locates_cross_sheet_error(client, auth_headers):
+    response = client.post("/api/v2/audit/contracts/import-preflight", headers=auth_headers,
+                           data={"file": (_audit_workbook(True), "审计项目管理系统.xlsx")},
+                           content_type="multipart/form-data")
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["status"] == "preflight_failed"
+    assert any(item["sheet"] == "issues" and item["row"] == 2 and "不存在" in item["message"] for item in data["errors"])
+
+
+def test_recovery_registration_and_confirmation_contract(client, auth_headers):
+    created = client.post("/api/v2/audit/contracts/recoveries/validate", headers=auth_headers, json={
+        "projectCode": "SJ2026-14", "period": "2026-11", "type": "cost", "amount": 86000,
+        "basis": "供应商议价确认单", "confirmer": "成本管理部", "auditor": "测试管理员",
+    })
+    assert created.status_code == 200
+    assert created.get_json()["data"]["record"]["statusCode"] == "pending_business"
+    approved = client.post("/api/v2/audit/contracts/recoveries/WS2026-002/transition", headers=auth_headers, json={
+        "action": "audit_approve", "currentStatus": "pending_audit",
+    })
+    assert approved.status_code == 200
+    assert approved.get_json()["data"]["record"]["statusCode"] == "confirmed"
+
+
+def test_batch_rectification_returns_per_item_result(client, auth_headers):
+    response = client.post("/api/v2/audit/contracts/rectifications/batch-transition", headers=auth_headers, json={
+        "action": "request_complete", "note": "本批整改材料已提交。", "items": [
+            {"code": "SJ2026-14ZG01", "currentStatus": "in_progress"},
+            {"code": "SJ2026-15ZG01", "currentStatus": "pending"},
+        ],
+    })
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["successCount"] == 1
+    assert data["errorCount"] == 1
+    assert data["results"][1]["errorCode"] == "INVALID_STATUS_TRANSITION"
+
+
+def test_attachment_preview_versions_without_saving_file(client, auth_headers):
+    response = client.post("/api/v2/audit/contracts/attachments/preview", headers=auth_headers, data={
+        "file": (io.BytesIO(b"%PDF-1.4 preview evidence"), "整改确认单.pdf"),
+        "objectType": "recovery", "objectCode": "WS2026-002", "category": "成果依据", "currentVersion": "2",
+    }, content_type="multipart/form-data")
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["persisted"] is False
+    assert data["record"]["version"] == 3
+    assert data["record"]["parentVersion"] == 2
+
+
+def test_import_confirmation_only_generates_migration_ticket(client, auth_headers):
+    response = client.post("/api/v2/audit/contracts/import-confirm", headers=auth_headers, json={
+        "originalName": "审计项目管理系统.xlsx", "totalCount": 128, "sheetCount": 3, "errorCount": 0,
+    })
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["persisted"] is False
+    assert data["ticket"]["status"] == "awaiting_migration"
+    rejected = client.post("/api/v2/audit/contracts/import-confirm", headers=auth_headers, json={
+        "originalName": "审计项目管理系统.xlsx", "totalCount": 128, "sheetCount": 3, "errorCount": 2,
+    })
+    assert rejected.status_code == 409

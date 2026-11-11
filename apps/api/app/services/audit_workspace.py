@@ -1,0 +1,474 @@
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import date, datetime, timezone
+import hashlib
+from pathlib import Path
+import re
+from collections import Counter
+
+from app.common.errors import AppError
+from app.extensions import db
+from app.models import AuditIssue, AuditProject, AuditRectification
+
+
+PROJECTS = [
+    {"code": "SJ2026-14", "name": "山东材积价实木项目审计", "status": "closed", "owner": "鲁大师", "members": "行歌", "type": "经营管理审计", "level": "A", "source": "年度计划", "departments": "产品中心、供应商管理部、成本管理部", "taskCount": 3, "completedTasks": 2, "issueCount": 5, "startDate": "2026-07-28", "endDate": "2026-09-20", "summary": "围绕山东实木材积价、原材料价格传导和订单分配机制开展专项审计。", "directRecovery": 0, "costRecovery": 0, "progress": 92, "stage": 5, "health": "attention"},
+    {"code": "SJ2026-16", "name": "经销返点结算项目", "status": "closed", "owner": "刘麦麦", "members": "行歌", "type": "经营管理审计", "level": "A", "source": "年度计划", "departments": "信息与数字化中心、客户服务中心、财经中心", "taskCount": 10, "completedTasks": 3, "issueCount": 7, "startDate": "2026-08-05", "endDate": "2026-09-30", "summary": "核查返点结算、退款议价、活动分类和系统控制的完整性。", "directRecovery": 0, "costRecovery": 0, "progress": 88, "stage": 5, "health": "attention"},
+    {"code": "SJ2026-13", "name": "定制业务结算项目", "status": "closed", "owner": "凳33", "members": "行歌", "type": "经营管理审计", "level": "A", "source": "年度计划", "departments": "产品中心、信息与数字化中心、财经中心", "taskCount": 10, "completedTasks": 4, "issueCount": 6, "startDate": "2026-07-22", "endDate": "2026-09-08", "summary": "对定制业务结算流程、系统逻辑和数据一致性开展审计。", "directRecovery": 161210.27, "costRecovery": 0, "progress": 100, "stage": 5, "health": "healthy"},
+    {"code": "SJ2026-15", "name": "产业园结算项目", "status": "active", "owner": "凳33", "members": "行歌", "type": "经营管理审计", "level": "A", "source": "年度计划", "departments": "财经中心、产品中心、信息与数字化中心", "taskCount": 2, "completedTasks": 0, "issueCount": 2, "startDate": "2026-09-10", "endDate": "2026-11-30", "summary": "产业园结算项目处于现场实施和数据核查阶段。", "directRecovery": 0, "costRecovery": 0, "progress": 48, "stage": 2, "health": "risk"},
+]
+
+ISSUES = [
+    {"code": "SJ2026-1401", "projectCode": "SJ2026-14", "projectName": "山东材积价实木项目审计", "auditor": "鲁大师、行歌", "riskL1": "产品管理", "riskL2": "产品价格管理", "riskL3": "调价响应", "department": "产品中心", "summary": "山东实木材积价调价节点相对市场滞后", "detail": "市场原材料价格经历多轮变化，公司调价响应存在滞后。", "risk": "H", "date": "2026-10-31", "loss": 0, "recoverable": 0, "status": "confirmed"},
+    {"code": "SJ2026-1402", "projectCode": "SJ2026-14", "projectName": "山东材积价实木项目审计", "auditor": "鲁大师、行歌", "riskL1": "产品管理", "riskL2": "产品价格管理", "riskL3": "价格传导", "department": "供应商管理部", "summary": "材积价调整脱离原材料市场变化", "detail": "材积价调价后对应原材料上调比例偏高，存在采购成本增加风险。", "risk": "H", "date": "2026-10-31", "loss": 18820000, "recoverable": 0, "status": "rectifying"},
+    {"code": "SJ2026-1501", "projectCode": "SJ2026-15", "projectName": "产业园结算项目", "auditor": "凳33", "riskL1": "财务管理", "riskL2": "结算管理", "riskL3": "数据一致性", "department": "财经中心", "summary": "结算底表与业务系统口径不一致", "detail": "现场核查发现部分结算底表字段与业务系统口径不一致，待补充影响范围。", "risk": "M", "date": "2026-11-03", "loss": 0, "recoverable": 0, "status": "pending_detail"},
+]
+
+TASKS = [
+    {"code": "SJ2026-14ZG01", "projectCode": "SJ2026-14", "projectName": "山东材积价实木项目审计", "title": "建立原材料价格监控与调价响应机制", "owner": "产品中心", "auditor": "鲁大师", "dueDate": "2026-11-18", "status": "in_progress", "progress": 55, "risk": "H", "issueCodes": ["SJ2026-1401", "SJ2026-1402"], "lastProgressAt": "2026-11-06 15:20"},
+    {"code": "SJ2026-15ZG01", "projectCode": "SJ2026-15", "projectName": "产业园结算项目", "title": "统一结算底表与业务系统字段口径", "owner": "财经中心", "auditor": "凳33", "dueDate": "2026-11-08", "status": "overdue", "progress": 35, "risk": "M", "issueCodes": ["SJ2026-1501"], "lastProgressAt": "2026-10-29 10:10"},
+]
+
+RECOVERY_MONTHS = [
+    {"month": "6月", "direct": 120, "cost": 70}, {"month": "7月", "direct": 180, "cost": 110},
+    {"month": "8月", "direct": 95, "cost": 210}, {"month": "9月", "direct": 260, "cost": 160},
+    {"month": "10月", "direct": 340, "cost": 280}, {"month": "11月", "direct": 210, "cost": 320},
+]
+
+RECOVERIES = [
+    {"code": "WS2026-001", "projectCode": "SJ2026-13", "projectName": "定制业务结算项目", "period": "2026-09", "type": "direct", "typeLabel": "直接挽损", "amount": 161210.27, "basis": "结算差异追回确认单", "confirmer": "财经中心", "auditor": "凳33", "statusCode": "confirmed", "status": "已确认", "evidenceCount": 2, "confirmedAt": "2026-10-09"},
+    {"code": "WS2026-002", "projectCode": "SJ2026-14", "projectName": "山东材积价实木项目审计", "period": "2026-10", "type": "cost", "typeLabel": "降本挽损", "amount": 286000, "basis": "供应商重新议价测算", "confirmer": "成本管理部", "auditor": "鲁大师", "statusCode": "pending_audit", "status": "待审计复核", "evidenceCount": 1, "confirmedAt": ""},
+]
+
+ATTACHMENTS = [
+    {"id": "preview-att-001", "objectType": "project", "objectCode": "SJ2026-14", "category": "审计报告", "name": "山东材积价项目审计报告.pdf", "mimeType": "application/pdf", "size": 1843200, "sha256": "preview-001", "version": 2, "parentVersion": 1, "uploader": "鲁大师", "uploadedAt": "2026-11-06T09:30:00+00:00", "persisted": False},
+    {"id": "preview-att-002", "objectType": "rectification", "objectCode": "SJ2026-14ZG01", "category": "整改证据", "name": "原材料价格监控机制.xlsx", "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "size": 286720, "sha256": "preview-002", "version": 1, "parentVersion": None, "uploader": "产品中心", "uploadedAt": "2026-11-07T03:20:00+00:00", "persisted": False},
+]
+
+STATUS_LABELS = {
+    "draft": "草稿", "active": "进行中", "closing": "结项中", "closed": "已结项", "cancelled": "已取消",
+    "pending": "待开始", "in_progress": "进行中", "completed": "已完成", "overdue": "已逾期",
+}
+
+
+class AuditWorkspaceService:
+    """Sprint 6 contract adapter. Replace fixture reads with audit_* tables at migration time."""
+
+    def __init__(self, actor):
+        self.actor = actor
+
+    def build(self) -> dict:
+        if db.session.scalar(db.select(db.func.count(AuditProject.id))):
+            return self._build_persistent()
+        projects = deepcopy(PROJECTS)
+        issues = deepcopy(ISSUES)
+        tasks = deepcopy(TASKS)
+        recoveries = deepcopy(RECOVERIES)
+        attachments = deepcopy(ATTACHMENTS)
+        if not self._can_view_all():
+            name = self.actor.name
+            allowed = {item["code"] for item in projects if name in f'{item["owner"]}、{item["members"]}'}
+            allowed.update(item["projectCode"] for item in issues if name in item["auditor"])
+            allowed.update(item["projectCode"] for item in tasks if name in f'{item["owner"]}、{item["auditor"]}')
+            projects = [item for item in projects if item["code"] in allowed]
+            issues = [item for item in issues if item["projectCode"] in allowed]
+            tasks = [item for item in tasks if item["projectCode"] in allowed]
+            recoveries = [item for item in recoveries if item["projectCode"] in allowed]
+            allowed_objects = allowed | {item["code"] for item in issues} | {item["code"] for item in tasks} | {item["code"] for item in recoveries}
+            attachments = [item for item in attachments if item["objectCode"] in allowed_objects]
+        for item in projects:
+            item["statusCode"] = item["status"]
+            item["status"] = STATUS_LABELS[item["status"]]
+        for item in tasks:
+            item["statusCode"] = item["status"]
+            item["status"] = STATUS_LABELS[item["status"]]
+        summary = self._summary(projects, issues, tasks)
+        return {
+            "source": "contract_preview",
+            "migrationPending": True,
+            "scope": "all" if self._can_view_all() else "self",
+            "projects": projects,
+            "issues": issues,
+            "tasks": tasks,
+            "recoveries": recoveries,
+            "attachments": attachments,
+            "recoveryMonths": deepcopy(RECOVERY_MONTHS),
+            "summary": summary,
+            "workflow": {
+                "project": ["draft", "active", "closing", "closed", "cancelled"],
+                "issue": ["pending_detail", "confirmed", "rectifying", "closed"],
+                "rectification": ["pending", "in_progress", "overdue", "completed", "cancelled"],
+                "recovery": ["pending_business", "pending_audit", "confirmed", "returned"],
+            },
+        }
+
+    def _build_persistent(self) -> dict:
+        project_models = db.session.scalars(db.select(AuditProject).order_by(AuditProject.start_date.desc(), AuditProject.code)).all()
+        issue_models = db.session.scalars(db.select(AuditIssue).order_by(AuditIssue.found_at.desc(), AuditIssue.code)).all()
+        task_models = db.session.scalars(db.select(AuditRectification).order_by(AuditRectification.due_date, AuditRectification.code)).all()
+        if not self._can_view_all():
+            name = self.actor.name
+            allowed = {item.code for item in project_models if name in f"{item.owner or ''}、{item.members or ''}"}
+            allowed.update(item.project_code for item in issue_models if name in (item.auditor or ""))
+            allowed.update(item.project_code for item in task_models if name in f"{item.owner or ''}、{item.auditor or ''}")
+            project_models = [item for item in project_models if item.code in allowed]
+            issue_models = [item for item in issue_models if item.project_code in allowed]
+            task_models = [item for item in task_models if item.project_code in allowed]
+        issues_by_project = Counter(item.project_code for item in issue_models)
+        tasks_by_project = Counter(item.project_code for item in task_models)
+        completed_by_project = Counter(item.project_code for item in task_models if item.status == "整改闭环")
+        projects = []
+        for item in project_models:
+            task_count = tasks_by_project[item.code]
+            completed = completed_by_project[item.code]
+            closed = item.status in {"结项", "已结项"}
+            projects.append({
+                "code": item.code, "name": item.name, "statusCode": "closed" if closed else "active",
+                "status": "已结项" if closed else item.status, "owner": item.owner or "", "members": item.members or "",
+                "type": item.project_type or "", "level": item.level or "", "source": item.source or "",
+                "departments": item.departments or "", "taskCount": task_count, "completedTasks": completed,
+                "issueCount": issues_by_project[item.code], "startDate": item.start_date.isoformat() if item.start_date else "",
+                "endDate": item.planned_end_date.isoformat() if item.planned_end_date else "", "summary": item.summary or "",
+                "directRecovery": float(item.direct_recovery or 0), "costRecovery": float(item.cost_recovery or 0),
+                "progress": 100 if closed else round(completed * 100 / task_count) if task_count else 0,
+                "stage": 5 if closed else 2, "health": "healthy" if closed else "attention",
+            })
+        issues = [{
+            "code": item.code, "projectCode": item.project_code, "projectName": item.project_name or "",
+            "auditor": item.auditor or "", "riskL1": item.risk_l1 or "", "riskL2": item.risk_l2 or "",
+            "riskL3": item.risk_l3 or "", "department": "、".join(filter(None, [item.department_l1, item.department_l2])),
+            "summary": item.summary, "detail": item.detail or "", "risk": item.risk_level or "M",
+            "date": item.found_at.isoformat() if item.found_at else "", "loss": float(item.loss_amount or 0),
+            "recoverable": float(item.recoverable_amount or 0), "status": "confirmed",
+        } for item in issue_models]
+        task_status = {"整改闭环": ("completed", "已完成", 100), "整改跟进": ("in_progress", "进行中", 50),
+                       "整改中止": ("cancelled", "已取消", 0), "": ("pending", "待开始", 0)}
+        tasks = []
+        for item in task_models:
+            code, label, progress = task_status.get(item.status or "", ("in_progress", item.status or "进行中", 50))
+            tasks.append({"code": item.code, "projectCode": item.project_code, "projectName": item.project_name or "",
+                          "title": item.title, "owner": item.owner or "", "auditor": item.auditor or "",
+                          "dueDate": item.due_date.isoformat() if item.due_date else "", "statusCode": code,
+                          "status": label, "progress": progress, "risk": item.risk_level or "M",
+                          "issueCodes": item.issue_codes_json or [], "lastProgressAt": item.updated_at.isoformat()})
+        recoveries = []
+        for index, item in enumerate(task_models, start=1):
+            for kind, label, amount in (("direct", "直接挽损", item.actual_direct_recovery), ("cost", "降本挽损", item.actual_cost_recovery)):
+                if amount:
+                    recoveries.append({"code": f"{item.code}-{kind}", "projectCode": item.project_code,
+                                       "projectName": item.project_name or "", "period": item.recovery_period or "",
+                                       "type": kind, "typeLabel": label, "amount": float(amount), "basis": "整改任务导入",
+                                       "confirmer": item.owner or "", "auditor": item.auditor or "", "statusCode": "confirmed",
+                                       "status": "已确认", "evidenceCount": 0, "confirmedAt": item.completed_at.isoformat() if item.completed_at else ""})
+        return {"source": "database", "migrationPending": False, "scope": "all" if self._can_view_all() else "self",
+                "projects": projects, "issues": issues, "tasks": tasks, "recoveries": recoveries, "attachments": [],
+                "recoveryMonths": [], "summary": self._summary(projects, issues, tasks),
+                "workflow": {"project": ["draft", "active", "closing", "closed", "cancelled"],
+                             "issue": ["pending_detail", "confirmed", "rectifying", "closed"],
+                             "rectification": ["pending", "in_progress", "overdue", "completed", "cancelled"],
+                             "recovery": ["pending_business", "pending_audit", "confirmed", "returned"]}}
+
+    def validate_project(self, data: dict) -> dict:
+        required = {"name": "项目名称", "type": "项目类型", "level": "项目等级", "source": "项目来源",
+                    "departments": "覆盖部门", "owner": "项目负责人", "startDate": "立项日期",
+                    "endDate": "计划结项日期", "summary": "项目概述"}
+        self._required(data, required)
+        if data["level"] not in {"A", "B", "C"}:
+            raise AppError("VALIDATION_ERROR", "项目等级仅支持 A、B、C", 422)
+        start, end = self._date(data["startDate"], "立项日期"), self._date(data["endDate"], "计划结项日期")
+        if end < start:
+            raise AppError("VALIDATION_ERROR", "计划结项日期不能早于立项日期", 422)
+        year = start.year
+        numbers = [int(match.group(1)) for item in PROJECTS
+                   if (match := re.fullmatch(rf"SJ{year}-(\d+)", item["code"]))]
+        code = f"SJ{year}-{max(numbers, default=0) + 1:02d}"
+        return {"persisted": False, "record": {
+            "code": code, "name": str(data["name"]).strip(), "status": "草稿", "statusCode": "draft",
+            "owner": str(data["owner"]).strip(), "members": str(data.get("members") or "").strip(),
+            "type": data["type"], "level": data["level"], "source": data["source"],
+            "departments": str(data["departments"]).strip(), "assistDepartments": str(data.get("assistDepartments") or "").strip(),
+            "taskCount": 0, "completedTasks": 0, "issueCount": 0, "startDate": start.isoformat(),
+            "endDate": end.isoformat(), "summary": str(data["summary"]).strip(), "directRecovery": 0,
+            "costRecovery": 0, "progress": 0, "stage": 0, "health": "healthy",
+        }}
+
+    def quick_issue(self, data: dict) -> dict:
+        self._required(data, {"projectCode": "归属项目", "summary": "问题概要", "risk": "风险等级", "foundAt": "发现日期"})
+        project = next((item for item in PROJECTS if item["code"] == data["projectCode"]), None)
+        if not project:
+            raise AppError("AUDIT_PROJECT_NOT_FOUND", "归属审计项目不存在", 404)
+        summary = str(data["summary"]).strip()
+        if len(summary) > 200:
+            raise AppError("VALIDATION_ERROR", "问题概要不能超过 200 字", 422)
+        if data["risk"] not in {"H", "M", "L"}:
+            raise AppError("VALIDATION_ERROR", "风险等级仅支持 H、M、L", 422)
+        found_at = self._date(data["foundAt"], "发现日期")
+        numbers = [int(item["code"][-2:]) for item in ISSUES
+                   if item["projectCode"] == project["code"] and item["code"][-2:].isdigit()]
+        code = f'{project["code"]}{max(numbers, default=0) + 1:02d}'
+        return {"persisted": False, "record": {
+            "code": code, "projectCode": project["code"], "projectName": project["name"],
+            "auditor": self.actor.name, "riskL1": "待完善", "riskL2": "待完善", "department": "待完善",
+            "summary": summary, "detail": "", "risk": data["risk"], "date": found_at.isoformat(),
+            "loss": 0, "recoverable": 0, "status": "pending_detail", "detailDueAt": f"{found_at.isoformat()}T23:59:59",
+        }}
+
+    def confirm_issue(self, issue_code: str, data: dict) -> dict:
+        issue = next((item for item in ISSUES if item["code"] == issue_code), None)
+        if not issue:
+            raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
+        self._required(data, {"auditor": "审计人员", "riskL1": "一级风险类型", "riskL2": "二级风险类型",
+                              "department": "涉及部门", "detail": "问题详情"})
+        loss = self._amount(data.get("loss", 0), "损失金额")
+        recoverable = self._amount(data.get("recoverable", 0), "预计挽损")
+        record = deepcopy(issue)
+        record.update({"auditor": str(data["auditor"]).strip(), "riskL1": str(data["riskL1"]).strip(),
+                       "riskL2": str(data["riskL2"]).strip(), "riskL3": str(data.get("riskL3") or "").strip(),
+                       "department": str(data["department"]).strip(), "detail": str(data["detail"]).strip(),
+                       "loss": loss, "recoverable": recoverable, "remark": str(data.get("remark") or "").strip(),
+                       "status": "confirmed", "detailCompletedAt": datetime.now(timezone.utc).isoformat()})
+        return {"persisted": False, "record": record}
+
+    def issue_to_rectification(self, issue_code: str, data: dict) -> dict:
+        issue = next((item for item in ISSUES if item["code"] == issue_code), None)
+        if not issue:
+            raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
+        self._required(data, {"title": "整改任务项", "owner": "业务整改负责人", "auditor": "审计跟进人",
+                              "dueDate": "预计完成日期", "rectificationType": "整改类型"})
+        due = self._date(data["dueDate"], "预计完成日期")
+        if due < date.today():
+            raise AppError("VALIDATION_ERROR", "预计完成日期不能早于今天", 422)
+        numbers = []
+        for item in TASKS:
+            match = re.fullmatch(re.escape(issue["projectCode"]) + r"ZG(\d+)", item["code"])
+            if match:
+                numbers.append(int(match.group(1)))
+        code = f'{issue["projectCode"]}ZG{max(numbers, default=0) + 1:02d}'
+        return {"persisted": False, "record": {
+            "code": code, "projectCode": issue["projectCode"], "projectName": issue["projectName"],
+            "title": str(data["title"]).strip(), "owner": str(data["owner"]).strip(),
+            "auditor": str(data["auditor"]).strip(), "dueDate": due.isoformat(), "status": "待开始",
+            "statusCode": "pending", "progress": 0, "risk": issue["risk"], "issueCodes": [issue_code],
+            "rectificationType": data["rectificationType"], "collaborators": str(data.get("collaborators") or "").strip(),
+        }}
+
+    def transition_rectification(self, task_code: str, data: dict) -> dict:
+        task = next((item for item in TASKS if item["code"] == task_code), None)
+        if not task:
+            raise AppError("AUDIT_TASK_NOT_FOUND", "整改任务不存在", 404)
+        action = str(data.get("action") or "")
+        status = str(data.get("currentStatus") or task["status"])
+        transitions = {
+            "start": ({"pending"}, "in_progress", "进行中"),
+            "request_complete": ({"in_progress", "overdue"}, "reviewing", "待复核"),
+            "approve": ({"reviewing"}, "completed", "已完成"),
+            "return": ({"reviewing"}, "in_progress", "进行中"),
+        }
+        if action == "extend":
+            new_due = self._date(data.get("newDueDate"), "延期完成日期")
+            old_due = self._date(task["dueDate"], "原计划完成日期")
+            if new_due <= old_due:
+                raise AppError("VALIDATION_ERROR", "延期完成日期必须晚于原计划完成日期", 422)
+            self._required(data, {"reason": "延期原因"})
+            return {"persisted": False, "record": {**deepcopy(task), "dueDate": new_due.isoformat(),
+                    "status": STATUS_LABELS.get(status, status), "statusCode": status},
+                    "event": {"action": action, "operator": self.actor.name, "note": data["reason"]}}
+        if action not in transitions:
+            raise AppError("VALIDATION_ERROR", "不支持的整改流转操作", 422)
+        allowed, target, label = transitions[action]
+        if status not in allowed:
+            raise AppError("INVALID_STATUS_TRANSITION", f"当前状态不能执行 {action}", 409,
+                           {"currentStatus": status, "allowed": sorted(allowed)})
+        if action in {"request_complete", "return"}:
+            self._required(data, {"note": "完成说明" if action == "request_complete" else "退回原因"})
+        record = {**deepcopy(task), "status": label, "statusCode": target,
+                  "progress": 100 if target == "completed" else max(task["progress"], 90) if target == "reviewing" else task["progress"]}
+        return {"persisted": False, "record": record,
+                "event": {"action": action, "operator": self.actor.name, "note": str(data.get("note") or "")}}
+
+    def batch_transition_rectifications(self, data: dict) -> dict:
+        items = data.get("items")
+        if not isinstance(items, list) or not items:
+            raise AppError("VALIDATION_ERROR", "请选择至少一项整改任务", 422)
+        if len(items) > 100:
+            raise AppError("VALIDATION_ERROR", "单次最多处理 100 项整改任务", 422)
+        action = str(data.get("action") or "")
+        results = []
+        for item in items:
+            code = str(item.get("code") or "") if isinstance(item, dict) else ""
+            payload = {"action": action, "currentStatus": item.get("currentStatus") if isinstance(item, dict) else None,
+                       "note": data.get("note"), "reason": data.get("reason") or data.get("note"),
+                       "newDueDate": data.get("newDueDate")}
+            try:
+                result = self.transition_rectification(code, payload)
+                results.append({"code": code, "success": True, "record": result["record"], "event": result["event"]})
+            except AppError as error:
+                results.append({"code": code, "success": False, "errorCode": error.code, "message": error.message})
+        success_count = sum(item["success"] for item in results)
+        return {"persisted": False, "action": action, "totalCount": len(results), "successCount": success_count,
+                "errorCount": len(results) - success_count, "results": results}
+
+    def validate_recovery(self, data: dict) -> dict:
+        self._required(data, {"projectCode": "归属项目", "period": "挽损月份", "type": "成果类型",
+                              "amount": "挽损金额", "basis": "确认依据", "confirmer": "业务确认人"})
+        project = next((item for item in PROJECTS if item["code"] == data["projectCode"]), None)
+        if not project:
+            raise AppError("AUDIT_PROJECT_NOT_FOUND", "归属审计项目不存在", 404)
+        period = str(data["period"]).strip()
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+            raise AppError("VALIDATION_ERROR", "挽损月份必须为 YYYY-MM", 422)
+        recovery_type = str(data["type"])
+        if recovery_type not in {"direct", "cost"}:
+            raise AppError("VALIDATION_ERROR", "成果类型仅支持直接挽损或降本挽损", 422)
+        amount = self._amount(data["amount"], "挽损金额")
+        if amount <= 0:
+            raise AppError("VALIDATION_ERROR", "挽损金额必须大于 0", 422)
+        numbers = [int(match.group(1)) for item in RECOVERIES if (match := re.fullmatch(r"WS\d{4}-(\d+)", item["code"]))]
+        return {"persisted": False, "record": {
+            "code": f"WS{date.today().year}-{max(numbers, default=0) + 1:03d}", "projectCode": project["code"],
+            "projectName": project["name"], "period": period, "type": recovery_type,
+            "typeLabel": "直接挽损" if recovery_type == "direct" else "降本挽损", "amount": amount,
+            "basis": str(data["basis"]).strip(), "confirmer": str(data["confirmer"]).strip(),
+            "auditor": str(data.get("auditor") or self.actor.name).strip(), "statusCode": "pending_business",
+            "status": "待业务确认", "evidenceCount": int(data.get("evidenceCount") or 0), "confirmedAt": "",
+        }}
+
+    def transition_recovery(self, recovery_code: str, data: dict) -> dict:
+        recovery = next((item for item in RECOVERIES if item["code"] == recovery_code), None)
+        if not recovery:
+            required = {"projectCode": "归属项目", "projectName": "项目名称", "period": "挽损月份", "type": "成果类型",
+                        "typeLabel": "成果类型名称", "amount": "挽损金额", "basis": "确认依据", "confirmer": "业务确认人"}
+            self._required(data, required)
+            recovery = {key: data.get(key) for key in required} | {"code": recovery_code, "auditor": data.get("auditor") or self.actor.name,
+                        "evidenceCount": int(data.get("evidenceCount") or 0), "confirmedAt": ""}
+        status = str(data.get("currentStatus") or recovery.get("statusCode") or "")
+        action = str(data.get("action") or "")
+        transitions = {"business_confirm": ("pending_business", "pending_audit", "待审计复核"),
+                       "audit_approve": ("pending_audit", "confirmed", "已确认"),
+                       "return": ("pending_audit", "pending_business", "待业务确认")}
+        if action not in transitions:
+            raise AppError("VALIDATION_ERROR", "不支持的挽损流转操作", 422)
+        source, target, label = transitions[action]
+        if status != source:
+            raise AppError("INVALID_STATUS_TRANSITION", f"当前状态不能执行 {action}", 409)
+        if action in {"business_confirm", "return"}:
+            self._required(data, {"note": "确认说明" if action == "business_confirm" else "退回原因"})
+        record = deepcopy(recovery)
+        record.update({"statusCode": target, "status": label,
+                       "confirmedAt": date.today().isoformat() if target == "confirmed" else ""})
+        return {"persisted": False, "record": record,
+                "event": {"action": action, "operator": self.actor.name, "note": str(data.get("note") or ""),
+                          "createdAt": datetime.now(timezone.utc).isoformat()}}
+
+    def preview_attachment(self, file, data: dict) -> dict:
+        self._required(data, {"objectType": "业务类型", "objectCode": "业务编号", "category": "附件分类"})
+        if data["objectType"] not in {"project", "issue", "rectification", "recovery"}:
+            raise AppError("VALIDATION_ERROR", "业务类型不支持", 422)
+        original_name = Path((file.filename or "").replace("\\", "/")).name.strip()
+        extension = Path(original_name).suffix.lower().lstrip(".")
+        if extension not in {"pdf", "doc", "docx", "xls", "xlsx", "png", "jpg", "jpeg", "zip"}:
+            raise AppError("FILE_TYPE_NOT_ALLOWED", "仅支持文档、表格、图片或 ZIP 证据包", 415)
+        content = file.read(20 * 1024 * 1024 + 1)
+        if not content:
+            raise AppError("EMPTY_FILE", "附件内容为空", 422)
+        if len(content) > 20 * 1024 * 1024:
+            raise AppError("FILE_TOO_LARGE", "单个附件不能超过 20 MB", 422)
+        version = int(data.get("currentVersion") or 0) + 1
+        digest = hashlib.sha256(content).hexdigest()
+        return {"persisted": False, "record": {"id": f"preview-att-{digest[:12]}", "objectType": data["objectType"],
+                "objectCode": str(data["objectCode"]), "category": str(data["category"]), "name": original_name,
+                "mimeType": file.mimetype or "application/octet-stream", "size": len(content), "sha256": digest,
+                "version": version, "parentVersion": version - 1 if version > 1 else None, "uploader": self.actor.name,
+                "uploadedAt": datetime.now(timezone.utc).isoformat()}}
+
+    def confirm_import_plan(self, data: dict) -> dict:
+        self._required(data, {"originalName": "文件名", "totalCount": "明细总数", "sheetCount": "工作表数量"})
+        if int(data.get("errorCount") or 0) > 0:
+            raise AppError("IMPORT_HAS_ERRORS", "预检仍有错误，不能生成迁移确认单", 409)
+        if int(data["sheetCount"]) != 3:
+            raise AppError("IMPORT_SHEET_INCOMPLETE", "项目、问题、整改任务三张表必须全部识别", 409)
+        return {"persisted": False, "ticket": {"code": f"AUDIT-IMPORT-{datetime.now().strftime('%Y%m%d%H%M%S')}",
+                "originalName": str(data["originalName"]), "totalCount": int(data["totalCount"]),
+                "status": "awaiting_migration", "statusLabel": "待整体迁移", "createdBy": self.actor.name,
+                "createdAt": datetime.now(timezone.utc).isoformat()}}
+
+    @staticmethod
+    def import_schema() -> dict:
+        return {"templateCode": "audit-project-workbook", "version": "2026.11-preview", "persisted": False,
+                "sheets": [
+                    {"code": "projects", "aliases": ["项目", "🚩项目"], "required": ["项目编码", "项目名称", "项目负责人", "项目类型", "项目等级", "项目来源", "覆盖部门", "立项时间", "计划结项时间"]},
+                    {"code": "issues", "aliases": ["问题", "问题发现"], "required": ["问题编码", "归属项目", "问题概要", "风险等级", "发现时间"], "relations": ["归属项目必须存在于项目 Sheet"]},
+                    {"code": "rectifications", "aliases": ["整改任务", "⏩️整改任务"], "required": ["任务编码", "归属项目", "任务项", "业务整改负责人", "审计跟进人", "预计完成时间", "整改状态"], "relations": ["归属项目必须存在", "归属问题可用逗号分隔且必须存在"]},
+                ], "rules": ["编码不可重复", "日期统一为 YYYY-MM-DD", "风险等级仅支持 H/M/L", "公式单元格必须粘贴为值"]}
+
+    def add_progress(self, data: dict) -> dict:
+        self._required(data, {"taskCode": "整改任务", "content": "进度说明"})
+        task = next((item for item in TASKS if item["code"] == data["taskCode"]), None)
+        if not task:
+            raise AppError("AUDIT_TASK_NOT_FOUND", "整改任务不存在", 404)
+        content = str(data["content"]).strip()
+        if len(content) > 500:
+            raise AppError("VALIDATION_ERROR", "进度说明不能超过 500 字", 422)
+        event = {"id": f'preview-{task["code"]}-{int(datetime.now().timestamp())}', "taskCode": task["code"],
+                 "operator": self.actor.name, "content": content,
+                 "createdAt": datetime.now(timezone.utc).isoformat(), "attachments": data.get("attachments") or []}
+        return {"persisted": False, "record": event}
+
+    def closure_check(self, project_code: str) -> dict:
+        project = next((item for item in PROJECTS if item["code"] == project_code), None)
+        if not project:
+            raise AppError("AUDIT_PROJECT_NOT_FOUND", "审计项目不存在", 404)
+        issue_blockers = [{"type": "issue", "code": item["code"], "title": item["summary"], "reason": "问题尚未关闭"}
+                          for item in ISSUES if item["projectCode"] == project_code and item["status"] != "closed"]
+        task_blockers = [{"type": "rectification", "code": item["code"], "title": item["title"], "reason": "整改任务尚未完成"}
+                         for item in TASKS if item["projectCode"] == project_code and item["status"] not in {"completed", "cancelled"}]
+        blockers = issue_blockers + task_blockers
+        return {"projectCode": project_code, "canClose": not blockers, "blockerCount": len(blockers),
+                "blockers": blockers, "checkedAt": datetime.now(timezone.utc).isoformat(), "persisted": False}
+
+    @staticmethod
+    def _required(data: dict, fields: dict[str, str]) -> None:
+        missing = [label for key, label in fields.items() if not str(data.get(key) or "").strip()]
+        if missing:
+            raise AppError("VALIDATION_ERROR", f'请填写：{"、".join(missing)}', 422, {"missing": missing})
+
+    @staticmethod
+    def _date(value, label: str) -> date:
+        try:
+            return date.fromisoformat(str(value))
+        except ValueError as error:
+            raise AppError("VALIDATION_ERROR", f"{label}必须为 YYYY-MM-DD", 422) from error
+
+    @staticmethod
+    def _amount(value, label: str) -> float:
+        try:
+            amount = float(value or 0)
+        except (TypeError, ValueError) as error:
+            raise AppError("VALIDATION_ERROR", f"{label}必须是数字", 422) from error
+        if amount < 0:
+            raise AppError("VALIDATION_ERROR", f"{label}不能小于 0", 422)
+        return amount
+
+    def _can_view_all(self) -> bool:
+        codes = set(self.actor.permission_codes)
+        role_codes = {role.code for role in self.actor.roles}
+        return "*" in codes or bool(role_codes & {"audit_lead", "audit_supervision_lead", "platform_admin", "test_admin"})
+
+    @staticmethod
+    def _summary(projects: list[dict], issues: list[dict], tasks: list[dict]) -> dict:
+        project_codes = {item["code"] for item in projects}
+        issue_codes = {item["code"] for item in issues}
+        linked = sum(bool(issue_codes.intersection(item.get("issueCodes", []))) for item in tasks)
+        completed = sum(item["status"] == "completed" for item in tasks)
+        direct = sum(float(item["directRecovery"]) for item in projects)
+        cost = sum(float(item["costRecovery"]) for item in projects)
+        return {
+            "projectCount": len(projects), "activeProjectCount": sum(item["status"] == "active" for item in projects),
+            "issueCount": len(issues), "highRiskIssueCount": sum(item["risk"] == "H" for item in issues),
+            "pendingDetailCount": sum(item["status"] == "pending_detail" for item in issues),
+            "taskCount": len(tasks), "overdueTaskCount": sum(item["status"] == "overdue" for item in tasks),
+            "taskCompletionRate": round(completed / len(tasks) * 100, 1) if tasks else 0,
+            "linkedTaskCount": linked, "directRecovery": direct, "costRecovery": cost,
+            "projectCoverageCount": len(project_codes),
+        }

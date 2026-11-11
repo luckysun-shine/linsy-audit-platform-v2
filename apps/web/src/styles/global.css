@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body, #app { width: 100%; min-width: 320px; min-height: 100%; margin: 0; }
+body {
+  font-size: 14px;
+  color: var(--color-text);
+  background: radial-gradient(circle at 78% 2%, rgba(58, 239, 208, 0.11), transparent 27%), radial-gradient(circle at 4% 92%, rgba(0, 88, 109, 0.08), transparent 24%), var(--color-bg);
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; }
+button { color: inherit; }
+a { color: inherit; text-decoration: none; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid rgba(58, 239, 208, 0.45); outline-offset: 2px; }
+::selection { color: #003d49; background: rgba(58, 239, 208, 0.42); }
+.el-overlay { backdrop-filter: blur(2px); }
+.el-dialog, .el-message-box { border-radius: 16px; }
+.el-button, .el-input__wrapper, .el-select__wrapper { min-height: 40px; }
+.el-table { --el-table-header-bg-color: #f7faf9; --el-table-row-hover-bg-color: #f1faf7; --el-table-border-color: var(--color-border); }
+.el-table th.el-table__cell { color: var(--color-text-secondary); font-weight: 650; }
+.el-tabs__nav-wrap, .el-tabs__nav-scroll { overflow-y: hidden; }
+.el-tabs__nav-wrap::after { height: 1px; background: var(--color-border); }
+.el-tabs__item { min-height: 42px; font-size: 14px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }

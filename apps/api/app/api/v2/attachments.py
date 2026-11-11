@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+from uuid import uuid4
+
+from flask import Blueprint, current_app, request, send_file
+from flask_jwt_extended import jwt_required
+
+from app.common.audit import write_operation
+from app.common.errors import AppError
+from app.common.response import success
+from app.common.security import current_user
+from app.extensions import db
+from app.models import BizAttachment
+from app.models.system import utcnow
+
+
+attachments_bp = Blueprint("attachments", __name__)
+SAFE_BUSINESS_TYPE = re.compile(r"^[a-z0-9_-]{1,64}$")
+
+
+def _path(storage_key: str) -> Path:
+    root = Path(current_app.config["UPLOAD_ROOT"]).resolve()
+    target = (root / storage_key).resolve()
+    if root not in target.parents:
+        raise AppError("INVALID_FILE_PATH", "附件路径无效", 400)
+    return target
+
+
+@attachments_bp.post("")
+@jwt_required()
+def upload():
+    file = request.files.get("file")
+    business_type = request.form.get("businessType", "").strip()
+    business_id = request.form.get("businessId", "").strip()
+    if not file or not file.filename or not business_type or not business_id:
+        raise AppError("VALIDATION_ERROR", "文件、业务类型和业务编号必填", 422)
+    if not SAFE_BUSINESS_TYPE.fullmatch(business_type):
+        raise AppError("VALIDATION_ERROR", "业务类型格式无效", 422)
+    original_name = Path(file.filename.replace("\\", "/")).name.strip()
+    if not original_name or original_name in {".", ".."}:
+        raise AppError("VALIDATION_ERROR", "附件名称无效", 422)
+    extension = Path(original_name).suffix.lower().lstrip(".")
+    if extension not in current_app.config["ALLOWED_UPLOAD_EXTENSIONS"]:
+        raise AppError("FILE_TYPE_NOT_ALLOWED", "不支持该附件类型", 415)
+    content = file.read()
+    storage_key = f"{business_type}/{uuid4().hex}.{extension}"
+    target = _path(storage_key)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+    user = current_user()
+    record = BizAttachment(business_type=business_type, business_id=business_id,
+                           original_name=original_name, storage_key=storage_key,
+                           mime_type=file.mimetype or "application/octet-stream", size=len(content),
+                           sha256=hashlib.sha256(content).hexdigest(), uploader_id=user.id)
+    db.session.add(record)
+    db.session.flush()
+    write_operation(user.id, "upload", "attachment", record.id, {"businessType": business_type})
+    db.session.commit()
+    return success(record.to_dict(), "附件上传成功", 201)
+
+
+@attachments_bp.get("")
+@jwt_required()
+def list_attachments():
+    business_type = request.args.get("businessType", "")
+    business_id = request.args.get("businessId", "")
+    statement = db.select(BizAttachment).where(BizAttachment.deleted_at.is_(None))
+    if business_type:
+        statement = statement.where(BizAttachment.business_type == business_type)
+    if business_id:
+        statement = statement.where(BizAttachment.business_id == business_id)
+    return success([item.to_dict() for item in db.session.scalars(statement.order_by(BizAttachment.created_at.desc())).all()])
+
+
+@attachments_bp.get("/<attachment_id>/download")
+@jwt_required()
+def download(attachment_id: str):
+    record = db.session.get(BizAttachment, attachment_id)
+    if not record or record.deleted_at:
+        raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
+    target = _path(record.storage_key)
+    if not target.is_file():
+        raise AppError("ATTACHMENT_FILE_MISSING", "附件文件缺失", 404)
+    return send_file(target, as_attachment=True, download_name=record.original_name, mimetype=record.mime_type)
+
+
+@attachments_bp.delete("/<attachment_id>")
+@jwt_required()
+def delete(attachment_id: str):
+    record = db.session.get(BizAttachment, attachment_id)
+    if not record or record.deleted_at:
+        raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
+    user = current_user()
+    if record.uploader_id != user.id and "*" not in user.permission_codes:
+        raise AppError("PERMISSION_DENIED", "只能删除自己上传的附件", 403)
+    record.deleted_at = utcnow()
+    write_operation(user.id, "delete", "attachment", record.id)
+    db.session.commit()
+    return success(message="附件已删除")

@@ -1,0 +1,31 @@
+<template>
+  <section class="attachment-panel">
+    <header><div><h3>附件与版本记录</h3><p>报告、底稿和证据按业务对象留痕；当前仅校验文件并生成版本预览。</p></div><button class="primary" @click="fileInput?.click()">上传新版本</button></header>
+    <input ref="fileInput" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.zip" @change="selectFile" />
+    <div class="upload-options"><label>附件分类<select v-model="category"><option>审计报告</option><option>审计底稿</option><option>整改证据</option><option>成果依据</option><option>其他材料</option></select></label><small>上传同一业务对象时，自动在当前最高版本上递增。</small></div>
+    <div v-if="items.length" class="attachment-list"><article v-for="item in items" :key="item.id"><i>{{ extension(item.name) }}</i><span><b>{{ item.name }}</b><small>{{ item.category }} · {{ sizeLabel(item.size) }} · {{ formatTime(item.uploadedAt) }}</small></span><em>V{{ item.version }}</em><button @click="selected=item">版本详情</button></article></div>
+    <div v-else class="empty">暂无附件。上传后会展示文件摘要和版本关系。</div>
+    <aside v-if="selected"><header><b>{{ selected.name }}</b><button @click="selected=null">×</button></header><dl><div><dt>业务对象</dt><dd>{{ selected.objectType }} / {{ selected.objectCode }}</dd></div><div><dt>版本关系</dt><dd>V{{ selected.version }}<template v-if="selected.parentVersion">，基于 V{{ selected.parentVersion }}</template></dd></div><div><dt>上传人</dt><dd>{{ selected.uploader }}</dd></div><div><dt>SHA-256</dt><dd>{{ selected.sha256 }}</dd></div></dl><p>正式迁移后支持下载鉴权、预览、作废及完整版本链；本次文件未保存。</p></aside>
+    <p v-if="busy" class="notice">正在校验文件并计算摘要…</p><p v-if="error" class="failure">{{ error }}</p>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { auditRepository, type AuditAttachment } from '@/api/audit'
+
+const props=defineProps<{objectType:'project'|'issue'|'rectification'|'recovery';objectCode:string;attachments:AuditAttachment[]}>()
+const emit=defineEmits<{uploaded:[record:AuditAttachment]}>()
+const fileInput=ref<HTMLInputElement>();const category=ref(props.objectType==='rectification'?'整改证据':props.objectType==='recovery'?'成果依据':'审计报告');const busy=ref(false);const error=ref('');const items=ref<AuditAttachment[]>([]);const selected=ref<AuditAttachment|null>(null)
+function sync(){items.value=props.attachments.filter(item=>item.objectType===props.objectType&&item.objectCode===props.objectCode).sort((a,b)=>b.version-a.version)}
+watch(()=>[props.objectType,props.objectCode,props.attachments] as const,sync,{immediate:true,deep:true})
+async function selectFile(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;busy.value=true;error.value='';try{const current=Math.max(0,...items.value.map(item=>item.version));const result=await auditRepository.previewAttachment(file,{objectType:props.objectType,objectCode:props.objectCode,category:category.value,currentVersion:current});items.value.unshift(result.data.record);selected.value=result.data.record;emit('uploaded',result.data.record)}catch(e:any){error.value=e?.response?.data?.message||e?.message||'附件校验失败'}finally{busy.value=false;if(fileInput.value)fileInput.value.value=''}}
+function extension(name:string){return name.split('.').pop()?.slice(0,4).toUpperCase()||'FILE'}
+function sizeLabel(value:number){return value>1024*1024?`${(value/1024/1024).toFixed(1)} MB`:`${Math.ceil(value/1024)} KB`}
+function formatTime(value:string){return new Date(value).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}
+</script>
+
+<style scoped>
+.attachment-panel{position:relative;padding:18px}.attachment-panel>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.attachment-panel h3{margin:0;font-size:15px}.attachment-panel header p{margin:5px 0 0;color:var(--color-text-tertiary);font-size:11px}.attachment-panel>input{display:none}button{padding:8px 12px;border:1px solid var(--color-border);border-radius:8px;background:white}.primary{border-color:var(--linsy-immersive)!important;color:white;background:var(--linsy-immersive)!important}.upload-options{display:flex;align-items:flex-end;justify-content:space-between;margin:14px 0;padding:10px;border-radius:10px;background:var(--color-surface-soft)}.upload-options label{font-size:11px}.upload-options select{display:block;margin-top:5px;padding:6px 9px;border:1px solid var(--color-border);border-radius:7px;background:white}.upload-options small{color:var(--color-text-tertiary)}.attachment-list article{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--color-border)}.attachment-list article>i{width:40px;height:34px;display:grid;place-items:center;border-radius:8px;color:var(--linsy-immersive);font-size:10px;font-style:normal;background:var(--linsy-vitality-soft)}.attachment-list article>span{min-width:0;flex:1}.attachment-list b,.attachment-list small{display:block}.attachment-list b{overflow:hidden;font-size:12px;text-overflow:ellipsis;white-space:nowrap}.attachment-list small{margin-top:4px;color:var(--color-text-tertiary);font-size:10px}.attachment-list em{padding:4px 7px;border-radius:7px;color:var(--linsy-immersive);font-size:10px;font-style:normal;background:var(--linsy-immersive-soft)}.attachment-list button{font-size:10px}.empty{padding:35px;color:var(--color-text-tertiary);text-align:center}.attachment-panel aside{position:absolute;inset:12px;z-index:2;padding:16px;border:1px solid var(--color-border);border-radius:12px;background:white;box-shadow:var(--shadow-float)}.attachment-panel aside header{display:flex;justify-content:space-between}.attachment-panel aside header button{padding:2px 7px}.attachment-panel aside dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.attachment-panel aside dl div{padding:9px;border-radius:8px;background:var(--color-surface-soft)}.attachment-panel aside dt{color:var(--color-text-tertiary);font-size:10px}.attachment-panel aside dd{overflow-wrap:anywhere;margin:4px 0 0;font-size:11px}.attachment-panel aside p,.notice,.failure{padding:8px;border-radius:8px;font-size:10px}.attachment-panel aside p,.notice{color:#7a6329;background:#fff6e5}.failure{color:#b63843;background:#ffecef}
+@media(max-width:700px){.upload-options{align-items:flex-start;flex-direction:column;gap:8px}.attachment-panel aside dl{grid-template-columns:1fr}}
+</style>

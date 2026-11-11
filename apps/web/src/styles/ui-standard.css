@@ -1,0 +1,255 @@
+/*
+ * LINSY Insight V2 UI baseline
+ * This layer intentionally has higher selector specificity than page-local
+ * prototype styles so typography and controls stay consistent platform-wide.
+ */
+.platform-shell .page {
+  font-size: var(--font-body);
+  line-height: var(--line-body);
+}
+
+/* Stable primitives for all new V2 pages. Existing pages keep their local
+ * layouts, while new work should compose these classes instead of inventing
+ * a second visual language. */
+.platform-shell .ui-page {
+  width: min(100%, var(--content-max));
+  margin-inline: auto;
+  padding: var(--page-block) var(--page-inline);
+}
+
+.platform-shell .ui-stack { display: grid; gap: var(--space-6); }
+.platform-shell .ui-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+
+.platform-shell .ui-card {
+  border: 1px solid rgba(0, 88, 109, .09);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-subtle);
+}
+
+.platform-shell .ui-card--padded { padding: var(--space-6); }
+
+.platform-shell .ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 56px;
+}
+
+.platform-shell .ui-section-title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-title);
+  font-weight: var(--weight-bold);
+  line-height: 1.35;
+}
+
+.platform-shell .ui-muted { color: var(--color-text-secondary); }
+
+.platform-shell .ui-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-neutral-soft);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.platform-shell .ui-status--success { color: var(--color-success); background: var(--color-success-soft); }
+.platform-shell .ui-status--warning { color: #a7610c; background: var(--color-warning-soft); }
+.platform-shell .ui-status--danger { color: var(--color-danger); background: var(--color-danger-soft); }
+.platform-shell .ui-status--info { color: var(--color-info); background: var(--color-info-soft); }
+
+.platform-shell .ui-empty {
+  display: grid;
+  min-height: 220px;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.platform-shell .page :is(
+  .page-hero h1, .page-intro h1, .audit-hero h1, .tool-hero h1,
+  .report-hero h1, .dashboard-hero h1, .ledger-hero h1, .model-hero h1,
+  .case-hero h1, .monthly-hero h1, .weekly-hero h1, .risk-hero h1,
+  .detail-head h1, .special-head h1
+) {
+  font-size: clamp(28px, 2.25vw, 36px);
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+}
+
+.platform-shell .page :is(
+  .page-hero > div > span, .page-intro > div > span, .audit-hero > div > span,
+  .tool-hero > div > span, .report-hero > div > span, .dashboard-hero > div > span,
+  .ledger-hero > div > span, .model-hero > div > span, .case-hero > div > span,
+  .monthly-hero > div > span, .weekly-hero > div > span, .risk-hero > div > span
+) {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.platform-shell .page :is(.panel-head h2, .panel-title h2, .section-head h2) {
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.35;
+}
+
+.platform-shell .page :is(.panel-head p, .panel-title p, .section-head p) {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.platform-shell .page small {
+  font-size: max(12px, .75rem) !important;
+  line-height: 1.45;
+}
+
+.platform-shell .page em:not(.el-icon) {
+  font-size: max(11px, .6875rem) !important;
+}
+
+.platform-shell .page :is(
+  .panel, .records-panel, .smart-ledger, .ledger-panel, .table-panel,
+  .trend-panel, .focus-panel, .tool-catalog, .shortcut-section,
+  .config-version, .rule-preview, .identity-strip, .version-banner
+) {
+  border-color: rgba(0, 88, 109, .09);
+  box-shadow: var(--shadow-subtle);
+}
+
+.platform-shell .page button {
+  font-size: max(12px, .75rem) !important;
+}
+
+.platform-shell .page button:not(.switch-control):not(.el-switch__core) {
+  min-height: 36px;
+}
+
+.platform-shell .page :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select, textarea
+) {
+  min-height: var(--control-height);
+  font-size: 13px;
+}
+
+.platform-shell .page :is(input, select, textarea)::placeholder {
+  color: #9aabad;
+}
+
+.platform-shell .page :is(input, select, textarea):focus {
+  border-color: var(--linsy-vitality-strong);
+  box-shadow: 0 0 0 3px rgba(58, 239, 208, .12);
+}
+
+.platform-shell .page :is(.table-head, th) {
+  font-size: 13px;
+}
+
+.platform-shell .page :is(.table-row, td) {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.platform-shell .page :is(.workspace-tabs, .workspace-switcher, .view-tabs, .detail-tabs, .category-tabs) {
+  min-height: 48px;
+  scrollbar-width: none;
+}
+
+.platform-shell .page :is(.workspace-tabs, .workspace-switcher, .view-tabs, .detail-tabs, .category-tabs)::-webkit-scrollbar {
+  display: none;
+}
+
+.platform-shell .page :is(.workspace-tabs, .workspace-switcher, .view-tabs, .detail-tabs, .category-tabs) button {
+  min-height: 38px;
+  font-size: 13px;
+}
+
+.platform-shell .page :is(.metric-grid, .summary-grid) strong {
+  line-height: 1.12;
+}
+
+.platform-shell .page :is(.metric-grid, .summary-grid) small {
+  font-size: 12px !important;
+}
+
+/* Compact analytical labels must remain readable on management displays. */
+.platform-shell .page :is(
+  .axis, .bar-chart, .trend-chart, .chart-legend, .view-tabs,
+  .focus-list, .ranking-list, .structure-content, .attention-list,
+  .workload-list, .quick-actions, .briefing-list, .data-state,
+  .role-switch, .login-policy, .formula-flow, .signal-sources,
+  .threshold-scale, .review-flow, .parameter-nav, .logic-steps,
+  .weight-legend, .publish-flow, .pipeline, .status-summary,
+  .industry-list, .dimension-bars, .assessment-list, .filter-bar,
+  .legend, .structure-list, .ledger-table, .metric-grid,
+  .legacy-shortcuts, .behavior-panel, .scale-labels, .trend-panel footer
+) :is(span, b, time, code, p) {
+  font-size: 11px !important;
+  line-height: 1.45;
+}
+
+.platform-shell .page :is(
+  .table-row, .record-grid, .focus-list, .ranking-list,
+  .attention-list, .quick-actions, .briefing-list, .behavior-panel,
+  .structure-list, .structure-content, .ledger-table, .legacy-shortcuts, .login-policy
+) :is(strong, p) {
+  font-size: 12px !important;
+}
+
+.platform-shell .page :is(.metric-grid, .summary-grid) article {
+  min-height: 104px;
+}
+
+.platform-shell .page :is(button, [role='button'], a) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.platform-shell .page :is(button, [role='button'], a):focus-visible {
+  outline: 3px solid rgba(58, 239, 208, .38);
+  outline-offset: 2px;
+}
+
+.platform-shell .page :is(button, [role='button'], a):disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 88, 109, .25) transparent;
+}
+
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgba(0, 88, 109, .25);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 88, 109, .42); }
+
+@media (max-width: 720px) {
+  .platform-shell .ui-page { padding: 18px 14px 28px; }
+  .platform-shell .ui-card--padded { padding: var(--space-4); }
+  .platform-shell .ui-toolbar { align-items: stretch; }
+
+  .platform-shell .page :is(
+    .page-hero h1, .page-intro h1, .audit-hero h1, .tool-hero h1,
+    .report-hero h1, .dashboard-hero h1, .ledger-hero h1, .model-hero h1,
+    .case-hero h1, .monthly-hero h1, .weekly-hero h1, .risk-hero h1,
+    .detail-head h1, .special-head h1
+  ) { font-size: 27px; }
+
+  .platform-shell .page :is(.metric-grid, .summary-grid) article { min-height: 92px; }
+}

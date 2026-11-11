@@ -1,0 +1,313 @@
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import date, datetime, timezone
+from typing import Any
+
+from app.common.errors import AppError
+from app.extensions import db
+from app.models import SupervisionCase
+
+
+CASES = [
+    {
+        "code": "JC2026065", "name": "关于材料商原材料质量偏离的案件", "source": "举报",
+        "category": "合作商违规", "nature": "非案件", "line": "产品线", "lead": "罗丝粉",
+        "assistants": "生豪", "members": ["罗丝粉", "生豪"], "accessList": ["罗丝粉", "生豪", "周敏"],
+        "acceptDate": "2026-09-10", "department": "产品中心", "statusCode": "conclusion_review",
+        "status": "待发布结论", "stage": 4, "classification": "confidential", "classificationLabel": "机密",
+        "description": "品质部反馈床垫布来料克重异常，监察人员对供应商和相关业务流程展开调查。",
+        "conclusion": "供应商生产质量存在偏离，构成原材料供应商违约处理规则 B 级违约。",
+        "suggestion": "建议给予合作商违约处罚，并按业务部门核定结果扣回差异金额。",
+        "objects": [{"type": "合作商", "name": "贝卡特纺织品（无锡）有限公司", "detail": "原材料供应商", "risk": True}],
+        "risks": [{"code": "FX2026-06501", "type": "供应商质量风险", "urgent": True, "description": "来料克重偏离合同及质量标准。", "action": "完成批次复检并完善入厂检测机制。", "department": "产品中心", "dueDate": "2026-11-20", "status": "进行中"}],
+        "penalties": [{"name": "贝卡特纺织品（无锡）有限公司", "type": "合作商", "suggestion": "B级违约处罚", "actual": "待审批", "amount": 100000, "status": "审批中"}],
+        "documents": [{"type": "立案", "no": "AJLA260929190308", "name": "案件立案审批单", "status": "审批通过", "category": "审批单据", "version": 1}, {"type": "证据", "no": "EVD-065-01", "name": "来料质检报告.xlsx", "status": "已归档", "category": "调查证据", "version": 2}],
+        "activities": [{"title": "调查结论已提交审核", "content": "完成规则比对和处罚建议拟定。", "user": "罗丝粉", "time": "2026-10-27 18:34"}],
+        "penaltyAmount": 100000, "directPeople": 0, "accountabilityPeople": 2, "openedDays": 61,
+    },
+    {
+        "code": "JC2026067", "name": "关于定制业务多家经销商业绩转移的案件", "source": "交办",
+        "category": "经销商违规", "nature": "非案件", "line": "渠道线", "lead": "嫣嫣",
+        "assistants": "嘲风、老凯", "members": ["嫣嫣", "嘲风", "老凯"], "accessList": ["嫣嫣", "嘲风", "老凯", "周敏"],
+        "acceptDate": "2026-09-29", "department": "大家居新零售事业部", "statusCode": "investigating",
+        "status": "调查中", "stage": 2, "classification": "internal", "classificationLabel": "内部",
+        "description": "调取全量定制订单数据，调查经销商业绩转移情况。", "conclusion": "", "suggestion": "",
+        "objects": [{"type": "合作商", "name": "杭州某经销商", "detail": "订单归属核查", "risk": True}],
+        "risks": [], "penalties": [],
+        "documents": [{"type": "证据", "no": "EVD-067-01", "name": "定制订单全量分析.xlsx", "status": "调查中", "category": "调查证据", "version": 1}],
+        "activities": [{"title": "完成异常订单初筛", "content": "形成首批需访谈门店名单。", "user": "嫣嫣", "time": "2026-11-05 10:20"}],
+        "penaltyAmount": 0, "directPeople": 0, "accountabilityPeople": 0, "openedDays": 42,
+    },
+    {
+        "code": "JC2026058", "name": "门店费用真实性专项调查", "source": "模型移送",
+        "category": "员工违规", "nature": "稽核", "line": "渠道线", "lead": "生豪", "assistants": "何静",
+        "members": ["生豪", "何静"], "accessList": ["生豪", "何静", "周敏"], "acceptDate": "2026-06-18",
+        "department": "渠道运营中心", "statusCode": "closed", "status": "已结案", "stage": 6,
+        "classification": "internal", "classificationLabel": "内部", "description": "核查门店服务费用真实性及审批依据。",
+        "conclusion": "确认两笔费用缺少有效履约证据。", "suggestion": "完善影像验收和异常费用拦截。",
+        "objects": [{"type": "员工", "name": "李某", "detail": "区域运营岗位", "risk": True}], "risks": [],
+        "penalties": [{"name": "李某", "type": "员工", "suggestion": "书面警告", "actual": "书面警告", "amount": 0, "status": "已执行"}],
+        "documents": [{"type": "案件报告", "no": "RPT-058-02", "name": "门店费用调查报告.pdf", "status": "已归档", "category": "案件报告", "version": 2}],
+        "activities": [{"title": "完成结案归档", "content": "报告、证据和处理结果归档完成。", "user": "生豪", "time": "2026-09-01 16:30"}],
+        "penaltyAmount": 0, "directPeople": 1, "accountabilityPeople": 2, "openedDays": 75,
+    },
+]
+
+CLUES = [
+    {"code": "XL2026-041", "title": "匿名举报合作商利益输送", "source": "线上举报", "receivedAt": "2026-11-03", "reporterType": "匿名", "sensitivity": "major", "sensitivityLabel": "重大敏感", "credibility": 92, "statusCode": "pending_assessment", "status": "待研判", "owner": "何静", "department": "采购中心", "deadline": "2026-11-11", "summary": "举报采购人员与材料供应商存在非正常利益往来。", "relatedObjects": ["采购员工张某", "广州某材料商"], "caseCode": "", "feedback": "", "ageDays": 7},
+    {"code": "XL2026-039", "title": "客户投诉门店虚假承诺", "source": "投诉热线", "receivedAt": "2026-11-01", "reporterType": "实名", "sensitivity": "high", "sensitivityLabel": "较高", "credibility": 78, "statusCode": "investigating", "status": "初核中", "owner": "生豪", "department": "渠道运营中心", "deadline": "2026-11-13", "summary": "客户反映门店销售承诺赠品及售后服务未兑现。", "relatedObjects": ["佛山禅城门店", "销售顾问李某"], "caseCode": "", "feedback": "", "ageDays": 9},
+    {"code": "XL2026-035", "title": "员工反映费用报销违规", "source": "内部转办", "receivedAt": "2026-10-30", "reporterType": "实名", "sensitivity": "high", "sensitivityLabel": "高", "credibility": 86, "statusCode": "pending_assignment", "status": "待分派", "owner": "", "department": "财经中心", "deadline": "2026-11-09", "summary": "反映部门存在拆分报销、附件复用及审批流规避情况。", "relatedObjects": ["报销员工4人", "费用单据12笔"], "caseCode": "", "feedback": "", "ageDays": 11},
+    {"code": "XL2026-028", "title": "供应商投诉招标不公", "source": "邮件举报", "receivedAt": "2026-10-18", "reporterType": "实名", "sensitivity": "major", "sensitivityLabel": "重大敏感", "credibility": 88, "statusCode": "converted", "status": "已转案件", "owner": "罗丝粉", "department": "采购中心", "deadline": "2026-10-25", "summary": "供应商反映招标评分和结果通知存在异常。", "relatedObjects": ["供应商A", "采购项目B"], "caseCode": "JC2026065", "feedback": "已告知举报人受理情况", "ageDays": 23},
+]
+
+VISITS = [
+    {"code": "ZF2026-031", "date": "2026-11-06", "type": "案件调查", "object": "贝卡特纺织品（无锡）有限公司", "region": "江苏无锡", "caseCode": "JC2026065", "purpose": "核查原材料生产和质检流程", "participants": ["罗丝粉", "生豪"], "owner": "罗丝粉", "summary": "完成生产线、仓储和质检环节现场核查。", "conclusion": "部分批次质检记录与来料数据不一致，需补充原始记录。", "followUps": ["补充原始质检记录", "核对问题批次差异金额"], "statusCode": "submitted", "status": "已提交", "attachmentCount": 5},
+    {"code": "ZF2026-032", "date": "2026-11-08", "type": "日常走访", "object": "华东区域三家门店", "region": "浙江杭州", "caseCode": "", "purpose": "了解补贴政策执行和费用真实性", "participants": ["陈立", "何静"], "owner": "陈立", "summary": "访谈店长和财务人员，抽查活动费用凭证。", "conclusion": "两家门店资料完整，一家需补充活动验收影像。", "followUps": ["11月12日前补充验收影像"], "statusCode": "draft", "status": "草稿", "attachmentCount": 3},
+]
+
+CASE_STATUS = {"registered": "受理登记", "pending_filing": "待立案", "investigating": "调查中", "conclusion_review": "待发布结论", "penalty_execution": "处罚执行", "closed": "已结案"}
+CLUE_STATUS = {"pending_assessment": "待研判", "pending_assignment": "待分派", "investigating": "初核中", "transferred": "已转办", "converted": "已转案件", "feedback": "待反馈", "closed": "已办结"}
+
+
+class SupervisionWorkspaceService:
+    """Sprint 7 migration-first contract. It never writes the legacy database."""
+
+    def __init__(self, actor):
+        self.actor = actor
+
+    def build(self) -> dict:
+        persisted = db.session.scalars(db.select(SupervisionCase).order_by(SupervisionCase.accepted_at.desc(), SupervisionCase.code.desc())).all()
+        if persisted:
+            cases = [self._persistent_case(item) for item in persisted]
+            if not self._can_view_all():
+                cases = [item for item in cases if self.actor.name in f"{item['lead']}、{item['assistants']}"]
+            clues = deepcopy(CLUES if self._can_view_all() else [item for item in CLUES if item["owner"] == self.actor.name])
+            visits = deepcopy(VISITS if self._can_view_all() else [item for item in VISITS if self.actor.name in item["participants"]])
+            return {"source": "database", "migrationPending": False, "persisted": True,
+                    "scope": "all" if self._can_view_all() else "self", "cases": cases, "clues": clues, "visits": visits,
+                    "summary": self._summary(cases, clues, visits), "caseWorkflow": list(CASE_STATUS.values()),
+                    "clueWorkflow": list(CLUE_STATUS.values()), "security": self.security_contract()}
+        cases = [self._visible_case(item) for item in CASES if self._can_access_case(item)]
+        clues = deepcopy(CLUES if self._can_view_all() else [item for item in CLUES if item["owner"] == self.actor.name])
+        visits = deepcopy(VISITS if self._can_view_all() else [item for item in VISITS if self.actor.name in item["participants"]])
+        return {"source": "migration-preview", "migrationPending": True, "persisted": False,
+                "scope": "all" if self._can_view_all() else "self", "cases": cases, "clues": clues, "visits": visits,
+                "summary": self._summary(cases, clues, visits), "caseWorkflow": list(CASE_STATUS.values()),
+                "clueWorkflow": list(CLUE_STATUS.values()), "security": self.security_contract()}
+
+    @staticmethod
+    def _persistent_case(item: SupervisionCase) -> dict:
+        status_map = {"已结案": ("closed", 6), "待整改": ("penalty_execution", 5),
+                      "调查中": ("investigating", 2), "待发布结论": ("conclusion_review", 4)}
+        status_code, stage = status_map.get(item.status, ("registered", 0))
+        accepted = item.accepted_at or date.today()
+        objects = []
+        for value in item.objects_json or []:
+            detail = value.get("detail") or " · ".join(filter(None, [value.get("department"), value.get("position"), value.get("category")]))
+            objects.append({**value, "detail": detail})
+        risks = [{**value, "dueDate": value.get("dueDate") or "", "department": value.get("department") or ""}
+                 for value in (item.risks_json or [])]
+        penalties = [{**value, "amount": float(value.get("amount") or 0)} for value in (item.penalties_json or [])]
+        return {"code": item.code, "name": item.name, "source": item.source or "", "category": item.case_type or "其他",
+                "nature": item.nature or "", "line": item.investigation_line or "", "lead": item.lead or "",
+                "assistants": item.assistants or "", "members": [value for value in re.split(r"[,，、]", f"{item.lead or ''}、{item.assistants or ''}") if value],
+                "accessList": [], "acceptDate": accepted.isoformat(), "department": item.department or "",
+                "statusCode": status_code, "status": item.status, "stage": stage, "classification": "internal",
+                "classificationLabel": "内部", "description": item.description or "", "conclusion": item.conclusion or "",
+                "suggestion": item.suggestion or "", "objects": objects, "risks": risks, "penalties": penalties,
+                "documents": item.documents_json or [], "activities": item.activities_json or [],
+                "penaltyAmount": float(item.penalty_amount or 0), "directPeople": item.direct_people or 0,
+                "accountabilityPeople": item.accountability_people or 0, "openedDays": max((date.today() - accepted).days, 0)}
+
+    def validate_case(self, data: dict) -> dict:
+        self._required(data, {"name": "案件名称", "source": "案件来源", "category": "案件类别", "line": "业务条线",
+                              "lead": "主办人", "acceptDate": "受理日期", "department": "涉及部门", "description": "案件描述",
+                              "classification": "密级"})
+        self._date(data["acceptDate"], "受理日期")
+        if data["classification"] not in {"internal", "confidential", "secret"}:
+            raise AppError("VALIDATION_ERROR", "案件密级不支持", 422)
+        code = f"JC{date.today().year}{max(int(item['code'][-3:]) for item in CASES) + 1:03d}"
+        record = {"code": code, **data, "classificationLabel": {"internal": "内部", "confidential": "机密", "secret": "秘密"}[data["classification"]],
+                  "members": self._list(data.get("members")) or [data["lead"]], "accessList": self._list(data.get("accessList")) or [data["lead"]],
+                  "statusCode": "registered", "status": CASE_STATUS["registered"], "stage": 0, "conclusion": "", "suggestion": "",
+                  "objects": [], "risks": [], "penalties": [], "documents": [], "activities": [], "penaltyAmount": 0,
+                  "directPeople": 0, "accountabilityPeople": 0, "openedDays": 0}
+        return {"persisted": False, "record": record}
+
+    def transition_case(self, case_code: str, data: dict) -> dict:
+        case = self._case(case_code, data)
+        current = str(data.get("currentStatus") or case["statusCode"])
+        action = str(data.get("action") or "")
+        transitions = {"submit_filing": ("registered", "pending_filing"), "approve_filing": ("pending_filing", "investigating"),
+                       "submit_conclusion": ("investigating", "conclusion_review"), "approve_conclusion": ("conclusion_review", "penalty_execution"),
+                       "archive": ("penalty_execution", "closed"), "return_investigation": ("conclusion_review", "investigating")}
+        if action not in transitions:
+            raise AppError("VALIDATION_ERROR", "不支持的案件流转操作", 422)
+        source, target = transitions[action]
+        if current != source:
+            raise AppError("INVALID_STATUS_TRANSITION", "当前案件状态不能执行该操作", 409, {"current": current, "required": source})
+        if action in {"submit_conclusion", "approve_conclusion", "archive", "return_investigation"}:
+            self._required(data, {"note": "办理说明"})
+        record = {**case, "statusCode": target, "status": CASE_STATUS[target], "stage": 6 if target == "closed" else list(CASE_STATUS).index(target)}
+        return {"persisted": False, "record": record, "event": self._event(action, data.get("note"))}
+
+    def add_case_timeline(self, case_code: str, data: dict) -> dict:
+        self._case(case_code, data)
+        self._required(data, {"title": "记录类型", "content": "办理内容"})
+        return {"persisted": False, "record": {"id": f"CASE-EVENT-{int(datetime.now().timestamp())}", "caseCode": case_code,
+                "title": str(data["title"]), "content": str(data["content"]), "user": self.actor.name,
+                "time": datetime.now(timezone.utc).isoformat(), "attachmentCount": int(data.get("attachmentCount") or 0)}}
+
+    def validate_clue(self, data: dict) -> dict:
+        self._required(data, {"title": "线索标题", "source": "来源渠道", "receivedAt": "接收日期", "reporterType": "举报类型",
+                              "sensitivity": "敏感程度", "summary": "线索内容", "deadline": "办理时限"})
+        self._date(data["receivedAt"], "接收日期"); self._date(data["deadline"], "办理时限")
+        if data["sensitivity"] not in {"normal", "high", "major"}:
+            raise AppError("VALIDATION_ERROR", "敏感程度不支持", 422)
+        code = f"XL{date.today().year}-{max(int(item['code'][-3:]) for item in CLUES) + 1:03d}"
+        record = {"code": code, **data, "sensitivityLabel": {"normal": "一般", "high": "较高", "major": "重大敏感"}[data["sensitivity"]],
+                  "credibility": int(data.get("credibility") or 50), "statusCode": "pending_assessment", "status": "待研判",
+                  "owner": str(data.get("owner") or ""), "department": str(data.get("department") or ""),
+                  "relatedObjects": self._list(data.get("relatedObjects")), "caseCode": "", "feedback": "", "ageDays": 0}
+        return {"persisted": False, "record": record}
+
+    def transition_clue(self, clue_code: str, data: dict) -> dict:
+        clue = next((deepcopy(item) for item in CLUES if item["code"] == clue_code), None)
+        if not clue:
+            required = {"title": "线索标题", "source": "来源", "receivedAt": "接收日期", "summary": "线索内容", "deadline": "时限"}
+            self._required(data, required); clue = {key: data[key] for key in required} | {"code": clue_code, "statusCode": data.get("currentStatus"), "status": "", "owner": data.get("owner", ""), "caseCode": "", "feedback": ""}
+        current = str(data.get("currentStatus") or clue.get("statusCode") or "")
+        action = str(data.get("action") or "")
+        transitions = {"assess_valid": ({"pending_assessment"}, "pending_assignment"), "assign": ({"pending_assignment"}, "investigating"),
+                       "transfer": ({"pending_assessment", "pending_assignment", "investigating"}, "transferred"),
+                       "convert_case": ({"investigating"}, "converted"), "request_feedback": ({"investigating", "transferred"}, "feedback"),
+                       "close": ({"feedback", "transferred", "converted"}, "closed")}
+        if action not in transitions:
+            raise AppError("VALIDATION_ERROR", "不支持的线索办理操作", 422)
+        allowed, target = transitions[action]
+        if current not in allowed:
+            raise AppError("INVALID_STATUS_TRANSITION", "当前线索状态不能执行该操作", 409)
+        if action == "assign": self._required(data, {"owner": "承办人"})
+        if action == "transfer": self._required(data, {"targetDepartment": "转办部门", "note": "转办说明"})
+        if action == "convert_case": self._required(data, {"caseName": "拟立案件名", "note": "转案说明"})
+        if action in {"assess_valid", "request_feedback", "close"}: self._required(data, {"note": "办理意见"})
+        record = {**clue, "statusCode": target, "status": CLUE_STATUS[target]}
+        if action == "assign": record["owner"] = data["owner"]
+        if action == "convert_case": record["caseCode"] = f"PREVIEW-{clue_code}"
+        if action == "request_feedback": record["feedback"] = str(data["note"])
+        return {"persisted": False, "record": record, "event": self._event(action, data.get("note"))}
+
+    def validate_visit(self, data: dict) -> dict:
+        self._required(data, {"date": "走访日期", "type": "走访类型", "object": "走访对象", "region": "地区", "purpose": "走访目的",
+                              "participants": "参与人员", "owner": "负责人", "summary": "过程纪要", "conclusion": "走访结论"})
+        self._date(data["date"], "走访日期")
+        code = f"ZF{date.today().year}-{max(int(item['code'][-3:]) for item in VISITS) + 1:03d}"
+        return {"persisted": False, "record": {"code": code, **data, "participants": self._list(data["participants"]),
+                "followUps": self._list(data.get("followUps")), "statusCode": "submitted", "status": "已提交",
+                "attachmentCount": int(data.get("attachmentCount") or 0)}}
+
+    def dashboard(self, mode: str) -> dict:
+        if mode not in {"audit", "inspection"}:
+            raise AppError("VALIDATION_ERROR", "看板类型不支持", 422)
+        workspace = self.build()
+        cases, clues = workspace["cases"], workspace["clues"]
+        if mode == "inspection":
+            return {"persisted": False, "scope": workspace["scope"], "metrics": workspace["summary"],
+                    "funnel": self._counts(cases, "status"), "clueFunnel": self._counts(clues, "status"),
+                    "ageBuckets": self._age_buckets(cases, "openedDays"), "workload": self._workload(cases, clues),
+                    "priorities": sorted(cases, key=lambda item: (-item["openedDays"], item["code"]))[:5],
+                    "drilldowns": {"cases": "/inspection/cases", "clues": "/supervision/clues", "visits": "/inspection/visits"}}
+        return {"persisted": False, "scope": workspace["scope"], "metrics": {"projectCount": 8, "highRiskIssues": 76, "overdueTasks": 9, "confirmedRecovery": 6284000},
+                "funnel": [{"label": "计划", "value": 12}, {"label": "实施", "value": 8}, {"label": "整改", "value": 21}, {"label": "关闭", "value": 72}],
+                "ageBuckets": [{"label": "30天内", "value": 5}, {"label": "31-60天", "value": 2}, {"label": "60天以上", "value": 1}],
+                "workload": [{"owner": "鲁大师", "count": 4, "overdue": 1}, {"owner": "凳33", "count": 3, "overdue": 2}],
+                "drilldowns": {"projects": "/audit/projects", "issues": "/audit/issues", "rectifications": "/audit/rectifications"}}
+
+    @staticmethod
+    def security_contract() -> dict:
+        return {"classifications": [{"code": "internal", "label": "内部", "rule": "监察人员可见"},
+                                    {"code": "confidential", "label": "机密", "rule": "案件成员和访问名单可见"},
+                                    {"code": "secret", "label": "秘密", "rule": "仅主办人、监察负责人和显式授权人可见"}],
+                "sensitiveFields": ["举报人身份", "联系方式", "证件号", "银行账号", "谈话原文"],
+                "attachmentRules": ["继承案件密级", "下载单独鉴权", "记录预览与下载日志", "秘密材料禁止批量导出"]}
+
+    @staticmethod
+    def import_schema() -> dict:
+        return {"persisted": False, "templateCode": "supervision-case-archive", "version": "2026.11-preview",
+                "sheets": [{"code": "cases", "required": ["案件编号", "案件名称", "受理日期", "案件来源", "主办人", "案件状态", "密级"]},
+                           {"code": "objects", "required": ["案件编号", "对象类型", "对象名称"]},
+                           {"code": "documents", "required": ["案件编号", "材料名称", "材料分类", "版本"]},
+                           {"code": "clues", "required": ["线索编号", "接收日期", "来源渠道", "线索内容", "办理状态"]}],
+                "rules": ["案件和线索编号唯一", "关联案件必须存在", "日期统一为 YYYY-MM-DD", "附件只迁移索引与校验摘要"]}
+
+    def _case(self, code: str, data: dict) -> dict:
+        case = next((deepcopy(item) for item in CASES if item["code"] == code), None)
+        if case: return case
+        self._required(data, {"name": "案件名称", "lead": "主办人", "acceptDate": "受理日期", "description": "案件描述"})
+        return {**data, "code": code, "statusCode": data.get("currentStatus"), "status": "", "stage": 0}
+
+    def _visible_case(self, item: dict) -> dict:
+        result = deepcopy(item)
+        if item["classification"] in {"confidential", "secret"} and not self._can_view_sensitive(item):
+            result.update({"description": "该案件内容受密级控制", "conclusion": "***", "suggestion": "***", "objects": [], "documents": []})
+        return result
+
+    def _can_access_case(self, item: dict) -> bool:
+        return self._can_view_all() or self.actor.name in set(item["members"] + item["accessList"])
+
+    def _can_view_sensitive(self, item: dict) -> bool:
+        return self._can_view_all() or self.actor.name == item["lead"] or self.actor.name in item["accessList"]
+
+    def _can_view_all(self) -> bool:
+        codes = set(self.actor.permission_codes)
+        roles = {role.code for role in self.actor.roles}
+        return "*" in codes or "supervision:workspace:all" in codes or bool(roles & {"admin", "inspection_lead", "test_admin"})
+
+    @staticmethod
+    def _summary(cases: list, clues: list, visits: list) -> dict:
+        return {"caseCount": len(cases), "activeCases": sum(item["statusCode"] != "closed" for item in cases),
+                "closedCases": sum(item["statusCode"] == "closed" for item in cases),
+                "pendingClues": sum(item["statusCode"] in {"pending_assessment", "pending_assignment"} for item in clues),
+                "majorClues": sum(item.get("sensitivity") == "major" for item in clues),
+                "visitCount": len(visits), "penaltyAmount": sum(item["penaltyAmount"] for item in cases)}
+
+    @staticmethod
+    def _counts(items: list, field: str) -> list:
+        values: dict[str, int] = {}
+        for item in items: values[item[field]] = values.get(item[field], 0) + 1
+        return [{"label": key, "value": value} for key, value in values.items()]
+
+    @staticmethod
+    def _age_buckets(items: list, field: str) -> list:
+        return [{"label": "30天内", "value": sum(item[field] <= 30 for item in items)},
+                {"label": "31-60天", "value": sum(30 < item[field] <= 60 for item in items)},
+                {"label": "60天以上", "value": sum(item[field] > 60 for item in items)}]
+
+    @staticmethod
+    def _workload(cases: list, clues: list) -> list:
+        owners: dict[str, dict[str, Any]] = {}
+        for item in cases:
+            row = owners.setdefault(item["lead"], {"owner": item["lead"], "cases": 0, "clues": 0, "overdue": 0}); row["cases"] += 1; row["overdue"] += item["openedDays"] > 60 and item["statusCode"] != "closed"
+        for item in clues:
+            if not item["owner"]: continue
+            row = owners.setdefault(item["owner"], {"owner": item["owner"], "cases": 0, "clues": 0, "overdue": 0}); row["clues"] += 1; row["overdue"] += item["ageDays"] > 10 and item["statusCode"] != "closed"
+        return sorted(owners.values(), key=lambda item: (-(item["cases"] + item["clues"]), item["owner"]))
+
+    def _event(self, action: str, note: Any) -> dict:
+        return {"action": action, "operator": self.actor.name, "note": str(note or ""), "createdAt": datetime.now(timezone.utc).isoformat()}
+
+    @staticmethod
+    def _required(data: dict, fields: dict[str, str]) -> None:
+        missing = [label for key, label in fields.items() if not str(data.get(key) or "").strip()]
+        if missing: raise AppError("VALIDATION_ERROR", f"请填写：{'、'.join(missing)}", 422, {"missing": missing})
+
+    @staticmethod
+    def _date(value: Any, label: str) -> date:
+        try: return date.fromisoformat(str(value))
+        except ValueError as error: raise AppError("VALIDATION_ERROR", f"{label}必须为 YYYY-MM-DD", 422) from error
+
+    @staticmethod
+    def _list(value: Any) -> list[str]:
+        if isinstance(value, list): return [str(item).strip() for item in value if str(item).strip()]
+        return [item.strip() for item in str(value or "").replace("，", ",").replace("、", ",").split(",") if item.strip()]
