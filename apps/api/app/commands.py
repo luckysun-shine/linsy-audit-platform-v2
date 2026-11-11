@@ -1,6 +1,9 @@
 import click
 import json
+import secrets
+from pathlib import Path
 from flask import Flask
+from werkzeug.datastructures import FileStorage
 
 from app.extensions import db
 from app.models import SysPermission, SysRole, SysUser
@@ -54,44 +57,195 @@ BASE_PERMISSIONS = [
     ("models:run:manage", "维护模型执行结果", "模型列表"),
     ("models:requirement:read", "查看数据需求台账", "模型列表"),
     ("models:requirement:write", "维护数据需求台账", "模型列表"),
+    ("reports:catalog:read", "查看审监报表目录", "审监报表"),
+    ("reports:subscription:write", "维护报表订阅", "审监报表"),
+    ("reports:run:execute", "执行审监报表", "审监报表"),
+    ("reports:run:manage", "管理报表运行记录", "审监报表"),
+    ("tools:catalog:read", "查看审监工具目录", "审监工具"),
+    ("tools:subscription:write", "维护工具订阅", "审监工具"),
+    ("tools:run:execute", "执行审监工具", "审监工具"),
+    ("tools:run:manage", "管理工具运行记录", "审监工具"),
+    ("release:read", "查看上线准备状态", "上线管理"),
+    ("release:execute", "执行上线准备检查", "上线管理"),
+    ("release:approve", "审批上线切换", "上线管理"),
 ]
 
 
+COMMON_STAFF_PERMISSIONS = {
+    "risk:governance:read",
+    "knowledge:document:read", "knowledge:document:write",
+    "reports:catalog:read", "reports:subscription:write", "reports:run:execute",
+    "tools:catalog:read", "tools:subscription:write", "tools:run:execute",
+}
+MANAGER_COMMON_PERMISSIONS = COMMON_STAFF_PERMISSIONS | {
+    "management:dashboard:read", "knowledge:document:publish",
+    "reports:run:manage", "tools:run:manage",
+}
+ROLE_TEMPLATES = {
+    "audit_supervision_lead": (
+        "审监负责人", "统筹审计、监察、数字化和风险管理工作",
+        MANAGER_COMMON_PERMISSIONS | {
+            code for code, _, _ in BASE_PERMISSIONS
+            if code.startswith(("management:", "audit:", "supervision:", "risk:", "models:"))
+        },
+    ),
+    "supervision_lead": (
+        "监察负责人", "负责监察案件、举报线索、走访和监察画像管理",
+        MANAGER_COMMON_PERMISSIONS | {
+            code for code, _, _ in BASE_PERMISSIONS
+            if code.startswith(("supervision:", "risk:governance:"))
+        },
+    ),
+    "audit_lead": (
+        "审计负责人", "负责审计项目、问题、整改和挽损管理",
+        MANAGER_COMMON_PERMISSIONS | {
+            "audit:workspace:read", "audit:workspace:write", "risk:governance:all",
+        },
+    ),
+    "digital_lead": (
+        "数字化负责人", "负责模型项目、数据需求和数字化支持工作",
+        MANAGER_COMMON_PERMISSIONS | {
+            code for code, _, _ in BASE_PERMISSIONS if code.startswith("models:")
+        } | {"management:ledger:read", "management:consultation:read", "management:weekly:read"},
+    ),
+    "inspector": (
+        "监察人员", "办理监察案件、举报线索、走访和画像处置",
+        COMMON_STAFF_PERMISSIONS | {
+            "management:dashboard:read", "supervision:workspace:read", "supervision:workspace:write",
+            "supervision:profile:read", "supervision:profile:write", "supervision:profile:execute",
+        },
+    ),
+    "auditor": (
+        "审计人员", "办理审计项目、问题、整改和挽损事项",
+        COMMON_STAFF_PERMISSIONS | {
+            "management:dashboard:read", "audit:workspace:read", "audit:workspace:write",
+        },
+    ),
+    "business_staff": (
+        "全员", "使用风险管理、知识库、审监报表和审监工具",
+        COMMON_STAFF_PERMISSIONS,
+    ),
+}
+
+
+def _seed_access_catalog() -> tuple[dict[str, SysPermission], dict[str, SysRole]]:
+    permission_by_code: dict[str, SysPermission] = {}
+    for code, label, module in BASE_PERMISSIONS:
+        permission = db.session.scalar(db.select(SysPermission).where(SysPermission.code == code))
+        if not permission:
+            permission = SysPermission(code=code, name=label, module=module)
+            db.session.add(permission)
+        else:
+            permission.name, permission.module = label, module
+        permission_by_code[code] = permission
+
+    wildcard = db.session.scalar(db.select(SysPermission).where(SysPermission.code == "*"))
+    if not wildcard:
+        wildcard = SysPermission(code="*", name="全部权限", module="系统管理")
+        db.session.add(wildcard)
+    permission_by_code["*"] = wildcard
+    db.session.flush()
+
+    role_by_code: dict[str, SysRole] = {}
+    admin_role = db.session.scalar(db.select(SysRole).where(SysRole.code == "platform_admin"))
+    if not admin_role:
+        admin_role = SysRole(code="platform_admin", name="平台管理员")
+        db.session.add(admin_role)
+    admin_role.name = "平台管理员"
+    admin_role.description = "V2 平台最高管理角色"
+    admin_role.permissions = list(permission_by_code.values())
+    role_by_code[admin_role.code] = admin_role
+
+    for code, (name, description, permission_codes) in ROLE_TEMPLATES.items():
+        role = db.session.scalar(db.select(SysRole).where(SysRole.code == code))
+        if not role:
+            role = SysRole(code=code, name=name)
+            db.session.add(role)
+        role.name, role.description = name, description
+        role.permissions = [permission_by_code[item] for item in sorted(permission_codes)]
+        role_by_code[code] = role
+    db.session.flush()
+    return permission_by_code, role_by_code
+
+
+def _upsert_admin(username: str, name: str, password: str, admin_role: SysRole) -> SysUser:
+    if len(password) < 8:
+        raise click.ClickException("密码至少 8 位")
+    user = db.session.scalar(db.select(SysUser).where(SysUser.username == username))
+    if not user:
+        user = SysUser(username=username, name=name, status="active", password_hash="")
+        db.session.add(user)
+    user.name = name
+    user.status = "active"
+    user.set_password(password)
+    user.roles = [admin_role]
+    return user
+
+
 def register_commands(app: Flask) -> None:
+    @app.cli.command("init-v2-system")
+    @click.option("--admin-username", envvar="V2_BOOTSTRAP_ADMIN_USERNAME")
+    @click.option("--admin-name", default="系统管理员", show_default=True)
+    @click.option("--admin-password", envvar="V2_BOOTSTRAP_ADMIN_PASSWORD", hide_input=True)
+    def init_v2_system(admin_username: str | None, admin_name: str, admin_password: str | None) -> None:
+        """Idempotently initialize the complete V2 permission and role catalog."""
+        if bool(admin_username) != bool(admin_password):
+            raise click.ClickException("创建管理员时必须同时提供 --admin-username 和 --admin-password")
+        permission_by_code, role_by_code = _seed_access_catalog()
+        if admin_username and admin_password:
+            _upsert_admin(admin_username.strip(), admin_name.strip(), admin_password, role_by_code["platform_admin"])
+        db.session.commit()
+        click.echo(
+            f"V2 初始化完成：{len(permission_by_code)} 个权限点、{len(role_by_code)} 个标准角色；"
+            + (f"管理员 {admin_username} 已创建/更新。" if admin_username else "未创建管理员账号。")
+        )
+
+    @app.cli.command("import-v2-workbook")
+    @click.option("--kind", type=click.Choice(["audit", "supervision"]), required=True)
+    @click.option("--file", "file_path", type=click.Path(exists=True, dir_okay=False, path_type=Path), required=True)
+    @click.option("--confirm", default="", help="正式入库必须传入 IMPORT_V2_WORKBOOK。")
+    def import_v2_workbook(kind: str, file_path: Path, confirm: str) -> None:
+        """Import a verified audit or supervision workbook into the V2 database."""
+        if confirm != "IMPORT_V2_WORKBOOK":
+            raise click.ClickException("操作被拒绝：请同时传入 --confirm IMPORT_V2_WORKBOOK")
+        from app.services.business_workbook_import import (
+            commit_audit_workbook, commit_supervision_workbook, preflight_business_workbook,
+        )
+
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "system_migration"))
+        if not actor:
+            actor = SysUser(
+                username="system_migration", name="数据迁移操作员", status="disabled",
+                password_hash="", source_system="bootstrap", source_id="business-workbook-import",
+            )
+            actor.set_password(secrets.token_urlsafe(48))
+            db.session.add(actor)
+            db.session.commit()
+        with file_path.open("rb") as source:
+            upload = FileStorage(
+                stream=source, filename=file_path.name,
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+            batch = preflight_business_workbook(upload, actor.id, kind)
+        if batch.status != "ready":
+            raise click.ClickException(json.dumps(batch.to_dict(), ensure_ascii=True, indent=2))
+        batch = commit_audit_workbook(batch, actor.id) if kind == "audit" else commit_supervision_workbook(batch, actor.id)
+        click.echo(json.dumps({
+            "batchId": batch.id, "kind": kind, "status": batch.status,
+            "total": batch.total_count, "valid": batch.valid_count,
+            "errors": batch.error_count, "summary": batch.summary_json,
+        }, ensure_ascii=True, indent=2))
+
     @app.cli.command("init-v2-admin")
     @click.option("--username", prompt=True)
     @click.option("--name", prompt="姓名")
     @click.password_option(confirmation_prompt=True)
     def init_v2_admin(username: str, name: str, password: str) -> None:
         """Create/update V2 permission data and the first administrator."""
-        if len(password) < 8:
-            raise click.ClickException("密码至少 8 位")
-        permissions = []
-        for code, label, module in BASE_PERMISSIONS:
-            permission = db.session.scalar(db.select(SysPermission).where(SysPermission.code == code))
-            if not permission:
-                permission = SysPermission(code=code, name=label, module=module)
-                db.session.add(permission)
-            permissions.append(permission)
-        wildcard = db.session.scalar(db.select(SysPermission).where(SysPermission.code == "*"))
-        if not wildcard:
-            wildcard = SysPermission(code="*", name="全部权限", module="系统管理")
-            db.session.add(wildcard)
-        role = db.session.scalar(db.select(SysRole).where(SysRole.code == "platform_admin"))
-        if not role:
-            role = SysRole(code="platform_admin", name="平台管理员", description="V2 平台最高管理角色")
-            db.session.add(role)
-        role.permissions = [wildcard, *permissions]
-        user = db.session.scalar(db.select(SysUser).where(SysUser.username == username))
-        if not user:
-            user = SysUser(username=username, name=name, status="active", password_hash="")
-            db.session.add(user)
-        user.name = name
-        user.status = "active"
-        user.set_password(password)
-        user.roles = [role]
+        _, roles = _seed_access_catalog()
+        _upsert_admin(username.strip(), name.strip(), password, roles["platform_admin"])
         db.session.commit()
-        click.echo(f"V2 管理员 {username} 初始化完成。")
+        click.echo(f"V2 权限、标准角色及管理员 {username} 初始化完成。")
 
     @app.cli.command("migrate-legacy-identities")
     @click.option("--apply", "apply_changes", is_flag=True, help="写入 V2 表；不传时仅预检。")

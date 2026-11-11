@@ -45,7 +45,7 @@ Sprint 2 系统管理联调（第二批）当前已完成：
 - 系统管理路由、侧边菜单和页面按钮按权限编码控制。
 - 导航显示真实登录用户并支持安全退出；认证关闭时使用明确标识的预览模式。
 
-V2 **继续使用旧项目的 MySQL `linsy_risk_db`**。旧表保持原样；本阶段新增表统一使用 `v2_` 前缀，避免覆盖旧结构。正式执行迁移前仍须备份并在测试库演练。
+V2 当前使用独立 MySQL 数据库 `10.20.2.73:3306/linsy_audit_platform`。所有新表统一使用 `v2_` 前缀；旧项目数据库保持只读来源，不在迁移过程中修改旧表。
 
 ## 本地启动
 
@@ -67,6 +67,8 @@ python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 ## 编辑 .env，将 DATABASE_URL 指向 V2 独立数据库（当前目标 10.20.2.73:3306）
 python -m flask --app manage db upgrade
+python -m flask --app manage init-v2-system
+# 由指定管理员本人设置初始密码时再执行：
 python -m flask --app manage init-v2-admin
 python manage.py
 ```
