@@ -38,17 +38,29 @@ def test_case_timeline_contract(client, auth_headers):
     assert response.get_json()["data"]["record"]["attachmentCount"] == 2
 
 
-def test_clue_creation_and_assignment(client, auth_headers):
+from app.extensions import db
+from app.models import SupervisionClue, SupervisionVisit
+
+
+def test_clue_creation_and_assignment(app, client, auth_headers):
     created = client.post("/api/v2/supervision/contracts/clues/validate", headers=auth_headers, json={
         "title": "门店费用举报", "source": "热线", "receivedAt": "2026-11-10", "reporterType": "实名",
         "sensitivity": "high", "summary": "举报费用凭证异常", "deadline": "2026-11-15", "relatedObjects": "门店A、员工B",
     })
     assert created.status_code == 200
-    assert created.get_json()["data"]["record"]["statusCode"] == "pending_assessment"
-    assigned = client.post("/api/v2/supervision/contracts/clues/XL2026-035/transition", headers=auth_headers,
+    created_data = created.get_json()["data"]
+    assert created_data["persisted"] is True
+    assert created_data["record"]["statusCode"] == "pending_assessment"
+    code = created_data["record"]["code"]
+    assessed = client.post(f"/api/v2/supervision/contracts/clues/{code}/transition", headers=auth_headers,
+                           json={"action": "assess_valid", "currentStatus": "pending_assessment", "note": "线索有效"})
+    assert assessed.status_code == 200
+    assigned = client.post(f"/api/v2/supervision/contracts/clues/{code}/transition", headers=auth_headers,
                            json={"action": "assign", "currentStatus": "pending_assignment", "owner": "何静"})
     assert assigned.status_code == 200
     assert assigned.get_json()["data"]["record"]["owner"] == "何静"
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count(SupervisionClue.id))) == 1
 
 
 def test_clue_convert_case_requires_investigation(client, auth_headers):
@@ -60,7 +72,7 @@ def test_clue_convert_case_requires_investigation(client, auth_headers):
     assert record["caseCode"].startswith("PREVIEW-")
 
 
-def test_visit_contract(client, auth_headers):
+def test_visit_contract(app, client, auth_headers):
     response = client.post("/api/v2/supervision/contracts/visits/validate", headers=auth_headers, json={
         "date": "2026-11-10", "type": "案件调查", "object": "供应商A", "region": "广东佛山",
         "purpose": "核查生产现场", "participants": "何静、生豪", "owner": "何静",
@@ -68,8 +80,11 @@ def test_visit_contract(client, auth_headers):
     })
     assert response.status_code == 200
     record = response.get_json()["data"]["record"]
+    assert response.get_json()["data"]["persisted"] is True
     assert record["participants"] == ["何静", "生豪"]
     assert record["followUps"] == ["补充台账", "完成复核"]
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count(SupervisionVisit.id))) == 1
 
 
 def test_inspection_dashboard_has_management_drilldowns(client, auth_headers):

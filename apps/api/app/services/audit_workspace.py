@@ -9,7 +9,7 @@ from collections import Counter
 
 from app.common.errors import AppError
 from app.extensions import db
-from app.models import AuditIssue, AuditProject, AuditRectification
+from app.models import AuditIssue, AuditProject, AuditRecovery, AuditRectification
 
 
 PROJECTS = [
@@ -107,6 +107,7 @@ class AuditWorkspaceService:
         project_models = db.session.scalars(db.select(AuditProject).order_by(AuditProject.start_date.desc(), AuditProject.code)).all()
         issue_models = db.session.scalars(db.select(AuditIssue).order_by(AuditIssue.found_at.desc(), AuditIssue.code)).all()
         task_models = db.session.scalars(db.select(AuditRectification).order_by(AuditRectification.due_date, AuditRectification.code)).all()
+        recovery_models = db.session.scalars(db.select(AuditRecovery).order_by(AuditRecovery.period.desc(), AuditRecovery.code)).all()
         if not self._can_view_all():
             name = self.actor.name
             allowed = {item.code for item in project_models if name in f"{item.owner or ''}、{item.members or ''}"}
@@ -115,6 +116,7 @@ class AuditWorkspaceService:
             project_models = [item for item in project_models if item.code in allowed]
             issue_models = [item for item in issue_models if item.project_code in allowed]
             task_models = [item for item in task_models if item.project_code in allowed]
+            recovery_models = [item for item in recovery_models if item.project_code in allowed or item.auditor == name]
         issues_by_project = Counter(item.project_code for item in issue_models)
         tasks_by_project = Counter(item.project_code for item in task_models)
         completed_by_project = Counter(item.project_code for item in task_models if item.status == "整改闭环")
@@ -152,18 +154,24 @@ class AuditWorkspaceService:
                           "dueDate": item.due_date.isoformat() if item.due_date else "", "statusCode": code,
                           "status": label, "progress": progress, "risk": item.risk_level or "M",
                           "issueCodes": item.issue_codes_json or [], "lastProgressAt": item.updated_at.isoformat()})
-        recoveries = []
+        recoveries = [self._recovery_record(item) for item in recovery_models]
+        explicit = {(item["projectCode"], item["period"], item["type"], item["amount"]) for item in recoveries}
         for index, item in enumerate(task_models, start=1):
             for kind, label, amount in (("direct", "直接挽损", item.actual_direct_recovery), ("cost", "降本挽损", item.actual_cost_recovery)):
-                if amount:
+                marker = (item.project_code, item.recovery_period or "", kind, float(amount or 0))
+                if amount and marker not in explicit:
                     recoveries.append({"code": f"{item.code}-{kind}", "projectCode": item.project_code,
                                        "projectName": item.project_name or "", "period": item.recovery_period or "",
                                        "type": kind, "typeLabel": label, "amount": float(amount), "basis": "整改任务导入",
                                        "confirmer": item.owner or "", "auditor": item.auditor or "", "statusCode": "confirmed",
                                        "status": "已确认", "evidenceCount": 0, "confirmedAt": item.completed_at.isoformat() if item.completed_at else ""})
+        months: dict[str, dict] = {}
+        for item in recoveries:
+            row = months.setdefault(item["period"], {"month": item["period"], "direct": 0, "cost": 0})
+            row[item["type"]] += item["amount"]
         return {"source": "database", "migrationPending": False, "scope": "all" if self._can_view_all() else "self",
                 "projects": projects, "issues": issues, "tasks": tasks, "recoveries": recoveries, "attachments": [],
-                "recoveryMonths": [], "summary": self._summary(projects, issues, tasks),
+                "recoveryMonths": [months[key] for key in sorted(months)], "summary": self._summary(projects, issues, tasks),
                 "workflow": {"project": ["draft", "active", "closing", "closed", "cancelled"],
                              "issue": ["pending_detail", "confirmed", "rectifying", "closed"],
                              "rectification": ["pending", "in_progress", "overdue", "completed", "cancelled"],
@@ -312,7 +320,9 @@ class AuditWorkspaceService:
     def validate_recovery(self, data: dict) -> dict:
         self._required(data, {"projectCode": "归属项目", "period": "挽损月份", "type": "成果类型",
                               "amount": "挽损金额", "basis": "确认依据", "confirmer": "业务确认人"})
-        project = next((item for item in PROJECTS if item["code"] == data["projectCode"]), None)
+        project_model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == str(data["projectCode"])))
+        project = ({"code": project_model.code, "name": project_model.name} if project_model else
+                   next((item for item in PROJECTS if item["code"] == data["projectCode"]), None))
         if not project:
             raise AppError("AUDIT_PROJECT_NOT_FOUND", "归属审计项目不存在", 404)
         period = str(data["period"]).strip()
@@ -324,18 +334,34 @@ class AuditWorkspaceService:
         amount = self._amount(data["amount"], "挽损金额")
         if amount <= 0:
             raise AppError("VALIDATION_ERROR", "挽损金额必须大于 0", 422)
-        numbers = [int(match.group(1)) for item in RECOVERIES if (match := re.fullmatch(r"WS\d{4}-(\d+)", item["code"]))]
-        return {"persisted": False, "record": {
-            "code": f"WS{date.today().year}-{max(numbers, default=0) + 1:03d}", "projectCode": project["code"],
-            "projectName": project["name"], "period": period, "type": recovery_type,
-            "typeLabel": "直接挽损" if recovery_type == "direct" else "降本挽损", "amount": amount,
-            "basis": str(data["basis"]).strip(), "confirmer": str(data["confirmer"]).strip(),
-            "auditor": str(data.get("auditor") or self.actor.name).strip(), "statusCode": "pending_business",
-            "status": "待业务确认", "evidenceCount": int(data.get("evidenceCount") or 0), "confirmedAt": "",
-        }}
+        if not project_model:
+            numbers = [int(match.group(1)) for item in RECOVERIES if (match := re.fullmatch(r"WS\d{4}-(\d+)", item["code"]))]
+            return {"persisted": False, "record": {
+                "code": f"WS{date.today().year}-{max(numbers, default=0) + 1:03d}", "projectCode": project["code"],
+                "projectName": project["name"], "period": period, "type": recovery_type,
+                "typeLabel": "直接挽损" if recovery_type == "direct" else "降本挽损", "amount": amount,
+                "basis": str(data["basis"]).strip(), "confirmer": str(data["confirmer"]).strip(),
+                "auditor": str(data.get("auditor") or self.actor.name).strip(), "statusCode": "pending_business",
+                "status": "待业务确认", "evidenceCount": int(data.get("evidenceCount") or 0), "confirmedAt": "",
+            }}
+        year = date.today().year
+        codes = db.session.scalars(db.select(AuditRecovery.code).where(AuditRecovery.code.like(f"WS{year}-%"))).all()
+        numbers = [int(match.group(1)) for code in codes if (match := re.fullmatch(rf"WS{year}-(\d+)", code))]
+        recovery = AuditRecovery(
+            code=f"WS{year}-{max(numbers, default=0) + 1:03d}", project_id=project_model.id,
+            project_code=project_model.code, project_name=project_model.name, period=period,
+            recovery_type=recovery_type, amount=amount, basis=str(data["basis"]).strip(),
+            confirmer=str(data["confirmer"]).strip(), auditor=str(data.get("auditor") or self.actor.name).strip(),
+            status="pending_business", evidence_count=int(data.get("evidenceCount") or 0),
+            activity_json=[], created_by=self.actor.id,
+        )
+        db.session.add(recovery)
+        db.session.commit()
+        return {"persisted": True, "record": self._recovery_record(recovery)}
 
     def transition_recovery(self, recovery_code: str, data: dict) -> dict:
-        recovery = next((item for item in RECOVERIES if item["code"] == recovery_code), None)
+        model = db.session.scalar(db.select(AuditRecovery).where(AuditRecovery.code == recovery_code))
+        recovery = self._recovery_record(model) if model else next((item for item in RECOVERIES if item["code"] == recovery_code), None)
         if not recovery:
             required = {"projectCode": "归属项目", "projectName": "项目名称", "period": "挽损月份", "type": "成果类型",
                         "typeLabel": "成果类型名称", "amount": "挽损金额", "basis": "确认依据", "confirmer": "业务确认人"}
@@ -357,9 +383,26 @@ class AuditWorkspaceService:
         record = deepcopy(recovery)
         record.update({"statusCode": target, "status": label,
                        "confirmedAt": date.today().isoformat() if target == "confirmed" else ""})
-        return {"persisted": False, "record": record,
-                "event": {"action": action, "operator": self.actor.name, "note": str(data.get("note") or ""),
-                          "createdAt": datetime.now(timezone.utc).isoformat()}}
+        event = {"action": action, "operator": self.actor.name, "note": str(data.get("note") or ""),
+                 "createdAt": datetime.now(timezone.utc).isoformat()}
+        if model:
+            model.status = target
+            model.confirmed_at = date.today() if target == "confirmed" else None
+            model.activity_json = [*(model.activity_json or []), event]
+            db.session.commit()
+            record = self._recovery_record(model)
+        return {"persisted": bool(model), "record": record, "event": event}
+
+    @staticmethod
+    def _recovery_record(item: AuditRecovery) -> dict:
+        labels = {"pending_business": "待业务确认", "pending_audit": "待审计复核", "confirmed": "已确认", "returned": "已退回"}
+        return {"code": item.code, "projectCode": item.project_code, "projectName": item.project_name,
+                "period": item.period, "type": item.recovery_type,
+                "typeLabel": "直接挽损" if item.recovery_type == "direct" else "降本挽损",
+                "amount": float(item.amount), "basis": item.basis, "confirmer": item.confirmer,
+                "auditor": item.auditor or "", "statusCode": item.status,
+                "status": labels.get(item.status, item.status), "evidenceCount": item.evidence_count,
+                "confirmedAt": item.confirmed_at.isoformat() if item.confirmed_at else ""}
 
     def preview_attachment(self, file, data: dict) -> dict:
         self._required(data, {"objectType": "业务类型", "objectCode": "业务编号", "category": "附件分类"})

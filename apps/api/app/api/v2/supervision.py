@@ -93,14 +93,14 @@ def case_timeline(case_code: str): return success(SupervisionWorkspaceService(cu
 
 @supervision_bp.post("/contracts/clues/validate")
 @permission_required("supervision:workspace:write")
-def validate_clue(): return success(SupervisionWorkspaceService(current_user()).validate_clue(payload()), "线索信息校验通过")
+def validate_clue(): return success(SupervisionWorkspaceService(current_user()).validate_clue(payload()), "线索已登记并保存")
 
 
 @supervision_bp.post("/contracts/clues/<clue_code>/transition")
 @permission_required("supervision:workspace:write")
-def transition_clue(clue_code: str): return success(SupervisionWorkspaceService(current_user()).transition_clue(clue_code, payload()), "线索办理校验通过")
+def transition_clue(clue_code: str): return success(SupervisionWorkspaceService(current_user()).transition_clue(clue_code, payload()), "线索办理状态已更新")
 
 
 @supervision_bp.post("/contracts/visits/validate")
 @permission_required("supervision:workspace:write")
-def validate_visit(): return success(SupervisionWorkspaceService(current_user()).validate_visit(payload()), "走访记录校验通过")
+def validate_visit(): return success(SupervisionWorkspaceService(current_user()).validate_visit(payload()), "走访记录已保存")

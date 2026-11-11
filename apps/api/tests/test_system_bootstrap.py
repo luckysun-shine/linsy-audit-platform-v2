@@ -30,6 +30,7 @@ def test_system_bootstrap_can_create_admin_from_explicit_arguments(app):
         assert user.check_password("Bootstrap123!")
         assert {role.code for role in user.roles} == {"platform_admin"}
         assert "*" in user.permission_codes
+        assert [scope.scope_type for scope in user.data_scopes] == ["all"]
 
 
 def test_system_bootstrap_rejects_partial_admin_arguments(app):

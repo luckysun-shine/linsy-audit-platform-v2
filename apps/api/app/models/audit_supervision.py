@@ -120,3 +120,65 @@ class SupervisionCase(TimestampMixin, db.Model):
     source_import_batch_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_batch.id"), nullable=False, index=True)
     source_import_row_id = db.Column(db.String(36), db.ForeignKey("v2_sys_import_row.id"), nullable=False)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class AuditRecovery(TimestampMixin, db.Model):
+    __tablename__ = "v2_audit_recovery"
+
+    code = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    project_id = db.Column(db.String(36), db.ForeignKey("v2_audit_project.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_code = db.Column(db.String(64), nullable=False, index=True)
+    project_name = db.Column(db.String(255), nullable=False)
+    period = db.Column(db.String(7), nullable=False, index=True)
+    recovery_type = db.Column(db.String(16), nullable=False, index=True)
+    amount = db.Column(db.Numeric(20, 2), nullable=False)
+    basis = db.Column(db.Text, nullable=False)
+    confirmer = db.Column(db.String(255), nullable=False)
+    auditor = db.Column(db.String(255))
+    status = db.Column(db.String(32), nullable=False, default="pending_business", index=True)
+    evidence_count = db.Column(db.Integer, nullable=False, default=0)
+    confirmed_at = db.Column(db.Date)
+    activity_json = db.Column(db.JSON, nullable=False, default=list)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class SupervisionClue(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_clue"
+
+    code = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    title = db.Column(db.String(500), nullable=False, index=True)
+    source = db.Column(db.String(255), nullable=False)
+    received_at = db.Column(db.Date, nullable=False, index=True)
+    reporter_type = db.Column(db.String(64), nullable=False)
+    sensitivity = db.Column(db.String(16), nullable=False, index=True)
+    credibility = db.Column(db.Integer, nullable=False, default=50)
+    status = db.Column(db.String(32), nullable=False, default="pending_assessment", index=True)
+    owner = db.Column(db.String(255), index=True)
+    department = db.Column(db.String(255), index=True)
+    deadline = db.Column(db.Date, nullable=False, index=True)
+    summary = db.Column(db.Text, nullable=False)
+    related_objects_json = db.Column(db.JSON, nullable=False, default=list)
+    case_code = db.Column(db.String(64), index=True)
+    feedback = db.Column(db.Text)
+    activity_json = db.Column(db.JSON, nullable=False, default=list)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
+
+
+class SupervisionVisit(TimestampMixin, db.Model):
+    __tablename__ = "v2_supervision_visit"
+
+    code = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    visited_at = db.Column(db.Date, nullable=False, index=True)
+    visit_type = db.Column(db.String(128), nullable=False, index=True)
+    visit_object = db.Column(db.String(500), nullable=False, index=True)
+    region = db.Column(db.String(255), nullable=False)
+    case_code = db.Column(db.String(64), index=True)
+    purpose = db.Column(db.Text, nullable=False)
+    participants_json = db.Column(db.JSON, nullable=False, default=list)
+    owner = db.Column(db.String(255), nullable=False, index=True)
+    summary = db.Column(db.Text, nullable=False)
+    conclusion = db.Column(db.Text, nullable=False)
+    follow_ups_json = db.Column(db.JSON, nullable=False, default=list)
+    status = db.Column(db.String(32), nullable=False, default="submitted", index=True)
+    attachment_count = db.Column(db.Integer, nullable=False, default=0)
+    created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)

@@ -3,7 +3,7 @@ import io
 from openpyxl import Workbook
 
 from app.extensions import db
-from app.models import SysPermission, SysRole, SysUser
+from app.models import AuditProject, AuditRecovery, SysPermission, SysRole, SysUser
 
 
 def test_admin_can_read_audit_contract_preview(client, auth_headers):
@@ -158,6 +158,31 @@ def test_recovery_registration_and_confirmation_contract(client, auth_headers):
     })
     assert approved.status_code == 200
     assert approved.get_json()["data"]["record"]["statusCode"] == "confirmed"
+
+
+def test_recovery_is_persisted_for_database_project(app, client, auth_headers):
+    with app.app_context():
+        admin = db.session.scalar(db.select(SysUser).where(SysUser.username == "admin"))
+        db.session.add(AuditProject(
+            code="SJ-DB-001", name="数据库审计项目", status="进行中", raw_json={},
+            source_import_batch_id="batch-placeholder", source_import_row_id="row-placeholder", created_by=admin.id,
+        ))
+        db.session.commit()
+    created = client.post("/api/v2/audit/contracts/recoveries/validate", headers=auth_headers, json={
+        "projectCode": "SJ-DB-001", "period": "2026-11", "type": "direct", "amount": 125000,
+        "basis": "追回到账确认单", "confirmer": "财经中心", "auditor": "测试管理员",
+    })
+    assert created.status_code == 200
+    result = created.get_json()["data"]
+    assert result["persisted"] is True
+    code = result["record"]["code"]
+    confirmed = client.post(f"/api/v2/audit/contracts/recoveries/{code}/transition", headers=auth_headers, json={
+        "action": "business_confirm", "currentStatus": "pending_business", "note": "业务确认无误",
+    })
+    assert confirmed.status_code == 200
+    assert confirmed.get_json()["data"]["record"]["statusCode"] == "pending_audit"
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count(AuditRecovery.id))) == 1
 
 
 def test_batch_rectification_returns_per_item_result(client, auth_headers):

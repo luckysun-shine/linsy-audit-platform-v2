@@ -6,7 +6,7 @@ from flask import Flask
 from werkzeug.datastructures import FileStorage
 
 from app.extensions import db
-from app.models import SysPermission, SysRole, SysUser
+from app.models import SysDataScope, SysPermission, SysRole, SysUser
 
 
 BASE_PERMISSIONS = [
@@ -164,6 +164,9 @@ def _seed_access_catalog() -> tuple[dict[str, SysPermission], dict[str, SysRole]
         role.name, role.description = name, description
         role.permissions = [permission_by_code[item] for item in sorted(permission_codes)]
         role_by_code[code] = role
+    for user in admin_role.users:
+        if not any(scope.scope_type == "all" for scope in user.data_scopes):
+            user.data_scopes = [SysDataScope(scope_type="all")]
     db.session.flush()
     return permission_by_code, role_by_code
 
@@ -179,6 +182,8 @@ def _upsert_admin(username: str, name: str, password: str, admin_role: SysRole) 
     user.status = "active"
     user.set_password(password)
     user.roles = [admin_role]
+    if not any(scope.scope_type == "all" for scope in user.data_scopes):
+        user.data_scopes = [SysDataScope(scope_type="all")]
     return user
 
 

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date, datetime, timezone
+import re
 from typing import Any
 
 from app.common.errors import AppError
 from app.extensions import db
-from app.models import SupervisionCase
+from app.models import SupervisionCase, SupervisionClue, SupervisionVisit
 
 
 CASES = [
@@ -78,12 +79,16 @@ class SupervisionWorkspaceService:
 
     def build(self) -> dict:
         persisted = db.session.scalars(db.select(SupervisionCase).order_by(SupervisionCase.accepted_at.desc(), SupervisionCase.code.desc())).all()
-        if persisted:
+        clue_models = db.session.scalars(db.select(SupervisionClue).order_by(SupervisionClue.received_at.desc(), SupervisionClue.code.desc())).all()
+        visit_models = db.session.scalars(db.select(SupervisionVisit).order_by(SupervisionVisit.visited_at.desc(), SupervisionVisit.code.desc())).all()
+        if persisted or clue_models or visit_models:
             cases = [self._persistent_case(item) for item in persisted]
+            clues = [self._persistent_clue(item) for item in clue_models]
+            visits = [self._persistent_visit(item) for item in visit_models]
             if not self._can_view_all():
                 cases = [item for item in cases if self.actor.name in f"{item['lead']}、{item['assistants']}"]
-            clues = deepcopy(CLUES if self._can_view_all() else [item for item in CLUES if item["owner"] == self.actor.name])
-            visits = deepcopy(VISITS if self._can_view_all() else [item for item in VISITS if self.actor.name in item["participants"]])
+                clues = [item for item in clues if item["owner"] == self.actor.name]
+                visits = [item for item in visits if self.actor.name in item["participants"]]
             return {"source": "database", "migrationPending": False, "persisted": True,
                     "scope": "all" if self._can_view_all() else "self", "cases": cases, "clues": clues, "visits": visits,
                     "summary": self._summary(cases, clues, visits), "caseWorkflow": list(CASE_STATUS.values()),
@@ -165,15 +170,27 @@ class SupervisionWorkspaceService:
         self._date(data["receivedAt"], "接收日期"); self._date(data["deadline"], "办理时限")
         if data["sensitivity"] not in {"normal", "high", "major"}:
             raise AppError("VALIDATION_ERROR", "敏感程度不支持", 422)
-        code = f"XL{date.today().year}-{max(int(item['code'][-3:]) for item in CLUES) + 1:03d}"
-        record = {"code": code, **data, "sensitivityLabel": {"normal": "一般", "high": "较高", "major": "重大敏感"}[data["sensitivity"]],
-                  "credibility": int(data.get("credibility") or 50), "statusCode": "pending_assessment", "status": "待研判",
-                  "owner": str(data.get("owner") or ""), "department": str(data.get("department") or ""),
-                  "relatedObjects": self._list(data.get("relatedObjects")), "caseCode": "", "feedback": "", "ageDays": 0}
-        return {"persisted": False, "record": record}
+        year = date.today().year
+        stored_codes = db.session.scalars(db.select(SupervisionClue.code).where(SupervisionClue.code.like(f"XL{year}-%"))).all()
+        all_codes = [item["code"] for item in CLUES] + list(stored_codes)
+        numbers = [int(code[-3:]) for code in all_codes if re.fullmatch(rf"XL{year}-\d{{3}}", code)]
+        clue = SupervisionClue(
+            code=f"XL{year}-{max(numbers, default=0) + 1:03d}", title=str(data["title"]).strip(),
+            source=str(data["source"]).strip(), received_at=self._date(data["receivedAt"], "接收日期"),
+            reporter_type=str(data["reporterType"]).strip(), sensitivity=str(data["sensitivity"]),
+            credibility=max(0, min(int(data.get("credibility") or 50), 100)), status="pending_assessment",
+            owner=str(data.get("owner") or "").strip(), department=str(data.get("department") or "").strip(),
+            deadline=self._date(data["deadline"], "办理时限"), summary=str(data["summary"]).strip(),
+            related_objects_json=self._list(data.get("relatedObjects")), case_code=None, feedback=None,
+            activity_json=[], created_by=self.actor.id,
+        )
+        db.session.add(clue)
+        db.session.commit()
+        return {"persisted": True, "record": self._persistent_clue(clue)}
 
     def transition_clue(self, clue_code: str, data: dict) -> dict:
-        clue = next((deepcopy(item) for item in CLUES if item["code"] == clue_code), None)
+        model = db.session.scalar(db.select(SupervisionClue).where(SupervisionClue.code == clue_code))
+        clue = self._persistent_clue(model) if model else next((deepcopy(item) for item in CLUES if item["code"] == clue_code), None)
         if not clue:
             required = {"title": "线索标题", "source": "来源", "receivedAt": "接收日期", "summary": "线索内容", "deadline": "时限"}
             self._required(data, required); clue = {key: data[key] for key in required} | {"code": clue_code, "statusCode": data.get("currentStatus"), "status": "", "owner": data.get("owner", ""), "caseCode": "", "feedback": ""}
@@ -194,18 +211,40 @@ class SupervisionWorkspaceService:
         if action in {"assess_valid", "request_feedback", "close"}: self._required(data, {"note": "办理意见"})
         record = {**clue, "statusCode": target, "status": CLUE_STATUS[target]}
         if action == "assign": record["owner"] = data["owner"]
-        if action == "convert_case": record["caseCode"] = f"PREVIEW-{clue_code}"
+        if action == "convert_case": record["caseCode"] = f"PENDING-{clue_code}" if model else f"PREVIEW-{clue_code}"
         if action == "request_feedback": record["feedback"] = str(data["note"])
-        return {"persisted": False, "record": record, "event": self._event(action, data.get("note"))}
+        event = self._event(action, data.get("note"))
+        if model:
+            model.status = target
+            model.owner = str(record.get("owner") or "")
+            model.department = str(data.get("targetDepartment") or record.get("department") or "")
+            model.case_code = str(record.get("caseCode") or "") or None
+            model.feedback = str(record.get("feedback") or "") or None
+            model.activity_json = [*(model.activity_json or []), event]
+            db.session.commit()
+            record = self._persistent_clue(model)
+        return {"persisted": bool(model), "record": record, "event": event}
 
     def validate_visit(self, data: dict) -> dict:
         self._required(data, {"date": "走访日期", "type": "走访类型", "object": "走访对象", "region": "地区", "purpose": "走访目的",
                               "participants": "参与人员", "owner": "负责人", "summary": "过程纪要", "conclusion": "走访结论"})
         self._date(data["date"], "走访日期")
-        code = f"ZF{date.today().year}-{max(int(item['code'][-3:]) for item in VISITS) + 1:03d}"
-        return {"persisted": False, "record": {"code": code, **data, "participants": self._list(data["participants"]),
-                "followUps": self._list(data.get("followUps")), "statusCode": "submitted", "status": "已提交",
-                "attachmentCount": int(data.get("attachmentCount") or 0)}}
+        year = date.today().year
+        stored_codes = db.session.scalars(db.select(SupervisionVisit.code).where(SupervisionVisit.code.like(f"ZF{year}-%"))).all()
+        all_codes = [item["code"] for item in VISITS] + list(stored_codes)
+        numbers = [int(code[-3:]) for code in all_codes if re.fullmatch(rf"ZF{year}-\d{{3}}", code)]
+        visit = SupervisionVisit(
+            code=f"ZF{year}-{max(numbers, default=0) + 1:03d}", visited_at=self._date(data["date"], "走访日期"),
+            visit_type=str(data["type"]).strip(), visit_object=str(data["object"]).strip(), region=str(data["region"]).strip(),
+            case_code=str(data.get("caseCode") or "").strip() or None, purpose=str(data["purpose"]).strip(),
+            participants_json=self._list(data["participants"]), owner=str(data["owner"]).strip(),
+            summary=str(data["summary"]).strip(), conclusion=str(data["conclusion"]).strip(),
+            follow_ups_json=self._list(data.get("followUps")), status="submitted",
+            attachment_count=int(data.get("attachmentCount") or 0), created_by=self.actor.id,
+        )
+        db.session.add(visit)
+        db.session.commit()
+        return {"persisted": True, "record": self._persistent_visit(visit)}
 
     def dashboard(self, mode: str) -> dict:
         if mode not in {"audit", "inspection"}:
@@ -213,7 +252,7 @@ class SupervisionWorkspaceService:
         workspace = self.build()
         cases, clues = workspace["cases"], workspace["clues"]
         if mode == "inspection":
-            return {"persisted": False, "scope": workspace["scope"], "metrics": workspace["summary"],
+            return {"persisted": workspace["persisted"], "scope": workspace["scope"], "metrics": workspace["summary"],
                     "funnel": self._counts(cases, "status"), "clueFunnel": self._counts(clues, "status"),
                     "ageBuckets": self._age_buckets(cases, "openedDays"), "workload": self._workload(cases, clues),
                     "priorities": sorted(cases, key=lambda item: (-item["openedDays"], item["code"]))[:5],
@@ -246,6 +285,28 @@ class SupervisionWorkspaceService:
         if case: return case
         self._required(data, {"name": "案件名称", "lead": "主办人", "acceptDate": "受理日期", "description": "案件描述"})
         return {**data, "code": code, "statusCode": data.get("currentStatus"), "status": "", "stage": 0}
+
+    @staticmethod
+    def _persistent_clue(item: SupervisionClue) -> dict:
+        return {"code": item.code, "title": item.title, "source": item.source,
+                "receivedAt": item.received_at.isoformat(), "reporterType": item.reporter_type,
+                "sensitivity": item.sensitivity,
+                "sensitivityLabel": {"normal": "一般", "high": "较高", "major": "重大敏感"}.get(item.sensitivity, item.sensitivity),
+                "credibility": item.credibility, "statusCode": item.status,
+                "status": CLUE_STATUS.get(item.status, item.status), "owner": item.owner or "",
+                "department": item.department or "", "deadline": item.deadline.isoformat(),
+                "summary": item.summary, "relatedObjects": item.related_objects_json or [],
+                "caseCode": item.case_code or "", "feedback": item.feedback or "",
+                "ageDays": max((date.today() - item.received_at).days, 0)}
+
+    @staticmethod
+    def _persistent_visit(item: SupervisionVisit) -> dict:
+        return {"code": item.code, "date": item.visited_at.isoformat(), "type": item.visit_type,
+                "object": item.visit_object, "region": item.region, "caseCode": item.case_code or "",
+                "purpose": item.purpose, "participants": item.participants_json or [], "owner": item.owner,
+                "summary": item.summary, "conclusion": item.conclusion, "followUps": item.follow_ups_json or [],
+                "statusCode": item.status, "status": {"draft": "草稿", "submitted": "已提交"}.get(item.status, item.status),
+                "attachmentCount": item.attachment_count}
 
     def _visible_case(self, item: dict) -> dict:
         result = deepcopy(item)

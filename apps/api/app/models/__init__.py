@@ -16,7 +16,10 @@ from app.models.model_registry import (
     ModelDependencyStep, ModelProject, ModelProjectRevision, ModelRunRecord, ModelSqlVersion,
 )
 from app.models.data_requirements import DataRequirement, DataRequirementDelivery, DataRequirementRevision
-from app.models.audit_supervision import AuditIssue, AuditProject, AuditRectification, SupervisionCase
+from app.models.audit_supervision import (
+    AuditIssue, AuditProject, AuditRecovery, AuditRectification,
+    SupervisionCase, SupervisionClue, SupervisionVisit,
+)
 
 __all__ = [
     "BizAttachment", "BizOperationLog", "PositionRiskDimension", "PositionRiskRule", "PositionRiskVersion",
@@ -28,5 +31,6 @@ __all__ = [
     "WeeklyAnalysisRevision", "WeeklyMailSetting", "WeeklyReport", "WeeklySyncBatch",
     "ModelDependencyStep", "ModelProject", "ModelProjectRevision", "ModelRunRecord", "ModelSqlVersion",
     "DataRequirement", "DataRequirementDelivery", "DataRequirementRevision",
-    "AuditProject", "AuditIssue", "AuditRectification", "SupervisionCase",
+    "AuditProject", "AuditIssue", "AuditRectification", "AuditRecovery",
+    "SupervisionCase", "SupervisionClue", "SupervisionVisit",
 ]

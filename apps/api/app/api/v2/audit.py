@@ -134,13 +134,13 @@ def batch_transition_rectifications():
 @audit_bp.post("/contracts/recoveries/validate")
 @permission_required("audit:workspace:write")
 def validate_recovery():
-    return success(AuditWorkspaceService(current_user()).validate_recovery(_payload()), "挽损成果校验通过")
+    return success(AuditWorkspaceService(current_user()).validate_recovery(_payload()), "挽损成果已保存")
 
 
 @audit_bp.post("/contracts/recoveries/<recovery_code>/transition")
 @permission_required("audit:workspace:write")
 def transition_recovery(recovery_code: str):
-    return success(AuditWorkspaceService(current_user()).transition_recovery(recovery_code, _payload()), "挽损成果状态校验通过")
+    return success(AuditWorkspaceService(current_user()).transition_recovery(recovery_code, _payload()), "挽损成果状态已更新")
 
 
 @audit_bp.post("/contracts/attachments/preview")

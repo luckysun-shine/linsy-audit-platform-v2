@@ -19,7 +19,7 @@ const visits=ref<SupervisionVisit[]>([]);const selected=ref<SupervisionVisit|nul
 const today=new Date().toISOString().slice(0,10);const form=reactive({date:today,type:'案件调查',object:'',region:'',caseCode:'',purpose:'',participants:'',owner:'',summary:'',conclusion:'',followUps:''})
 const filtered=computed(()=>visits.value.filter(item=>!query.value||`${item.code}${item.object}${item.region}${item.owner}${item.caseCode}`.includes(query.value)))
 function openCreate(){modal.value=true;error.value=''}function notify(message:string){toast.value=message;clearTimeout(timer);timer=window.setTimeout(()=>toast.value='',2200)}
-async function submit(){busy.value=true;error.value='';try{const result=await supervisionRepository.validateVisit({...form});visits.value.unshift(result.data.record);selected.value=result.data.record;modal.value=false;notify('走访记录预览已生成，未写入数据库')}catch(e:any){error.value=e?.response?.data?.message||e?.message||'校验失败'}finally{busy.value=false}}
+async function submit(){busy.value=true;error.value='';try{const result=await supervisionRepository.validateVisit({...form});visits.value.unshift(result.data.record);selected.value=result.data.record;modal.value=false;notify('走访记录已保存')}catch(e:any){error.value=e?.response?.data?.message||e?.message||'保存失败'}finally{busy.value=false}}
 onMounted(async()=>{try{const result=await supervisionRepository.workspace();visits.value=result.data.visits;scope.value=result.data.scope;selected.value=visits.value[0]||null}catch{notify('接口暂不可用，当前无预览数据')}})
 </script>
 
