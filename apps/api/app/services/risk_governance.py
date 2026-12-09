@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
+from io import BytesIO
 from typing import Any
 
+from openpyxl import Workbook, load_workbook
+from sqlalchemy import func, text
+
 from app.common.errors import AppError
+from app.extensions import db
+from app.models import AuditIssue, RiskType, RiskTypeHistory, SupervisionCaseRisk
+from app.models.system import utcnow
 
 
 RISK_TYPES = [
@@ -17,11 +24,6 @@ RISK_TYPES = [
     {"id": 7, "level1": "信息安全风险", "level2": "数据安全", "level3": "敏感经营数据未经授权对外传输", "remark": "覆盖客户、价格和经营报表。", "example": "使用个人网盘发送经营数据。", "modifyDescription": "新增信息安全类型", "adjuster": "阿元", "version": 1, "updatedAt": "2026-11-03", "status": "active", "referenceCount": 16},
     {"id": 8, "level1": "信息安全风险", "level2": "账号权限", "level3": "离职或转岗人员权限未及时回收", "remark": "适用于系统、数据库和邮箱账号。", "example": "员工离职后仍可登录系统。", "modifyDescription": "优化风险名称", "adjuster": "阿元", "version": 2, "updatedAt": "2026-10-31", "status": "active", "referenceCount": 22},
 ]
-
-RISK_HISTORY = {
-    1: [{"version": 2, "level3": "员工与合作方存在未申报关联", "remark": "原适用口径。", "modifyDescription": "历史有效版本", "adjuster": "何静", "updatedAt": "2026-09-30"}],
-    4: [{"version": 3, "level3": "采购询价不充分", "remark": "旧名称。", "modifyDescription": "历史有效版本", "adjuster": "林智远", "updatedAt": "2026-09-18"}],
-}
 
 CONFIGS = {
     "partner": {"subject": "partner", "versionCode": "PARTNER-3.1", "status": "published", "name": "合作商五维风险模型", "weights": {"基础信息": 15, "财务经营": 20, "交易行为": 30, "人员关系": 25, "供应链": 10}, "thresholds": {"medium": 45, "high": 75}, "indicators": [{"code": "P-REL-01", "name": "内部人员关联", "dimension": "人员关系", "weight": 22, "threshold": 1, "enabled": True}, {"code": "P-TRADE-01", "name": "价格偏离", "dimension": "交易行为", "weight": 18, "threshold": 15, "enabled": True}], "publishedAt": "2026-11-01", "publishedBy": "林智远"},
@@ -50,45 +52,206 @@ COVERAGE_RECTIFICATIONS = [
 
 
 class RiskGovernanceService:
-    """Sprint 8 contract adapter; all mutations are session previews only."""
+    """Risk taxonomy is persisted. Coverage, model config and assessments stay previews."""
 
-    def __init__(self, actor): self.actor = actor
+    def __init__(self, actor):
+        self.actor = actor
+        self._references: tuple[dict, dict, dict] | None = None
 
     def workspace(self) -> dict:
         return {"source": "migration-preview", "migrationPending": True, "persisted": False,
-                "taxonomy": deepcopy(RISK_TYPES), "taxonomyHistory": deepcopy(RISK_HISTORY),
+                "taxonomyPersisted": True, "taxonomySource": "database",
+                "taxonomy": [self._to_record(row) for row in self._types()],
+                "taxonomyHistory": {},
                 "configs": deepcopy(CONFIGS), "assessmentTasks": deepcopy(ASSESSMENT_TASKS),
                 "coverage": self.coverage(), "permissions": {"scope": "all" if self._can_view_all() else "self"}}
 
     def upsert_taxonomy(self, data: dict) -> dict:
-        self._required(data, {"level1": "一级风险", "level2": "二级风险", "level3": "三级风险类型", "modifyDescription": "调整说明"})
         record_id = int(data.get("id") or 0)
-        current = next((deepcopy(item) for item in RISK_TYPES if item["id"] == record_id), None)
-        duplicate = next((item for item in RISK_TYPES if item["id"] != record_id and all(item[key] == str(data[key]).strip() for key in ("level1", "level2", "level3"))), None)
-        if duplicate: raise AppError("RISK_TYPE_DUPLICATE", "相同三级风险类型已经存在", 409)
+        fields = {"level1": "一级风险", "level2": "二级风险", "level3": "三级风险类型"}
+        if record_id:
+            fields["modifyDescription"] = "调整说明"
+        self._required(data, fields)
+        current = self._active(record_id) if record_id else None
+        previous = self._to_record(current) if current else None
+        values = self._values(data, current)
+        self._ensure_unique(values["level1_risk"], values["level2_risk"], values["level3_risk"], current.id if current else None)
+        now = utcnow()
         if current:
-            record = {**current, **{key: str(data.get(key) or "").strip() for key in ("level1", "level2", "level3", "remark", "example", "modifyDescription")},
-                      "version": current["version"] + 1, "adjuster": self.actor.name, "updatedAt": date.today().isoformat()}
+            self._archive(current, "update", now)
+            self._apply(current, values, current.version + 1, now)
+            record = current
         else:
-            record = {"id": max(item["id"] for item in RISK_TYPES) + 1, **{key: str(data.get(key) or "").strip() for key in ("level1", "level2", "level3", "remark", "example", "modifyDescription")},
-                      "adjuster": self.actor.name, "version": 1, "updatedAt": date.today().isoformat(), "status": "active", "referenceCount": 0}
-        return {"persisted": False, "record": record, "previous": current}
+            record = RiskType(version=1, is_active=True, created_at=now, updated_at=now, **values)
+            db.session.add(record)
+        db.session.commit()
+        return {"persisted": True, "record": self._to_record(record), "previous": previous}
 
     def disable_taxonomy(self, risk_id: int, data: dict) -> dict:
-        current = self._risk(risk_id)
-        if current["referenceCount"] > 0 and data.get("action") == "delete":
-            raise AppError("RISK_TYPE_IN_USE", "风险类型已被业务引用，只能停用不能删除", 409, {"referenceCount": current["referenceCount"]})
+        current = self._active(risk_id)
+        record = self._to_record(current)
+        if record["referenceCount"] > 0 and data.get("action") == "delete":
+            raise AppError("RISK_TYPE_IN_USE", "风险类型已被业务引用，只能停用不能删除", 409, {"referenceCount": record["referenceCount"]})
         self._required(data, {"reason": "停用原因"})
-        return {"persisted": False, "record": {**current, "status": "disabled", "version": current["version"] + 1,
-                "modifyDescription": str(data["reason"]), "adjuster": self.actor.name, "updatedAt": date.today().isoformat()}}
+        now = utcnow()
+        self._archive(current, "delete", now)
+        current.is_active = False
+        current.modify_description = str(data["reason"]).strip()
+        current.adjuster = self._adjuster(data, current.adjuster)
+        current.updated_at = now
+        db.session.commit()
+        return {"persisted": True, "record": self._to_record(current)}
 
     def rollback_taxonomy(self, risk_id: int, data: dict) -> dict:
-        current = self._risk(risk_id); target_version = int(data.get("targetVersion") or 0)
-        history = RISK_HISTORY.get(risk_id, [])
-        target = next((item for item in history if item["version"] == target_version), None)
-        if not target: raise AppError("RISK_VERSION_NOT_FOUND", "目标历史版本不存在", 404)
-        return {"persisted": False, "record": {**current, **target, "id": current["id"], "version": current["version"] + 1,
-                "modifyDescription": f"由 V{current['version']} 回滚至 V{target_version}", "adjuster": self.actor.name, "updatedAt": date.today().isoformat()}}
+        current = self._active(risk_id)
+        target_version = int(data.get("targetVersion") or 0)
+        history_id = int(data.get("historyId") or 0)
+        if history_id:
+            target = db.session.get(RiskTypeHistory, history_id)
+            if not target or target.risk_type_id != current.id:
+                target = None
+        else:
+            target = db.session.scalar(
+                db.select(RiskTypeHistory)
+                .where(RiskTypeHistory.risk_type_id == current.id, RiskTypeHistory.version == target_version)
+                .order_by(RiskTypeHistory.created_at.desc())
+            )
+        if not target:
+            raise AppError("RISK_VERSION_NOT_FOUND", "目标历史版本不存在", 404)
+        target_version = target.version
+        self._ensure_unique(target.level1_risk, target.level2_risk, target.level3_risk, current.id)
+        now = utcnow()
+        description = f"由 V{current.version} 回滚至 V{target_version}"
+        self._archive(current, "update", now)
+        self._apply(current, {
+            "level1_risk": target.level1_risk, "level2_risk": target.level2_risk, "level3_risk": target.level3_risk,
+            "remark": target.remark, "example": target.example, "modify_description": description,
+            "adjuster": self.actor.name,
+        }, current.version + 1, now)
+        db.session.commit()
+        return {"persisted": True, "record": self._to_record(current)}
+
+    def taxonomy_history(self, risk_id: int) -> dict:
+        current = db.session.get(RiskType, risk_id)
+        if not current:
+            raise AppError("RISK_TYPE_NOT_FOUND", "风险类型不存在", 404)
+        rows = db.session.scalars(
+            db.select(RiskTypeHistory).where(RiskTypeHistory.risk_type_id == risk_id).order_by(RiskTypeHistory.version.desc())
+        ).all()
+        return {"persisted": True, "current": self._to_record(current), "items": [self._history_record(current, row) for row in rows]}
+
+    def import_workbook(self, stream, filename: str) -> dict:
+        if not str(filename or "").lower().endswith(".xlsx"):
+            raise AppError("VALIDATION_ERROR", "请上传 .xlsx 文件", 422)
+        try:
+            workbook = load_workbook(stream, read_only=True, data_only=True)
+            sheet = workbook.active
+            rows = list(sheet.iter_rows(values_only=True))
+        except Exception as error:
+            raise AppError("VALIDATION_ERROR", "Excel 文件无法读取", 422) from error
+        if not rows:
+            raise AppError("VALIDATION_ERROR", "导入文件没有表头", 422)
+        header = [str(cell).strip() if cell is not None else "" for cell in rows[0]]
+        missing = [name for name in ("一级风险", "二级风险", "三级风险") if name not in header]
+        if missing:
+            raise AppError("VALIDATION_ERROR", f"文件缺少必需列: {'、'.join(missing)}", 422)
+        indexes = {name: header.index(name) for name in header if name}
+        created = updated = 0
+        errors: list[str] = []
+        for offset, raw in enumerate(rows[1:], start=2):
+            if raw is None or all(cell is None or str(cell).strip() == "" for cell in raw):
+                continue
+            try:
+                payload = {
+                    "level1": self._cell(raw, indexes, "一级风险"),
+                    "level2": self._cell(raw, indexes, "二级风险"),
+                    "level3": self._cell(raw, indexes, "三级风险"),
+                    "remark": self._cell(raw, indexes, "备注"),
+                    "example": self._cell(raw, indexes, "例子") or self._cell(raw, indexes, "典型案例"),
+                    "modifyDescription": "批量导入",
+                    "adjuster": self.actor.name,
+                }
+                if not payload["level1"] or not payload["level2"] or not payload["level3"]:
+                    raise AppError("VALIDATION_ERROR", "一级风险、二级风险、三级风险不能为空", 422)
+                with db.session.begin_nested():
+                    existing = self._find_active(payload["level1"], payload["level2"], payload["level3"])
+                    self._write_import_row(existing, payload)
+                if existing:
+                    updated += 1
+                else:
+                    created += 1
+            except AppError as error:
+                errors.append(f"第{offset}行: {error.message}")
+        db.session.commit()
+        return {"persisted": True, "created": created, "updated": updated, "failed": len(errors), "errors": errors[:20]}
+
+    def copy_legacy(self, rows: list[dict], histories: list[dict], refresh: bool = False) -> dict:
+        inserted = skipped = refreshed = 0
+        history_inserted = history_skipped = 0
+        warnings: list[str] = []
+        existing_ids = set(db.session.scalars(db.select(RiskType.id)).all())
+        for row in rows:
+            risk_id = int(row["id"])
+            values = self._legacy_type_values(row)
+            if not values["level1_risk"] or not values["level2_risk"] or not values["level3_risk"]:
+                skipped += 1
+                warnings.append(f"风险类型 {risk_id} 缺少三级分类，已跳过")
+                continue
+            if risk_id in existing_ids and not refresh:
+                skipped += 1
+                continue
+            if risk_id in existing_ids:
+                current = db.session.get(RiskType, risk_id)
+                for key, value in values.items():
+                    setattr(current, key, value)
+                current.legacy_id = risk_id
+                refreshed += 1
+            else:
+                db.session.add(RiskType(id=risk_id, legacy_id=risk_id, **values))
+                existing_ids.add(risk_id)
+                inserted += 1
+        db.session.flush()
+        known_history = set(db.session.scalars(
+            db.select(RiskTypeHistory.legacy_id).where(RiskTypeHistory.legacy_id.is_not(None))
+        ).all())
+        for row in histories:
+            history_id = int(row["id"]) if row.get("id") is not None else None
+            risk_id = int(row["risk_type_id"])
+            if risk_id not in existing_ids:
+                history_skipped += 1
+                continue
+            if history_id is not None and history_id in known_history and not refresh:
+                history_skipped += 1
+                continue
+            payload = self._legacy_history_values(row, risk_id, history_id)
+            if history_id is not None and history_id in known_history:
+                current = db.session.scalar(db.select(RiskTypeHistory).where(RiskTypeHistory.legacy_id == history_id))
+                for key, value in payload.items():
+                    setattr(current, key, value)
+            else:
+                db.session.add(RiskTypeHistory(**payload))
+                history_inserted += 1
+                if history_id is not None:
+                    known_history.add(history_id)
+        db.session.commit()
+        self._sync_autoincrement()
+        return {
+            "inserted": inserted, "refreshed": refreshed, "skipped": skipped,
+            "historyInserted": history_inserted, "historySkipped": history_skipped,
+            "warnings": warnings[:20],
+        }
+
+    @staticmethod
+    def taxonomy_template() -> BytesIO:
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "风险类型"
+        sheet.append(["一级风险", "二级风险", "三级风险", "备注", "例子"])
+        sheet.append(["经营管理风险", "渠道管理", "经销商业绩跨区域转移", "识别通过调整订单归属转移业绩的行为", "将 A 区域订单录入 B 区域门店"])
+        buffer = BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        return buffer
 
     def validate_config(self, subject: str, data: dict) -> dict:
         config = self._config(subject, data)
@@ -171,11 +334,180 @@ class RiskGovernanceService:
         if subject not in CONFIGS: raise AppError("RISK_SUBJECT_NOT_SUPPORTED", "风险配置对象不支持", 404)
         return {**deepcopy(CONFIGS[subject]), **{key: deepcopy(data[key]) for key in ("weights", "thresholds", "indicators", "name") if key in data}}
 
+    def _types(self) -> list[RiskType]:
+        return list(db.session.scalars(db.select(RiskType).order_by(RiskType.updated_at.desc(), RiskType.id.desc())).all())
+
+    def _active(self, risk_id: int) -> RiskType:
+        row = db.session.get(RiskType, int(risk_id))
+        if not row or not row.is_active:
+            raise AppError("RISK_TYPE_NOT_FOUND", "风险类型不存在", 404)
+        return row
+
+    def _find_active(self, level1: str, level2: str, level3: str) -> RiskType | None:
+        return db.session.scalar(
+            db.select(RiskType).where(
+                RiskType.is_active.is_(True), RiskType.level1_risk == level1,
+                RiskType.level2_risk == level2, RiskType.level3_risk == level3,
+            )
+        )
+
+    def _ensure_unique(self, level1: str, level2: str, level3: str, exclude_id: int | None) -> None:
+        current = self._find_active(level1, level2, level3)
+        if current and current.id != exclude_id:
+            raise AppError("RISK_TYPE_DUPLICATE", "一级风险+二级风险+三级风险的组合已存在", 409)
+
+    def _values(self, data: dict, current: RiskType | None) -> dict[str, str]:
+        limits = (("level1", "level1_risk", "一级风险", 255), ("level2", "level2_risk", "二级风险", 255), ("level3", "level3_risk", "三级风险类型", 500))
+        values = {}
+        for key, column, label, limit in limits:
+            raw = data.get(key)
+            if raw is None and current is not None:
+                raw = getattr(current, column)
+            value = str(raw or "").strip()
+            if not value:
+                raise AppError("VALIDATION_ERROR", f"请填写：{label}", 422)
+            if len(value) > limit:
+                raise AppError("VALIDATION_ERROR", f"{label}不能超过 {limit} 个字", 422)
+            values[column] = value
+        for key, column in (("remark", "remark"), ("example", "example"), ("modifyDescription", "modify_description")):
+            raw = data.get(key)
+            if raw is None and current is not None:
+                raw = getattr(current, column)
+            values[column] = str(raw or "").strip()
+        values["adjuster"] = self._adjuster(data, current.adjuster if current else "")
+        if not values["modify_description"]:
+            values["modify_description"] = "创建风险类型"
+        return values
+
+    def _adjuster(self, data: dict, fallback: str) -> str:
+        typed = str(data.get("adjuster") or "").strip()
+        return typed or getattr(self.actor, "name", "") or fallback or "系统"
+
+    def _write_import_row(self, existing: RiskType | None, payload: dict) -> None:
+        values = self._values(payload, existing)
+        now = utcnow()
+        if existing:
+            self._archive(existing, "update", now)
+            self._apply(existing, values, existing.version + 1, now)
+            return
+        db.session.add(RiskType(version=1, is_active=True, created_at=now, updated_at=now, **values))
+
     @staticmethod
-    def _risk(risk_id: int) -> dict:
-        record = next((deepcopy(item) for item in RISK_TYPES if item["id"] == risk_id), None)
-        if not record: raise AppError("RISK_TYPE_NOT_FOUND", "风险类型不存在", 404)
-        return record
+    def _apply(row: RiskType, values: dict[str, str], version: int, now: datetime) -> None:
+        for key, value in values.items():
+            setattr(row, key, value)
+        row.version = version
+        row.is_active = True
+        row.updated_at = now
+
+    @staticmethod
+    def _archive(row: RiskType, change_type: str, now: datetime) -> None:
+        db.session.add(RiskTypeHistory(
+            risk_type_id=row.id, level1_risk=row.level1_risk, level2_risk=row.level2_risk, level3_risk=row.level3_risk,
+            remark=row.remark or "", example=row.example or "", modify_description=row.modify_description or "",
+            adjuster=row.adjuster or "", version=row.version, change_type=change_type, created_at=now,
+        ))
+
+    def _to_record(self, row: RiskType) -> dict:
+        return {
+            "id": row.id, "level1": row.level1_risk, "level2": row.level2_risk, "level3": row.level3_risk,
+            "remark": row.remark or "", "example": row.example or "", "modifyDescription": row.modify_description or "",
+            "adjuster": row.adjuster or "", "version": row.version, "updatedAt": self._day(row.updated_at),
+            "status": "active" if row.is_active else "disabled", "referenceCount": self._reference_count(row),
+        }
+
+    def _history_record(self, current: RiskType, row: RiskTypeHistory) -> dict:
+        return {
+            "id": current.id, "level1": row.level1_risk, "level2": row.level2_risk, "level3": row.level3_risk,
+            "remark": row.remark or "", "example": row.example or "", "modifyDescription": row.modify_description or "",
+            "adjuster": row.adjuster or "", "version": row.version, "updatedAt": self._day(row.created_at),
+            "status": "active", "referenceCount": 0, "changeType": row.change_type, "historyId": row.id,
+        }
+
+    def _reference_count(self, row: RiskType) -> int:
+        exact, loose, cases = self._reference_maps()
+        return exact.get((row.level1_risk, row.level2_risk, row.level3_risk), 0) + loose.get(row.level3_risk, 0) + cases.get(row.level3_risk, 0)
+
+    def _reference_maps(self) -> tuple[dict, dict, dict]:
+        if self._references is None:
+            exact: dict[tuple[str, str, str], int] = {}
+            loose: dict[str, int] = {}
+            for level1, level2, level3, count in db.session.execute(
+                db.select(AuditIssue.risk_l1, AuditIssue.risk_l2, AuditIssue.risk_l3, func.count()).group_by(
+                    AuditIssue.risk_l1, AuditIssue.risk_l2, AuditIssue.risk_l3
+                )
+            ):
+                key = (level1 or "", level2 or "", level3 or "")
+                if key[0] or key[1]:
+                    exact[key] = exact.get(key, 0) + int(count)
+                elif key[2]:
+                    loose[key[2]] = loose.get(key[2], 0) + int(count)
+            cases = {
+                str(name): int(count)
+                for name, count in db.session.execute(
+                    db.select(SupervisionCaseRisk.risk_type, func.count()).group_by(SupervisionCaseRisk.risk_type)
+                )
+                if name
+            }
+            self._references = (exact, loose, cases)
+        return self._references
+
+    @staticmethod
+    def _cell(raw, indexes: dict[str, int], name: str) -> str:
+        index = indexes.get(name)
+        if index is None or index >= len(raw) or raw[index] is None:
+            return ""
+        return str(raw[index]).strip()
+
+    @staticmethod
+    def _day(value: datetime | None) -> str:
+        return value.strftime("%Y-%m-%d") if value else ""
+
+    @staticmethod
+    def _clip(value: Any, limit: int) -> str:
+        return ("" if value is None else str(value).strip())[:limit]
+
+    def _legacy_type_values(self, row: dict) -> dict:
+        created_at = row.get("created_at") or utcnow()
+        updated_at = row.get("updated_at") or created_at
+        return {
+            "level1_risk": self._clip(row.get("level1_risk"), 255),
+            "level2_risk": self._clip(row.get("level2_risk"), 255),
+            "level3_risk": self._clip(row.get("level3_risk"), 500),
+            "remark": "" if row.get("remark") is None else str(row.get("remark")),
+            "example": "" if row.get("example") is None else str(row.get("example")),
+            "modify_description": "" if row.get("modify_description") is None else str(row.get("modify_description")),
+            "adjuster": self._clip(row.get("adjuster"), 128),
+            "version": int(row.get("version") or 1),
+            "is_active": bool(int(row.get("is_active") or 0)),
+            "created_at": created_at,
+            "updated_at": updated_at,
+        }
+
+    def _legacy_history_values(self, row: dict, risk_id: int, history_id: int | None) -> dict:
+        return {
+            "legacy_id": history_id,
+            "risk_type_id": risk_id,
+            "level1_risk": self._clip(row.get("level1_risk"), 255),
+            "level2_risk": self._clip(row.get("level2_risk"), 255),
+            "level3_risk": self._clip(row.get("level3_risk"), 500),
+            "remark": "" if row.get("remark") is None else str(row.get("remark")),
+            "example": "" if row.get("example") is None else str(row.get("example")),
+            "modify_description": "" if row.get("modify_description") is None else str(row.get("modify_description")),
+            "adjuster": self._clip(row.get("adjuster"), 128),
+            "version": int(row.get("version") or 1),
+            "change_type": self._clip(row.get("change_type") or "update", 16) or "update",
+            "created_at": row.get("created_at") or utcnow(),
+        }
+
+    @staticmethod
+    def _sync_autoincrement() -> None:
+        if db.engine.dialect.name != "mysql":
+            return
+        for table, model in (("v2_risk_type", RiskType), ("v2_risk_type_history", RiskTypeHistory)):
+            current = db.session.scalar(db.select(func.max(model.id))) or 0
+            db.session.execute(text(f"ALTER TABLE {table} AUTO_INCREMENT = {int(current) + 1}"))
+        db.session.commit()
 
     def _can_view_all(self) -> bool:
         codes = set(self.actor.permission_codes); roles = {role.code for role in self.actor.roles}

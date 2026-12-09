@@ -160,12 +160,70 @@ def test_issue_confirmation_rectification_and_transition_contracts(client, auth_
     assert rejected.status_code == 409
 
 
+def test_rectification_can_be_updated(client, auth_headers):
+    project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name": "整改编辑测试项目", "type": "专项审计", "level": "B", "source": "临时安排",
+        "departments": "财经中心", "owner": "测试管理员", "startDate": "2026-11-11",
+        "endDate": "2026-12-31", "summary": "验证整改任务可再次编辑。",
+    }).get_json()["data"]["record"]
+    task = client.post("/api/v2/audit/contracts/rectifications/validate", headers=auth_headers, json={
+        "projectCode": project["code"], "title": "初版整改任务", "owner": "财经中心", "auditor": "测试管理员",
+        "dueDate": "2026-12-20", "rectificationType": "流程整改", "expectedDirectRecovery": 1000,
+    }).get_json()["data"]["record"]
+    updated = client.post(f"/api/v2/audit/contracts/rectifications/{task['code']}/update", headers=auth_headers, json={
+        "title": "调整后的整改任务", "owner": "结算组", "auditor": "测试管理员", "dueDate": "2026-12-28",
+        "rectificationType": "制度完善", "departmentL1": "财经中心", "urgency": "紧急", "risk": "H",
+        "expectedDirectRecovery": 8000, "expectedCostRecovery": 2000,
+        "actualDirectRecovery": 5000, "actualCostRecovery": 1000, "recoveryPeriod": "2026-11",
+        "notes": "补充实际挽损口径",
+    })
+    assert updated.status_code == 200
+    record = updated.get_json()["data"]["record"]
+    assert record["title"] == "调整后的整改任务"
+    assert record["owner"] == "结算组"
+    assert record["expectedDirectRecovery"] == 8000
+    assert record["actualDirectRecovery"] == 5000
+    assert record["actualCostRecovery"] == 1000
+    assert record["urgency"] == "紧急"
+    assert record["risk"] == "H"
+
+
+def test_complete_issue_and_standalone_rectification(client, auth_headers):
+    project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name": "完整登记测试项目", "type": "专项审计", "level": "B", "source": "临时安排",
+        "departments": "财经中心", "owner": "测试管理员", "startDate": "2026-11-11",
+        "endDate": "2026-12-31", "summary": "验证完整问题登记与独立整改创建。",
+    }).get_json()["data"]["record"]
+    issue = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
+        "projectCode": project["code"], "summary": "完整字段问题", "risk": "H", "foundAt": "2026-11-11",
+        "auditor": "测试管理员", "riskL1": "财务管理", "riskL2": "结算管理", "riskL3": "口径差异",
+        "departmentL1": "财经中心", "departmentL2": "结算组", "detail": "完整登记详情",
+        "loss": 15000, "recoverable": 9000, "complete": True,
+    }).get_json()["data"]
+    assert issue["persisted"] is True
+    assert issue["record"]["status"] == "confirmed"
+    assert issue["record"]["departmentL1"] == "财经中心"
+
+    task = client.post("/api/v2/audit/contracts/rectifications/validate", headers=auth_headers, json={
+        "projectCode": project["code"], "title": "独立整改任务", "owner": "财经中心", "auditor": "测试管理员",
+        "dueDate": "2026-12-25", "rectificationType": "流程整改", "departmentL1": "财经中心",
+        "urgency": "重要", "expectedDirectRecovery": 5000, "issueCodes": issue["record"]["code"],
+    })
+    assert task.status_code == 200
+    payload = task.get_json()["data"]
+    assert payload["persisted"] is True
+    assert payload["record"]["issueCodes"] == [issue["record"]["code"]]
+    assert payload["record"]["urgency"] == "重要"
+    assert payload["record"]["expectedDirectRecovery"] == 5000
+
+
 def test_audit_import_schema_describes_three_related_sheets(client, auth_headers):
     response = client.get("/api/v2/audit/contracts/import-schema", headers=auth_headers)
     assert response.status_code == 200
     data = response.get_json()["data"]
     assert [sheet["code"] for sheet in data["sheets"]] == ["projects", "issues", "rectifications"]
-    assert data["persisted"] is False
+    assert data["persisted"] is True
+    assert data["downloadPath"] == "/api/v2/audit/imports/template"
 
 
 def _audit_workbook(invalid_relation: bool = False) -> io.BytesIO:

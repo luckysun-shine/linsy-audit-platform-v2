@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.audit import write_operation
 from app.common.errors import AppError
@@ -10,7 +10,9 @@ from app.common.response import paginated, success
 from app.common.security import current_user, permission_required
 from app.extensions import db
 from app.models import ImportBatch, ImportRow
-from app.services.excel_imports import commit_batch, preflight_import, rollback_batch, template_catalog
+from app.services.excel_imports import (
+    build_import_template, commit_batch, preflight_import, rollback_batch, template_catalog,
+)
 
 
 imports_bp = Blueprint("imports", __name__)
@@ -33,6 +35,21 @@ def _json_form(name: str) -> dict:
 @permission_required("system:import:read")
 def templates():
     return success(template_catalog())
+
+
+@imports_bp.get("/templates/<template_code>/download")
+@permission_required("system:import:read")
+def download_template(template_code: str):
+    context = {}
+    if request.args.get("year"):
+        context["year"] = request.args.get("year")
+    if request.args.get("period"):
+        context["period"] = request.args.get("period")
+    buffer, download_name = build_import_template(template_code, context)
+    return send_file(
+        buffer, as_attachment=True, download_name=download_name,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @imports_bp.post("/preflight")

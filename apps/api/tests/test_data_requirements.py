@@ -68,3 +68,32 @@ def test_requirement_delivery_node_and_version_conflict(client, auth_headers, ap
     assert next(row for row in updated.get_json()["data"]["deliveries"] if row["id"] == node["id"])["status"] == "completed"
     with app.app_context():
         assert db.session.scalar(db.select(db.func.count()).select_from(DataRequirementDelivery)) == 2
+
+
+def test_requirement_list_omits_sql_and_empty_save_keeps_it(client, auth_headers):
+    created = client.post("/api/v2/data-requirements", headers=auth_headers, json=_payload()).get_json()["data"]
+    listed = client.get("/api/v2/data-requirements", headers=auth_headers).get_json()["data"][0]
+    assert listed["sql"] == "" and listed["deliveries"] == []
+    saved = client.put(f"/api/v2/data-requirements/{created['id']}", headers=auth_headers, json={
+        **listed, "version": created["version"], "title": "标题已改",
+    }).get_json()["data"]
+    assert saved["title"] == "标题已改" and saved["sql"] == "SELECT * FROM fact_dealer_rebate"
+
+
+def test_requirement_sql_record_can_be_named_edited_and_removed(client, auth_headers):
+    item = client.post("/api/v2/data-requirements", headers=auth_headers, json=_payload()).get_json()["data"]
+    created = client.post(f"/api/v2/data-requirements/{item['id']}/deliveries", headers=auth_headers, json={
+        "title": "返利明细", "type": "sql", "sqlCode": "SELECT 1", "status": "completed",
+    }).get_json()["data"]
+    script = next(row for row in created["deliveries"] if row["title"] == "返利明细")
+    assert script["sqlCode"] == "SELECT 1" and created["sql"] == "SELECT 1"
+    updated = client.put(f"/api/v2/data-requirements/{item['id']}/deliveries/{script['id']}", headers=auth_headers, json={
+        "title": "返利明细核对", "sqlCode": "SELECT 2",
+    }).get_json()["data"]
+    saved = next(row for row in updated["deliveries"] if row["id"] == script["id"])
+    assert saved["title"] == "返利明细核对" and saved["sqlCode"] == "SELECT 2" and updated["sql"] == "SELECT 2"
+    removed = client.delete(f"/api/v2/data-requirements/{item['id']}/deliveries/{script['id']}", headers=auth_headers)
+    assert removed.status_code == 200
+    body = removed.get_json()["data"]
+    assert all(row["id"] != script["id"] for row in body["deliveries"])
+    assert body["sql"] == "SELECT * FROM fact_dealer_rebate"

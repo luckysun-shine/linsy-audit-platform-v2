@@ -12,6 +12,7 @@ from app.services.business_workbook_import import (
 
 
 supervision_bp = Blueprint("supervision", __name__)
+CASE_DISPLAY_ONLY = "监察案件的正式办理在 OA 中完成，平台仅展示案件内容"
 
 
 def payload() -> dict:
@@ -55,6 +56,10 @@ def import_preflight():
     return success(batch.to_dict(), "案件档案已上传并完成预检", 201)
 
 
+def _display_only() -> None:
+    raise AppError("CASE_DISPLAY_ONLY", CASE_DISPLAY_ONLY, 409)
+
+
 def _case_batch(batch_id: str) -> ImportBatch:
     batch = db.session.get(ImportBatch, batch_id)
     if not batch or batch.template_code != "supervision-case-workbook":
@@ -78,58 +83,68 @@ def import_rollback(batch_id: str):
 
 @supervision_bp.post("/contracts/cases/validate")
 @permission_required("supervision:workspace:write")
-def validate_case(): return success(SupervisionWorkspaceService(current_user()).validate_case(payload()), "监察案件已保存")
+def validate_case():
+    _display_only()
 
 
 @supervision_bp.put("/contracts/cases/<case_code>")
 @permission_required("supervision:workspace:write")
-def update_case(case_code: str): return success(SupervisionWorkspaceService(current_user()).update_case(case_code, payload()), "案件主档已保存")
+def update_case(case_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/transition")
 @permission_required("supervision:workspace:write")
-def transition_case(case_code: str): return success(SupervisionWorkspaceService(current_user()).transition_case(case_code, payload()), "案件状态已更新")
+def transition_case(case_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/timeline")
 @permission_required("supervision:workspace:write")
-def case_timeline(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_timeline(case_code, payload()), "案件记录校验通过")
+def case_timeline(case_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/objects")
 @permission_required("supervision:workspace:write")
-def add_case_object(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_object(case_code, payload()), "调查对象已保存")
+def add_case_object(case_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/risks")
 @permission_required("supervision:workspace:write")
-def add_case_risk(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_risk(case_code, payload()), "风险整改事项已保存")
+def add_case_risk(case_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/risks/<risk_code>/transition")
 @permission_required("supervision:workspace:write")
 def transition_case_risk(case_code: str, risk_code: str):
-    return success(SupervisionWorkspaceService(current_user()).transition_case_risk(case_code, risk_code, payload()), "风险整改状态已更新")
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/penalties")
 @permission_required("supervision:workspace:write")
-def add_case_penalty(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_penalty(case_code, payload()), "处罚记录已保存")
+def add_case_penalty(case_code: str):
+    _display_only()
+
+
+@supervision_bp.post("/contracts/cases/<case_code>/penalties/<penalty_code>/execute")
+@permission_required("supervision:workspace:write")
+def execute_case_penalty(case_code: str, penalty_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/documents")
 @permission_required("supervision:workspace:write")
-def add_case_document(case_code: str): return success(SupervisionWorkspaceService(current_user()).add_case_document(case_code, payload()), "案件文档已归档")
+def add_case_document(case_code: str):
+    _display_only()
 
 
 @supervision_bp.post("/contracts/cases/<case_code>/documents/upload")
 @permission_required("supervision:workspace:write", "supervision:attachment:write")
 def upload_case_document(case_code: str):
-    file = request.files.get("file")
-    if not file or not file.filename:
-        raise AppError("VALIDATION_ERROR", "请选择需要归档的案件文件", 422)
-    data = {key: value for key, value in request.form.items()}
-    return success(SupervisionWorkspaceService(current_user()).upload_case_document(case_code, file, data), "案件文件已上传并归档", 201)
+    _display_only()
 
 
 @supervision_bp.post("/contracts/clues/validate")

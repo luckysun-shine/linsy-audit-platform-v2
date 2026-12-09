@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}抽取程序 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto flex max-w-6xl items-end justify-between px-8 py-5">
+    <h1 class="text-[28px] font-semibold">已保存的抽表方案</h1>
+    <a href="{{ root }}/extracts/new" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">新建抽取程序</a>
+  </div>
+</header>
+<div class="mx-auto max-w-6xl px-8 py-8">
+  <input id="q" class="mb-4 w-72 rounded-full border border-line bg-white px-4 py-2 text-sm" placeholder="搜索程序名称">
+  <div class="rounded-3xl border border-line bg-white">
+    <table class="w-full text-sm">
+      <thead><tr class="text-left text-xs text-[#6f6b63]"><th class="px-6 py-3 font-medium">程序名称</th><th class="px-3 py-3 font-medium">表</th><th class="px-3 py-3 font-medium">装载</th><th class="px-3 py-3 font-medium">状态</th><th class="px-3 py-3 font-medium">最近运行</th><th class="px-6 py-3 text-right font-medium">操作</th></tr></thead>
+      <tbody id="rows">
+        {% for item in programs %}
+        <tr class="program-row border-t border-line hover:bg-mist" data-name="{{ item.name }}">
+          <td class="px-6 py-4"><a class="font-medium hover:underline" href="{{ root }}/extracts/{{ item.id }}">{{ item.name }}</a></td>
+          <td class="px-3 py-4">{{ item.table_count }}</td>
+          <td class="px-3 py-4">{{ item.mode_label }}</td>
+          <td class="px-3 py-4"><button type="button" class="switch {{ 'on' if item.enabled else '' }}" data-enable="{{ item.id }}" data-on="{{ item.enabled }}"><i></i>{{ "启用" if item.enabled else "停用" }}</button></td>
+          <td class="px-3 py-4 text-[#4e4b45]">{{ item.last_run }}</td>
+          <td class="px-6 py-4 text-right">
+            <details class="row-menu"><summary>操作</summary><div class="menu-pop">
+              <a class="block rounded-xl px-3 py-2 hover:bg-mist" href="{{ root }}/extracts/{{ item.id }}">编辑</a>
+              <button type="button" data-copy="{{ item.id }}">复制</button>
+              <button type="button" data-run="{{ item.id }}" data-run-name="{{ item.name }}">手动执行</button>
+              <button type="button" class="danger" data-del="{{ item.id }}" data-used="{{ item.used_by|join('、') }}">删除</button>
+            </div></details>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td class="px-6 py-10 text-[#6f6b63]" colspan="6">尚未保存抽取程序。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div id="run-modal" class="modal-bg fixed inset-0 z-40 hidden items-center justify-center p-6"><div class="w-full max-w-md rounded-3xl bg-white p-6"><h3 class="text-lg font-semibold">手动执行抽取</h3><p id="run-copy" class="mt-2 text-sm text-[#4e4b45]"></p><label class="mt-4 block text-sm">本次业务日期<input id="biz-date" type="date" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label><p class="mt-3 text-xs text-[#6f6b63]">只抽取这个程序里的表，不调用存储过程。</p><div class="mt-6 flex justify-end gap-3"><button type="button" data-close-modal="run-modal" class="btn rounded-full border border-line px-4 py-2 text-sm">取消</button><button type="button" id="confirm-run" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">开始执行</button></div></div></div>
+{% endblock %}
+{% block script %}
+<script>
+const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+document.getElementById("biz-date").value = yesterday;
+document.getElementById("q").oninput = (event) => {
+  const text = event.target.value.trim();
+  document.querySelectorAll(".program-row").forEach((row) => row.classList.toggle("hidden", text && !row.dataset.name.includes(text)));
+};
+let pending = null;
+document.getElementById("rows").onclick = async (event) => {
+  const enable = event.target.closest("[data-enable]");
+  const copy = event.target.closest("[data-copy]");
+  const run = event.target.closest("[data-run]");
+  const del = event.target.closest("[data-del]");
+  if (enable) {
+    const on = enable.dataset.on !== "1";
+    await api(`{{ root }}/api/programs/${enable.dataset.enable}/enabled`, { method: "POST", body: JSON.stringify({ enabled: on }) });
+    location.reload();
+  }
+  if (copy) {
+    await api(`{{ root }}/api/programs/${copy.dataset.copy}/copy`, { method: "POST", body: "{}" });
+    location.reload();
+  }
+  if (run) {
+    pending = run.dataset.run;
+    document.getElementById("run-copy").textContent = `将只抽取「${run.dataset.runName}」。`;
+    openModal("run-modal");
+  }
+  if (del) {
+    if (del.dataset.used) { toast(`仍被流水线「${del.dataset.used}」引用，不能删除`); return; }
+    if (!confirm("删除后列表不再显示。已经写入 MySQL 的表不会被清掉。")) return;
+    try { await api(`{{ root }}/api/programs/${del.dataset.del}`, { method: "DELETE" }); location.reload(); }
+    catch (error) { toast(error.message); }
+  }
+};
+document.getElementById("confirm-run").onclick = async () => {
+  try {
+    const data = await api(`{{ root }}/api/programs/${pending}/run`, { method: "POST", body: JSON.stringify({ biz_date: document.getElementById("biz-date").value }) });
+    location.href = `{{ root }}/runs/${data.id}`;
+  } catch (error) { toast(error.message); }
+};
+</script>
+{% endblock %}

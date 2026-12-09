@@ -55,7 +55,7 @@ CASES = [
         "category": "员工违规", "nature": "稽核", "line": "渠道线", "lead": "生豪", "assistants": "何静",
         "members": ["生豪", "何静"], "accessList": ["生豪", "何静", "周敏"], "acceptDate": "2026-06-18",
         "department": "渠道运营中心", "statusCode": "closed", "status": "已结案", "stage": 6,
-        "classification": "internal", "classificationLabel": "内部", "description": "核查门店服务费用真实性及审批依据。",
+        "classification": "internal", "classificationLabel": "内部", "closedAt": "2026-09-01", "description": "核查门店服务费用真实性及审批依据。",
         "conclusion": "确认两笔费用缺少有效履约证据。", "suggestion": "完善影像验收和异常费用拦截。",
         "objects": [{"type": "员工", "name": "李某", "detail": "区域运营岗位", "risk": True}], "risks": [],
         "penalties": [{"name": "李某", "type": "员工", "suggestion": "书面警告", "actual": "书面警告", "amount": 0, "status": "已执行"}],
@@ -77,8 +77,25 @@ VISITS = [
     {"code": "ZF2026-032", "date": "2026-11-08", "type": "日常走访", "object": "华东区域三家门店", "region": "浙江杭州", "caseCode": "", "purpose": "了解补贴政策执行和费用真实性", "participants": ["陈立", "何静"], "owner": "陈立", "summary": "访谈店长和财务人员，抽查活动费用凭证。", "conclusion": "两家门店资料完整，一家需补充活动验收影像。", "followUps": ["11月12日前补充验收影像"], "statusCode": "draft", "status": "草稿", "attachmentCount": 3},
 ]
 
+CASE_ALL_VIEW_ROLE_CODES = {
+    "platform_admin", "admin", "test_admin",
+    "inspector", "supervision_lead", "inspection_lead",
+    "audit_supervision_lead", "manager",
+}
+CASE_ALL_VIEW_ROLE_NAMES = {"平台管理员", "管理员", "监察人员", "监察负责人", "监察组", "审监负责人", "管理者"}
 CASE_STATUS = {"registered": "受理登记", "pending_filing": "待立案", "investigating": "调查中", "conclusion_review": "待发布结论", "penalty_execution": "处罚执行", "closed": "已结案"}
 CLUE_STATUS = {"pending_assessment": "待研判", "pending_assignment": "待分派", "investigating": "初核中", "transferred": "已转办", "converted": "已转案件", "feedback": "待反馈", "closed": "已办结"}
+
+
+def user_can_view_all_cases(user) -> bool:
+    """监察组、管理者和管理员查看全部监察案件。"""
+    codes = set(getattr(user, "permission_codes", set()))
+    if "*" in codes or "supervision:workspace:all" in codes:
+        return True
+    roles = list(getattr(user, "roles", []) or [])
+    role_codes = {role.code for role in roles}
+    role_names = {role.name for role in roles}
+    return bool(role_codes & CASE_ALL_VIEW_ROLE_CODES or role_names & CASE_ALL_VIEW_ROLE_NAMES)
 
 
 class SupervisionWorkspaceService:
@@ -96,19 +113,20 @@ class SupervisionWorkspaceService:
             cases = [self._persistent_case(item, detail_maps) for item in persisted]
             clues = [self._persistent_clue(item) for item in clue_models]
             visits = [self._persistent_visit(item) for item in visit_models]
-            if not self._can_view_all():
+            if not self._can_view_all_cases():
                 cases = [item for item in cases if self._can_access_case(item)]
+            if not self._can_view_all():
                 clues = [item for item in clues if item["owner"] == self.actor.name]
                 visits = [item for item in visits if self.actor.name in item["participants"]]
             return {"source": "database", "migrationPending": False, "persisted": True,
-                    "scope": "all" if self._can_view_all() else "self", "cases": cases, "clues": clues, "visits": visits,
+                    "scope": "all" if self._can_view_all_cases() else "self", "cases": cases, "clues": clues, "visits": visits,
                     "summary": self._summary(cases, clues, visits), "caseWorkflow": list(CASE_STATUS.values()),
                     "clueWorkflow": list(CLUE_STATUS.values()), "security": self.security_contract()}
         cases = [self._visible_case(item) for item in CASES if self._can_access_case(item)]
         clues = deepcopy(CLUES if self._can_view_all() else [item for item in CLUES if item["owner"] == self.actor.name])
         visits = deepcopy(VISITS if self._can_view_all() else [item for item in VISITS if self.actor.name in item["participants"]])
         return {"source": "migration-preview", "migrationPending": True, "persisted": False,
-                "scope": "all" if self._can_view_all() else "self", "cases": cases, "clues": clues, "visits": visits,
+                "scope": "all" if self._can_view_all_cases() else "self", "cases": cases, "clues": clues, "visits": visits,
                 "summary": self._summary(cases, clues, visits), "caseWorkflow": list(CASE_STATUS.values()),
                 "clueWorkflow": list(CLUE_STATUS.values()), "security": self.security_contract()}
 
@@ -147,6 +165,7 @@ class SupervisionWorkspaceService:
                 "classificationLabel": {"internal":"内部","confidential":"机密","secret":"秘密"}.get(classification, "内部"), "description": item.description or "", "conclusion": item.conclusion or "",
                 "suggestion": item.suggestion or "", "objects": objects, "risks": risks, "penalties": penalties,
                 "documents": documents, "activities": item.activities_json or [],
+                "closedAt": item.closed_at.isoformat() if item.closed_at else "",
                 "penaltyAmount": (0 if "penalties" in normalized_sections else float(item.penalty_amount or 0)) + child_penalty_amount,
                 "directPeople": (0 if "penalties" in normalized_sections else (item.direct_people or 0)) + child_direct_people,
                 "accountabilityPeople": (0 if "penalties" in normalized_sections else (item.accountability_people or 0)) + child_accountability_people,
@@ -510,8 +529,10 @@ class SupervisionWorkspaceService:
         if mode == "inspection":
             return {"persisted": workspace["persisted"], "scope": workspace["scope"], "metrics": workspace["summary"],
                     "funnel": self._counts(cases, "status"), "clueFunnel": self._counts(clues, "status"),
+                    "sources": self._counts(cases, "source"), "categories": self._counts(cases, "category"),
                     "ageBuckets": self._age_buckets(cases, "openedDays"), "workload": self._workload(cases, clues),
-                    "priorities": sorted(cases, key=lambda item: (-item["openedDays"], item["code"]))[:5],
+                    "trend": self._case_trend(cases),
+                    "priorities": sorted(cases, key=lambda item: (-(item["openedDays"] > 60 and item["statusCode"] != "closed"), -item["openedDays"], item["code"]))[:5],
                     "drilldowns": {"cases": "/inspection/cases", "clues": "/supervision/clues", "visits": "/inspection/visits"}}
         return {"persisted": False, "scope": workspace["scope"], "metrics": {"projectCount": 8, "highRiskIssues": 76, "overdueTasks": 9, "confirmedRecovery": 6284000},
                 "funnel": [{"label": "计划", "value": 12}, {"label": "实施", "value": 8}, {"label": "整改", "value": 21}, {"label": "关闭", "value": 72}],
@@ -593,7 +614,7 @@ class SupervisionWorkspaceService:
         return model
 
     def _require_case_access(self, model: SupervisionCase) -> None:
-        if self._can_view_all():
+        if self._can_view_all_cases():
             return
         header = model.raw_header_json or {}
         members = {value.strip() for value in re.split(r"[,，、]", f"{model.lead or ''}、{model.assistants or ''}") if value.strip()}
@@ -642,10 +663,13 @@ class SupervisionWorkspaceService:
         return result
 
     def _can_access_case(self, item: dict) -> bool:
-        return self._can_view_all() or self.actor.name in set(item["members"] + item["accessList"])
+        return self._can_view_all_cases() or self.actor.name in set(item["members"] + item["accessList"])
 
     def _can_view_sensitive(self, item: dict) -> bool:
-        return self._can_view_all() or self.actor.name == item["lead"] or self.actor.name in item["accessList"]
+        return self._can_view_all_cases() or self.actor.name == item["lead"] or self.actor.name in item["accessList"]
+
+    def _can_view_all_cases(self) -> bool:
+        return user_can_view_all_cases(self.actor)
 
     def _can_view_all(self) -> bool:
         codes = set(self.actor.permission_codes)
@@ -665,6 +689,20 @@ class SupervisionWorkspaceService:
         values: dict[str, int] = {}
         for item in items: values[item[field]] = values.get(item[field], 0) + 1
         return [{"label": key, "value": value} for key, value in values.items()]
+
+    @staticmethod
+    def _case_trend(cases: list) -> dict:
+        today = date.today().replace(day=1)
+        months = []
+        accepted, closed = [], []
+        for offset in range(5, -1, -1):
+            month_index = today.year * 12 + today.month - 1 - offset
+            year, month = divmod(month_index, 12)
+            key = f"{year:04d}-{month + 1:02d}"
+            months.append(f"{month + 1}月")
+            accepted.append(sum(str(item.get("acceptDate") or "").startswith(key) for item in cases))
+            closed.append(sum(item.get("statusCode") == "closed" and str(item.get("closedAt") or item.get("acceptDate") or "").startswith(key) for item in cases))
+        return {"months": months, "accepted": accepted, "closed": closed}
 
     @staticmethod
     def _age_buckets(items: list, field: str) -> list:

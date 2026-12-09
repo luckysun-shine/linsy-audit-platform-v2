@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from flask import current_app
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from app.common.errors import AppError
 from app.extensions import db
@@ -19,6 +19,15 @@ from app.models import (
     ManagementMetricMonthValue, ManagementMonthlyPlan, PositionRiskSourceRecord, PositionRiskVersion,
 )
 from app.models.system import utcnow
+from app.services.consultation_ledger_excel import (
+    build_consultation_monthly_template, parse_consultation_monthly_workbook,
+)
+from app.services.department_ledger_matrix import (
+    build_department_ledger_matrix_template, parse_department_ledger_matrix, validate_matrix_record,
+)
+from app.services.monthly_plan_excel import (
+    build_monthly_plan_template, parse_monthly_plan_workbook,
+)
 from app.services.position_risk import DEFAULT_DIMENSIONS, evaluate_record, normalize_level
 
 
@@ -108,17 +117,17 @@ TEMPLATES = {
     },
     "department-management-ledger": {
         "code": "department-management-ledger", "name": "部门管理台账月度指标",
-        "version": "1.0", "description": "年度指标及月份计划、实际、说明和数据依据",
+        "version": "1.1", "description": "整合监察/审计/数字化矩阵台账，按计划与实际填写 1-12 月",
         "fields": DEPARTMENT_LEDGER_FIELDS,
     },
     "consultation-work-ledger": {
         "code": "consultation-work-ledger", "name": "咨询类工作登记",
-        "version": "1.0", "description": "按月份导入咨询类工作明细",
+        "version": "1.1", "description": "按 1-12 月分表导入咨询类工作登记，兼容现用登记表",
         "fields": CONSULTATION_FIELDS,
     },
     "monthly-priority-plan": {
         "code": "monthly-priority-plan", "name": "月度重点工作计划",
-        "version": "1.0", "description": "按月份导入模块、项目层级、责任人、计划节点与进度",
+        "version": "1.1", "description": "按现用《YYYY年M月重点工作计划》分表导入，兼容模块/一级项目向下继承",
         "fields": MONTHLY_PLAN_FIELDS,
     },
 }
@@ -142,6 +151,77 @@ def template_catalog() -> list[dict]:
         | {"fields": [field.to_dict() for field in template["fields"]]}
         for template in TEMPLATES.values()
     ]
+
+
+def _template_sample_row(template_code: str) -> list:
+    if template_code == "department-management-ledger":
+        return [2026, "监察", "案件调查完成数", 80, "起", "累计", "2026-11", 8, 6, "本月完成示例", "监察明细"]
+    if template_code == "consultation-work-ledger":
+        return ["", "2026-11", "数字化", "财经中心", "小林", "咨询数据口径", "专业指导型", "完成", "阿元", "", "已答复", ""]
+    if template_code == "monthly-priority-plan":
+        return ["", "2026-11", 1, "审计", "覆盖率提升", "完成事业部穿行", "形成复核结论", "张三", "李四",
+                "2026-11-01", "2026-11-30", "进行中", 40, "推进中", ""]
+    if template_code == "position-risk-detail":
+        return ["张三", "审计专员", "审计监察部", *["低风险" for _item in DEFAULT_DIMENSIONS]]
+    return ["" for _field in TEMPLATES[template_code]["fields"]]
+
+
+def build_import_template(template_code: str, context: dict | None = None) -> tuple[io.BytesIO, str]:
+    template = TEMPLATES.get(template_code)
+    if not template:
+        raise AppError("IMPORT_TEMPLATE_NOT_FOUND", "导入模板不存在", 404)
+    if template_code == "department-management-ledger":
+        year = 2026
+        if context and context.get("year") not in (None, ""):
+            year = int(context["year"])
+        return build_department_ledger_matrix_template(year)
+    if template_code == "consultation-work-ledger":
+        year = 2026
+        if context and context.get("year") not in (None, ""):
+            year = int(context["year"])
+        elif context and context.get("period"):
+            year = int(str(context["period"])[:4])
+        return build_consultation_monthly_template(year)
+    if template_code == "monthly-priority-plan":
+        year = 2026
+        period = None
+        if context and context.get("year") not in (None, ""):
+            year = int(context["year"])
+        if context and context.get("period"):
+            period = str(context["period"])
+            year = int(period[:4])
+        return build_monthly_plan_template(year, period)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "导入明细"
+    headers = [field.label for field in template["fields"]]
+    sheet.append(headers)
+    sheet.append(_template_sample_row(template_code))
+    guide = workbook.create_sheet("填写说明")
+    guide.append(["字段", "是否必填", "填写说明"])
+    kind_hints = {
+        "text": "文本",
+        "integer": "整数",
+        "decimal": "数字",
+        "period": "月份，格式 YYYY-MM，例如 2026-11",
+        "date": "日期，格式 YYYY-MM-DD",
+        "risk_level": "风险等级：高风险 / 中风险 / 低风险",
+    }
+    extra_hints = {
+        "module": "仅支持：监察 / 审计 / 数字化",
+        "aggregation": "仅支持：累计 或 期末值（也可写 sum / latest）",
+        "unit": "例如：起、元、%、项",
+        "status": "按对应业务状态填写，系统会自动识别常见别名",
+    }
+    for field in template["fields"]:
+        hint = extra_hints.get(field.code) or kind_hints.get(field.kind, "文本")
+        guide.append([field.label, "是" if field.required else "否", hint])
+    guide.append([])
+    guide.append(["使用说明", "", "请保留“导入明细”表头行，删除或覆盖示例行后按模板填写，再上传预检。"])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    return buffer, f"{template['name']}导入模板.xlsx"
 
 
 def _field_aliases(template: dict) -> dict[str, str]:
@@ -343,25 +423,32 @@ def _validate_import_row(template_code: str, source: dict, mapping: dict, formul
                            "message": "月份年度与年度字段不一致"})
     elif template_code == "consultation-work-ledger":
         status_aliases = {"": "pending", "待处理": "pending", "跟进中": "processing", "处理中": "processing",
-                          "待补充": "supplement", "已完结": "completed", "完成": "completed", "完结": "completed",
-                          "已废止": "void", "废止": "void", "pending": "pending", "processing": "processing",
-                          "supplement": "supplement", "completed": "completed", "void": "void"}
+                          "进行中": "processing", "待补充": "supplement", "已完结": "completed",
+                          "完成": "completed", "完结": "completed", "已废止": "void", "废止": "void",
+                          "pending": "pending", "processing": "processing", "supplement": "supplement",
+                          "completed": "completed", "void": "void"}
         raw_status = str(normalized.get("status") or "").strip()
         if raw_status not in status_aliases:
             errors.append({"row": row_number, "field": "status", "column": mapping.get("status"), "message": "处理状态无法识别"})
         else:
             normalized["status"] = status_aliases[raw_status]
+        category = str(normalized.get("category") or "").strip()
+        category_aliases = {"日常日常问路型": "日常问路型", "日常问路": "日常问路型", "专业指导": "专业指导型",
+                            "需求介入": "需求介入型", "其他": "其他类型"}
+        if category in category_aliases:
+            normalized["category"] = category_aliases[category]
     elif template_code == "monthly-priority-plan":
         aliases = {"": "pending", "未开始": "pending", "待启动": "pending", "进行中": "active", "推进中": "active",
                    "存在风险": "risk", "有风险": "risk", "已完成": "completed", "完成": "completed",
-                   "已延期": "overdue", "逾期": "overdue", "已取消": "cancelled",
+                   "未完成": "overdue", "已延期": "overdue", "逾期": "overdue", "延期": "overdue",
+                   "已取消": "cancelled", "取消": "cancelled",
                    "pending": "pending", "active": "active", "risk": "risk", "completed": "completed",
                    "overdue": "overdue", "cancelled": "cancelled"}
         raw_status = str(normalized.get("status") or "").strip()
         if raw_status not in aliases:
             errors.append({"row": row_number, "field": "status", "column": mapping.get("status"), "message": "计划状态无法识别"})
         else: normalized["status"] = aliases[raw_status]
-        progress = int(normalized.get("progress") or (100 if normalized.get("status") == "completed" else 0))
+        progress = int(normalized.get("progress") or (100 if normalized.get("status") == "completed" else (40 if normalized.get("status") == "active" else 0)))
         if not 0 <= progress <= 100:
             errors.append({"row": row_number, "field": "progress", "column": mapping.get("progress"), "message": "完成比例必须在 0 到 100 之间"})
         normalized["progress"] = progress
@@ -416,8 +503,88 @@ def preflight_import(file, creator_id: str, template_code: str | None = None,
     db.session.add(batch)
     db.session.flush()
     try:
-        parsed = _read_xlsx(content, sheet_name, template, mapping) if extension == "xlsx" else _read_csv(content, template, mapping)
-        selected_sheet, header_row, detected_mapping, missing_headers, rows = parsed
+        if template_code == "department-management-ledger" and extension == "xlsx":
+            _preflight_department_ledger(batch, content, context or {})
+        elif template_code == "consultation-work-ledger" and extension == "xlsx":
+            _preflight_consultation_ledger(batch, content, context or {})
+        elif template_code == "monthly-priority-plan" and extension == "xlsx":
+            _preflight_monthly_plans(batch, content, context or {})
+        else:
+            parsed = _read_xlsx(content, sheet_name, template, mapping) if extension == "xlsx" else _read_csv(content, template, mapping)
+            selected_sheet, header_row, detected_mapping, missing_headers, rows = parsed
+            batch.sheet_name = selected_sheet
+            batch.header_row = header_row
+            batch.mapping_json = detected_mapping
+            if missing_headers:
+                batch.status = "preflight_failed"
+                batch.failure_message = f"缺少必填列：{'、'.join(missing_headers)}"
+                batch.summary_json = {"missingHeaders": missing_headers, "errorSamples": []}
+                db.session.commit()
+                return batch
+            _persist_preflight_rows(batch, template_code, detected_mapping, rows, context or {})
+    except AppError as error:
+        batch.status = "preflight_failed"
+        batch.failure_message = error.message
+        batch.summary_json = {"errorCode": error.code, "details": error.details, "errorSamples": []}
+    db.session.commit()
+    return batch
+
+
+def _finalize_preflight(batch: ImportBatch, error_samples: list, extra_summary: dict | None = None):
+    batch.error_count = db.session.scalar(
+        db.select(db.func.count(ImportRow.id)).where(ImportRow.batch_id == batch.id, ImportRow.status == "error")
+    ) or 0
+    batch.valid_count = batch.total_count - batch.error_count
+    batch.status = "ready" if batch.total_count and batch.error_count == 0 else "preflight_failed"
+    if not batch.total_count:
+        batch.failure_message = "未读取到明细数据"
+    elif batch.error_count:
+        batch.failure_message = f"{batch.error_count} 行数据未通过校验"
+    batch.summary_json = {"missingHeaders": [], "errorSamples": error_samples, **(extra_summary or {})}
+
+
+def _persist_preflight_rows(batch: ImportBatch, template_code: str, detected_mapping: dict, rows: list, context: dict):
+    seen_keys = set()
+    error_samples = []
+    for row_number, source, formula_headers in rows:
+        normalized, errors = _validate_import_row(template_code, source, detected_mapping, formula_headers, row_number)
+        expected_period = context.get("period")
+        # 矩阵导入含全年月份，不再强制与页面当前月一致
+        if expected_period and not context.get("matrixImport") and normalized.get("period") and normalized["period"] != expected_period:
+            errors.append({"row": row_number, "field": "period", "column": detected_mapping.get("period"),
+                           "message": f"归属月份必须与当前页面月份 {expected_period} 一致"})
+        expected_year = context.get("year")
+        if expected_year and normalized.get("year") and str(normalized["year"]) != str(expected_year):
+            errors.append({"row": row_number, "field": "year", "column": detected_mapping.get("year"),
+                           "message": f"年度必须与当前页面年度 {expected_year} 一致"})
+        key_fields = {
+            "position-risk-detail": ("department", "positionName", "employeeName"),
+            "department-management-ledger": ("year", "module", "name", "period"),
+            "consultation-work-ledger": ("period", "code", "department", "requester", "content"),
+            "monthly-priority-plan": ("period", "module", "primaryProject", "secondaryPlan", "owner"),
+        }[template_code]
+        business_key = "|".join(str(normalized.get(key) or "") for key in key_fields)
+        if not errors and business_key in seen_keys:
+            errors.append({"row": row_number, "field": "businessKey", "column": None, "message": "该业务记录在文件内重复"})
+        seen_keys.add(business_key)
+        status = "error" if errors else "valid"
+        db.session.add(ImportRow(
+            batch_id=batch.id, row_number=row_number,
+            source_json={key: _json_value(value) for key, value in source.items()},
+            normalized_json=normalized, status=status, errors_json=errors,
+        ))
+        if errors and len(error_samples) < 20:
+            error_samples.extend(errors[:max(0, 20 - len(error_samples))])
+    batch.total_count = len(rows)
+    _finalize_preflight(batch, error_samples)
+
+
+def _preflight_monthly_plans(batch: ImportBatch, content: bytes, context: dict):
+    try:
+        parsed = parse_monthly_plan_workbook(content, context)
+    except AppError:
+        template = TEMPLATES["monthly-priority-plan"]
+        selected_sheet, header_row, detected_mapping, missing_headers, rows = _read_xlsx(content, None, template, None)
         batch.sheet_name = selected_sheet
         batch.header_row = header_row
         batch.mapping_json = detected_mapping
@@ -425,55 +592,148 @@ def preflight_import(file, creator_id: str, template_code: str | None = None,
             batch.status = "preflight_failed"
             batch.failure_message = f"缺少必填列：{'、'.join(missing_headers)}"
             batch.summary_json = {"missingHeaders": missing_headers, "errorSamples": []}
-            db.session.commit()
-            return batch
-        seen_keys = set()
-        error_samples = []
-        for row_number, source, formula_headers in rows:
-            normalized, errors = _validate_import_row(template_code, source, detected_mapping, formula_headers, row_number)
-            expected_period = (context or {}).get("period")
-            if expected_period and normalized.get("period") and normalized["period"] != expected_period:
-                errors.append({"row": row_number, "field": "period", "column": detected_mapping.get("period"),
-                               "message": f"归属月份必须与当前页面月份 {expected_period} 一致"})
-            expected_year = (context or {}).get("year")
-            if expected_year and normalized.get("year") and str(normalized["year"]) != str(expected_year):
-                errors.append({"row": row_number, "field": "year", "column": detected_mapping.get("year"),
-                               "message": f"年度必须与当前页面年度 {expected_year} 一致"})
-            key_fields = {
-                "position-risk-detail": ("department", "positionName", "employeeName"),
-                "department-management-ledger": ("year", "module", "name", "period"),
-                "consultation-work-ledger": ("period", "code", "department", "requester", "content"),
-                "monthly-priority-plan": ("period", "module", "primaryProject", "secondaryPlan", "owner"),
-            }[template_code]
-            business_key = "|".join(str(normalized.get(key) or "") for key in key_fields)
-            if not errors and business_key in seen_keys:
-                errors.append({"row": row_number, "field": "businessKey", "column": None, "message": "该业务记录在文件内重复"})
-            seen_keys.add(business_key)
-            status = "error" if errors else "valid"
-            db.session.add(ImportRow(
-                batch_id=batch.id, row_number=row_number,
-                source_json={key: _json_value(value) for key, value in source.items()},
-                normalized_json=normalized, status=status, errors_json=errors,
-            ))
-            if errors and len(error_samples) < 20:
-                error_samples.extend(errors[:max(0, 20 - len(error_samples))])
-        batch.total_count = len(rows)
-        batch.error_count = db.session.scalar(
-            db.select(db.func.count(ImportRow.id)).where(ImportRow.batch_id == batch.id, ImportRow.status == "error")
-        ) or 0
-        batch.valid_count = batch.total_count - batch.error_count
-        batch.status = "ready" if batch.total_count and batch.error_count == 0 else "preflight_failed"
-        if not batch.total_count:
-            batch.failure_message = "未读取到明细数据"
-        elif batch.error_count:
-            batch.failure_message = f"{batch.error_count} 行数据未通过校验"
-        batch.summary_json = {"missingHeaders": [], "errorSamples": error_samples}
-    except AppError as error:
-        batch.status = "preflight_failed"
-        batch.failure_message = error.message
-        batch.summary_json = {"errorCode": error.code, "details": error.details, "errorSamples": []}
-    db.session.commit()
-    return batch
+            return
+        _persist_preflight_rows(batch, "monthly-priority-plan", detected_mapping, rows, context)
+        return
+
+    batch.sheet_name = parsed["sheetName"]
+    batch.header_row = parsed["headerRow"]
+    batch.mapping_json = parsed["mapping"]
+    batch.context_json = {**(batch.context_json or {}), "monthlyWorkbook": True, "matrixImport": True}
+    seen_keys = set()
+    error_samples = []
+    for row_number, source, normalized in parsed["rows"]:
+        errors = []
+        if not normalized.get("module"):
+            errors.append({"row": row_number, "field": "module", "column": "模块", "message": "模块不能为空"})
+        if not normalized.get("primaryProject"):
+            errors.append({"row": row_number, "field": "primaryProject", "column": "一级项目", "message": "一级项目不能为空"})
+        if not normalized.get("secondaryPlan"):
+            errors.append({"row": row_number, "field": "secondaryPlan", "column": "二级计划", "message": "二级计划不能为空"})
+        if not normalized.get("owner"):
+            errors.append({"row": row_number, "field": "owner", "column": "担责人", "message": "担责人不能为空"})
+        if not normalized.get("period"):
+            errors.append({"row": row_number, "field": "period", "column": "归属月份", "message": "归属月份不能为空"})
+        if normalized.get("status") not in {"pending", "active", "risk", "completed", "overdue", "cancelled"}:
+            errors.append({"row": row_number, "field": "status", "column": "状态", "message": "计划状态无法识别"})
+        business_key = "|".join(str(normalized.get(key) or "") for key in ("period", "module", "primaryProject", "secondaryPlan", "owner"))
+        if not errors and business_key in seen_keys:
+            errors.append({"row": row_number, "field": "businessKey", "column": None, "message": "该业务记录在文件内重复"})
+        seen_keys.add(business_key)
+        status = "error" if errors else "valid"
+        db.session.add(ImportRow(
+            batch_id=batch.id, row_number=row_number,
+            source_json={key: _json_value(value) for key, value in source.items()},
+            normalized_json=normalized, status=status, errors_json=errors,
+        ))
+        if errors and len(error_samples) < 20:
+            error_samples.extend(errors[:max(0, 20 - len(error_samples))])
+    batch.total_count = len(parsed["rows"])
+    _finalize_preflight(batch, error_samples, {
+        "warnings": parsed.get("warnings") or [],
+        "format": parsed.get("format"),
+        "sheets": parsed.get("sheetName"),
+    })
+
+
+def _preflight_consultation_ledger(batch: ImportBatch, content: bytes, context: dict):
+    try:
+        parsed = parse_consultation_monthly_workbook(content, context)
+    except AppError:
+        template = TEMPLATES["consultation-work-ledger"]
+        selected_sheet, header_row, detected_mapping, missing_headers, rows = _read_xlsx(content, None, template, None)
+        batch.sheet_name = selected_sheet
+        batch.header_row = header_row
+        batch.mapping_json = detected_mapping
+        if missing_headers:
+            batch.status = "preflight_failed"
+            batch.failure_message = f"缺少必填列：{'、'.join(missing_headers)}"
+            batch.summary_json = {"missingHeaders": missing_headers, "errorSamples": []}
+            return
+        _persist_preflight_rows(batch, "consultation-work-ledger", detected_mapping, rows, context)
+        return
+
+    batch.sheet_name = parsed["sheetName"]
+    batch.header_row = parsed["headerRow"]
+    batch.mapping_json = parsed["mapping"]
+    batch.context_json = {**(batch.context_json or {}), "monthlyWorkbook": True, "matrixImport": True}
+    seen_keys = set()
+    error_samples = []
+    for row_number, source, normalized in parsed["rows"]:
+        errors = []
+        if not normalized.get("content"):
+            errors.append({"row": row_number, "field": "content", "column": "咨询内容", "message": "咨询内容不能为空"})
+        if not normalized.get("period"):
+            errors.append({"row": row_number, "field": "period", "column": "咨询月份", "message": "咨询月份不能为空"})
+        if normalized.get("status") not in {"pending", "processing", "supplement", "completed", "void"}:
+            errors.append({"row": row_number, "field": "status", "column": "处理状态", "message": "处理状态无法识别"})
+        business_key = "|".join(str(normalized.get(key) or "") for key in ("period", "code", "department", "requester", "content"))
+        if not errors and business_key in seen_keys:
+            errors.append({"row": row_number, "field": "businessKey", "column": None, "message": "该业务记录在文件内重复"})
+        seen_keys.add(business_key)
+        status = "error" if errors else "valid"
+        db.session.add(ImportRow(
+            batch_id=batch.id, row_number=row_number,
+            source_json={key: _json_value(value) for key, value in source.items()},
+            normalized_json=normalized, status=status, errors_json=errors,
+        ))
+        if errors and len(error_samples) < 20:
+            error_samples.extend(errors[:max(0, 20 - len(error_samples))])
+    batch.total_count = len(parsed["rows"])
+    _finalize_preflight(batch, error_samples, {
+        "warnings": parsed.get("warnings") or [],
+        "format": parsed.get("format"),
+        "sheets": parsed.get("sheetName"),
+    })
+
+
+def _preflight_department_ledger(batch: ImportBatch, content: bytes, context: dict):
+    matrix_context = {**context, "matrixImport": True}
+    try:
+        parsed = parse_department_ledger_matrix(content, matrix_context)
+    except AppError:
+        # 兼容旧的“一行一月”长表
+        template = TEMPLATES["department-management-ledger"]
+        selected_sheet, header_row, detected_mapping, missing_headers, rows = _read_xlsx(
+            content, None, template, None
+        )
+        batch.sheet_name = selected_sheet
+        batch.header_row = header_row
+        batch.mapping_json = detected_mapping
+        if missing_headers:
+            batch.status = "preflight_failed"
+            batch.failure_message = f"缺少必填列：{'、'.join(missing_headers)}"
+            batch.summary_json = {"missingHeaders": missing_headers, "errorSamples": []}
+            return
+        _persist_preflight_rows(batch, "department-management-ledger", detected_mapping, rows, context)
+        return
+
+    batch.sheet_name = parsed["sheetName"]
+    batch.header_row = parsed["headerRow"]
+    batch.mapping_json = {"format": "department-matrix"}
+    batch.context_json = {**(batch.context_json or {}), "matrixImport": True}
+    seen_keys = set()
+    error_samples = []
+    for row_number, record, source_rows in parsed["rows"]:
+        errors = validate_matrix_record(record, row_number)
+        expected_year = context.get("year")
+        if expected_year and record.get("year") and str(record["year"]) != str(expected_year):
+            errors.append({"row": row_number, "field": "year", "column": "年度",
+                           "message": f"年度必须与当前页面年度 {expected_year} 一致"})
+        business_key = "|".join(str(record.get(key) or "") for key in ("year", "module", "name", "period"))
+        if not errors and business_key in seen_keys:
+            errors.append({"row": row_number, "field": "businessKey", "column": None, "message": "该业务记录在文件内重复"})
+        seen_keys.add(business_key)
+        status = "error" if errors else "valid"
+        db.session.add(ImportRow(
+            batch_id=batch.id, row_number=row_number,
+            source_json={"sourceRows": source_rows, **{key: _json_value(value) for key, value in record.items()}},
+            normalized_json=record, status=status, errors_json=errors,
+        ))
+        if errors and len(error_samples) < 20:
+            error_samples.extend(errors[:max(0, 20 - len(error_samples))])
+    batch.total_count = len(parsed["rows"])
+    _finalize_preflight(batch, error_samples, {"warnings": parsed.get("warnings") or [], "format": "department-matrix"})
 
 
 def commit_batch(batch: ImportBatch, actor_id: str) -> ImportBatch:
@@ -541,6 +801,8 @@ def _valid_rows(batch: ImportBatch) -> list[ImportRow]:
 
 def _commit_department_ledger(batch: ImportBatch, actor_id: str) -> ImportBatch:
     created_metrics = 0
+    updated_month_values = 0
+    created_month_values = 0
     for row in _valid_rows(batch):
         data = row.normalized_json or {}
         aggregation = {"累计": "sum", "期末值": "latest"}.get(data.get("aggregation"), data.get("aggregation"))
@@ -550,65 +812,160 @@ def _commit_department_ledger(batch: ImportBatch, actor_id: str) -> ImportBatch:
         ))
         if not metric:
             metric = ManagementMetric(year=data["year"], module=data["module"], name=data["name"],
-                annual_target=data["annualTarget"], unit=data["unit"], aggregation=aggregation,
+                annual_target=data["annualTarget"], unit=data.get("unit") or "项", aggregation=aggregation,
                 creator_id=actor_id)
             db.session.add(metric); db.session.flush(); created_metrics += 1
+        else:
+            metric.annual_target = data["annualTarget"]
+            metric.unit = data.get("unit") or metric.unit
+            metric.aggregation = aggregation or metric.aggregation
+            metric.version += 1
         value = db.session.scalar(db.select(ManagementMetricMonthValue).where(
             ManagementMetricMonthValue.metric_id == metric.id,
             ManagementMetricMonthValue.period == data["period"],
         ))
         if value:
-            raise AppError("IMPORT_TARGET_EXISTS", f"{data['name']} {data['period']} 已有月度数据，请在线编辑或先清理后再导入", 409)
-        value = ManagementMetricMonthValue(metric_id=metric.id, period=data["period"], updated_by=actor_id)
-        db.session.add(value)
-        value.plan_value = data.get("planValue")
-        value.actual_value = data.get("actualValue")
-        value.note = data.get("note") or ""
-        value.source = data.get("source") or ""
+            updated_month_values += 1
+            value.version += 1
+        else:
+            value = ManagementMetricMonthValue(metric_id=metric.id, period=data["period"], updated_by=actor_id)
+            db.session.add(value)
+            created_month_values += 1
+        if data.get("planValue") is not None:
+            value.plan_value = data.get("planValue")
+        if data.get("actualValue") is not None:
+            value.actual_value = data.get("actualValue")
+        if data.get("note") not in (None, ""):
+            value.note = data.get("note") or ""
+        if data.get("source") not in (None, ""):
+            value.source = data.get("source") or ""
         value.updated_by = actor_id
         db.session.flush(); row.target_id = value.id; row.status = "committed"
     batch.status = "committed"; batch.committed_by = actor_id; batch.committed_at = utcnow()
     batch.summary_json = {**(batch.summary_json or {}), "createdMetrics": created_metrics,
+                          "createdMonthValues": created_month_values, "updatedMonthValues": updated_month_values,
                           "savedMonthValues": batch.valid_count}
     db.session.commit()
     return batch
 
 
 def _commit_consultations(batch: ImportBatch, actor_id: str) -> ImportBatch:
-    for index, row in enumerate(_valid_rows(batch), start=1):
+    rows = _valid_rows(batch)
+    if (batch.context_json or {}).get("monthlyWorkbook"):
+        periods = sorted({(row.normalized_json or {}).get("period") for row in rows if (row.normalized_json or {}).get("period")})
+        if periods:
+            existing = db.session.scalars(db.select(ManagementConsultation).where(
+                ManagementConsultation.period.in_(periods),
+                ManagementConsultation.deleted_at.is_(None),
+            )).all()
+            for item in existing:
+                item.deleted_at = utcnow()
+                item.updated_by = actor_id
+                item.version += 1
+    created = updated = 0
+    for index, row in enumerate(rows, start=1):
         data = row.normalized_json or {}
-        code = data.get("code") or f"ZX{data['period'].replace('-', '')}-{index:03d}-{batch.id[:6]}"
-        target = ManagementConsultation(registration_code=code, period=data["period"], module=data["module"],
-            department=data["department"], requester=data["requester"], content=data["content"],
-            category=data["category"], status=data.get("status") or "pending", handler=data.get("handler"),
-            handling_opinion=data.get("handlingOpinion"), conclusion=data.get("result"), notes=data.get("notes"),
-            source_import_batch_id=batch.id, source_import_row_id=row.id, created_by=actor_id, updated_by=actor_id)
-        db.session.add(target); db.session.flush(); row.target_id = target.id; row.status = "committed"
+        code = data.get("code") or f"ZX{data['period'].replace('-', '')}-{index:03d}-{batch.id[:8]}"
+        target = db.session.scalar(db.select(ManagementConsultation).where(ManagementConsultation.registration_code == code))
+        if target is None:
+            target = ManagementConsultation(registration_code=code, created_by=actor_id)
+            db.session.add(target)
+            created += 1
+        else:
+            updated += 1
+            target.version = int(target.version or 1) + 1
+        target.period = data["period"]
+        target.module = data["module"]
+        target.department = data["department"]
+        target.requester = data["requester"]
+        target.content = data["content"]
+        target.category = data["category"]
+        target.status = data.get("status") or "pending"
+        target.handler = data.get("handler")
+        target.handling_opinion = data.get("handlingOpinion")
+        target.conclusion = data.get("result")
+        target.notes = data.get("notes")
+        target.source_import_batch_id = batch.id
+        target.source_import_row_id = row.id
+        target.updated_by = actor_id
+        target.deleted_at = None
+        db.session.flush()
+        row.target_id = target.id
+        row.status = "committed"
     batch.status = "committed"; batch.committed_by = actor_id; batch.committed_at = utcnow()
-    batch.summary_json = {**(batch.summary_json or {}), "createdConsultations": batch.valid_count}
+    batch.summary_json = {**(batch.summary_json or {}), "createdConsultations": created, "updatedConsultations": updated}
     db.session.commit()
     return batch
 
 
 def _commit_monthly_plans(batch: ImportBatch, actor_id: str) -> ImportBatch:
-    period_counts = {}
-    for row in _valid_rows(batch):
-        data = row.normalized_json or {}; period = data["period"]
+    rows = _valid_rows(batch)
+    if (batch.context_json or {}).get("monthlyWorkbook"):
+        periods = sorted({(row.normalized_json or {}).get("period") for row in rows if (row.normalized_json or {}).get("period")})
+        if periods:
+            existing = db.session.scalars(db.select(ManagementMonthlyPlan).where(
+                ManagementMonthlyPlan.period.in_(periods),
+                ManagementMonthlyPlan.deleted_at.is_(None),
+            )).all()
+            for item in existing:
+                item.deleted_at = utcnow()
+                item.updated_by = actor_id
+                item.version += 1
+    period_counts: dict[str, int] = {}
+    created = updated = 0
+    for row in rows:
+        data = row.normalized_json or {}
+        period = data["period"]
         period_counts[period] = period_counts.get(period, 0) + 1
         sequence = int(data.get("sequence") or period_counts[period])
-        code = data.get("code") or f"JH{period.replace('-', '')}-{sequence:03d}-{batch.id[:4]}"
-        target = ManagementMonthlyPlan(business_code=code, period=period, sequence_no=sequence,
-            module=data["module"], primary_project=data["primaryProject"], secondary_plan=data["secondaryPlan"],
-            deliverable=data["deliverable"], owner=data["owner"], collaborators=data.get("collaborators"),
-            start_date=date.fromisoformat(data["startDate"]) if data.get("startDate") else None,
-            end_date=date.fromisoformat(data["endDate"]) if data.get("endDate") else None,
-            status=data.get("status") or "pending", progress=int(data.get("progress") or 0),
-            notes=data.get("notes"), support_needed=data.get("supportNeeded"),
-            source_import_batch_id=batch.id, source_import_row_id=row.id, created_by=actor_id, updated_by=actor_id)
-        db.session.add(target); db.session.flush(); row.target_id = target.id; row.status = "committed"
+        # 用更长批次后缀降低碰撞；若编码已存在（含软删除）则 upsert 复活，避免唯一键冲突
+        code = data.get("code") or f"JH{period.replace('-', '')}-{sequence:03d}-{batch.id[:8]}"
+        target = db.session.scalar(db.select(ManagementMonthlyPlan).where(ManagementMonthlyPlan.business_code == code))
+        if target is None:
+            # 同月同序号的软删除记录优先复用，避免历史软删堆积
+            target = db.session.scalar(
+                db.select(ManagementMonthlyPlan).where(
+                    ManagementMonthlyPlan.period == period,
+                    ManagementMonthlyPlan.sequence_no == sequence,
+                    ManagementMonthlyPlan.deleted_at.is_not(None),
+                ).order_by(ManagementMonthlyPlan.updated_at.desc())
+            )
+        if target is None:
+            target = ManagementMonthlyPlan(business_code=code, created_by=actor_id)
+            db.session.add(target)
+            created += 1
+        else:
+            updated += 1
+            target.version = int(target.version or 1) + 1
+            if target.business_code != code:
+                occupied = db.session.scalar(db.select(ManagementMonthlyPlan.id).where(
+                    ManagementMonthlyPlan.business_code == code, ManagementMonthlyPlan.id != target.id))
+                target.business_code = code if not occupied else f"{code}-{uuid4().hex[:4]}"
+        target.period = period
+        target.sequence_no = sequence
+        target.module = data["module"]
+        target.primary_project = data["primaryProject"]
+        target.secondary_plan = data["secondaryPlan"]
+        target.deliverable = data.get("deliverable") or data["secondaryPlan"]
+        target.owner = data["owner"]
+        target.collaborators = data.get("collaborators")
+        target.start_date = date.fromisoformat(data["startDate"]) if data.get("startDate") else None
+        target.end_date = date.fromisoformat(data["endDate"]) if data.get("endDate") else None
+        target.status = data.get("status") or "pending"
+        target.progress = int(data.get("progress") or 0)
+        target.notes = data.get("notes")
+        target.support_needed = data.get("supportNeeded")
+        target.source_import_batch_id = batch.id
+        target.source_import_row_id = row.id
+        target.updated_by = actor_id
+        target.deleted_at = None
+        db.session.flush()
+        row.target_id = target.id
+        row.status = "committed"
     batch.status = "committed"; batch.committed_by = actor_id; batch.committed_at = utcnow()
-    batch.summary_json = {**(batch.summary_json or {}), "createdMonthlyPlans": batch.valid_count}
-    db.session.commit(); return batch
+    batch.summary_json = {**(batch.summary_json or {}), "createdMonthlyPlans": created, "updatedMonthlyPlans": updated}
+    db.session.commit()
+    return batch
 
 
 def rollback_batch(batch: ImportBatch, actor_id: str) -> ImportBatch:

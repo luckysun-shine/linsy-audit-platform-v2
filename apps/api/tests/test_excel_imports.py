@@ -70,6 +70,50 @@ def test_template_catalog(client, auth_headers):
     assert len(template["fields"]) == 24
 
 
+def test_download_department_ledger_template(client, auth_headers):
+    from openpyxl import load_workbook
+
+    response = client.get(
+        "/api/v2/imports/templates/department-management-ledger/download?year=2026",
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert "attachment" in response.headers.get("Content-Disposition", "")
+    workbook = load_workbook(BytesIO(response.data))
+    assert "填写说明" in workbook.sheetnames
+    assert set(workbook.sheetnames) >= {"填写说明", "监察", "审计", "数字化"}
+    headers = [cell.value for cell in workbook["审计"][3]]
+    assert headers[:6] == ["模块", "指标名称", "年度目标", "单位", "统计方式", "维度"]
+    assert headers[6:18] == [f"{month}月" for month in range(1, 13)]
+
+
+def test_department_matrix_preflight_accepts_audit_style(client, auth_headers):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "审计"
+    sheet["A1"] = "2026年审计工作完成情况"
+    sheet.append([])
+    sheet.append(["模块", "目标对齐", "维度", *[f"{month}月" for month in range(1, 13)]])
+    sheet.append(["审计", "一级事业部审计覆盖率100%", "计划数量", 20, 30, 40, 50, 60, 70, 80, 84.6, 90, 95, 100, 100])
+    sheet.append([None, None, "实际数量", 25, 58, 58, 58, 69, 76.9, 76.9, 84.6, 85, 85, None, None])
+    output = BytesIO()
+    workbook.save(output)
+    response = client.post(
+        "/api/v2/imports/preflight",
+        data={
+            "file": (BytesIO(output.getvalue()), "审计台账.xlsx"),
+            "templateCode": "department-management-ledger",
+            "context": '{"year":2026}',
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+    batch = response.get_json()["data"]
+    assert batch["status"] == "ready"
+    assert batch["validCount"] >= 10
+    assert batch["summary"]["format"] == "department-matrix"
+
+
 def test_preflight_recognizes_headers_and_preserves_zero_semantics(client, auth_headers, app):
     values = _row(level="低风险")
     values[3] = 1

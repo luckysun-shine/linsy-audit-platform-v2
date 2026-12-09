@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}设置 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto max-w-3xl px-8 py-5">
+    <h1 class="text-[28px] font-semibold">运行限制</h1>
+    <p class="mt-2 text-sm text-[#4e4b45]">这些值对下一次开始的运行生效。</p>
+  </div>
+</header>
+<form id="settings" class="mx-auto max-w-3xl px-8 py-8">
+  <div class="rounded-3xl border border-line bg-white">
+    <label class="flex items-center justify-between gap-6 border-b border-line px-6 py-5"><span><span class="block text-sm font-medium">单表超时</span><span class="mt-1 block text-xs text-[#6f6b63]">5–240 分钟。超时后该表失败，后续步骤不执行。</span></span><span class="flex items-center gap-2 text-sm"><input name="table_timeout" type="number" min="5" max="240" value="{{ settings.table_timeout }}" class="w-24 rounded-xl border border-line px-3 py-2 text-right">分钟</span></label>
+    <label class="flex items-center justify-between gap-6 border-b border-line px-6 py-5"><span><span class="block text-sm font-medium">存储过程超时</span><span class="mt-1 block text-xs text-[#6f6b63]">5–480 分钟。</span></span><span class="flex items-center gap-2 text-sm"><input name="proc_timeout" type="number" min="5" max="480" value="{{ settings.proc_timeout }}" class="w-24 rounded-xl border border-line px-3 py-2 text-right">分钟</span></label>
+    <label class="flex items-center justify-between gap-6 border-b border-line px-6 py-5"><span><span class="block text-sm font-medium">每批写入行数</span><span class="mt-1 block text-xs text-[#6f6b63]">100–5000 行。</span></span><span class="flex items-center gap-2 text-sm"><input name="batch_size" type="number" min="100" max="5000" value="{{ settings.batch_size }}" class="w-24 rounded-xl border border-line px-3 py-2 text-right">行</span></label>
+    <label class="flex items-center justify-between gap-6 px-6 py-5"><span><span class="block text-sm font-medium">错过计划后的补执行宽限</span><span class="mt-1 block text-xs text-[#6f6b63]">0–120 分钟。0 表示错过只记未执行。</span></span><span class="flex items-center gap-2 text-sm"><input name="grace_minutes" type="number" min="0" max="120" value="{{ settings.grace_minutes }}" class="w-24 rounded-xl border border-line px-3 py-2 text-right">分钟</span></label>
+  </div>
+  <p id="settings-error" class="mt-4 hidden text-sm text-clay"></p>
+  <div class="mt-6 flex justify-end"><button class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">保存设置</button></div>
+</form>
+{% endblock %}
+{% block script %}
+<script>
+document.getElementById("settings").onsubmit = async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(event.target));
+  try {
+    await api("{{ root }}/api/settings", { method: "PUT", body: JSON.stringify(body) });
+    toast("设置已保存，下一次运行开始后生效");
+  } catch (error) {
+    const el = document.getElementById("settings-error");
+    el.textContent = error.message;
+    el.classList.remove("hidden");
+  }
+};
+</script>
+{% endblock %}

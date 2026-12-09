@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block title %}抽取程序 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto flex max-w-6xl items-center justify-between px-8 py-5">
+    <h1 class="text-[28px] font-semibold">{{ "编辑抽取程序" if program else "新建抽取程序" }}</h1>
+    <a href="{{ root }}/extracts" class="text-sm text-[#4e4b45]">返回列表</a>
+  </div>
+</header>
+<div class="mx-auto max-w-6xl px-8 py-8">
+  <ol id="stepper" class="stepper mb-6">
+    <li data-step="1"><button type="button" data-jump="1"><span class="step-num grid h-6 w-6 place-items-center rounded-full bg-seal text-xs text-white">1</span>选择源表</button></li>
+    <li data-step="2"><button type="button" data-jump="2"><span class="step-num grid h-6 w-6 place-items-center rounded-full bg-[#e4e0d6] text-xs">2</span>配置映射</button></li>
+    <li data-step="3"><button type="button" data-jump="3"><span class="step-num grid h-6 w-6 place-items-center rounded-full bg-[#e4e0d6] text-xs">3</span>命名保存</button></li>
+  </ol>
+  <section id="step-1" class="grid grid-cols-2 gap-6">
+    <div class="rounded-3xl border border-line bg-white p-5">
+      <div class="flex items-center justify-between"><h2 class="font-semibold">生产 Oracle</h2><select id="schema" class="rounded-full border border-line bg-white px-3 py-1.5 text-sm"></select></div>
+      <input id="table-q" class="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm" placeholder="搜索表名">
+      <p id="catalog-state" class="mt-4 text-sm text-[#6f6b63]">正在读取 Schema</p>
+      <ul id="catalog" class="mt-3 max-h-[460px] divide-y divide-line overflow-auto"></ul>
+    </div>
+    <div class="rounded-3xl border border-line bg-white p-5">
+      <h2 class="font-semibold">已选表</h2>
+      <p class="mt-1 text-xs text-[#6f6b63]">顺序就是这个程序内部的抽取顺序。</p>
+      <ul id="picked" class="mt-3 min-h-[240px]"></ul>
+      <p id="pick-error" class="mt-3 hidden text-sm text-clay"></p>
+      <div class="mt-4 flex justify-end"><button type="button" id="to-2" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">下一步，配置映射</button></div>
+    </div>
+  </section>
+  <section id="step-2" class="hidden"><div id="mappings" class="flex flex-col gap-4"></div><div class="mt-4 flex justify-between"><button type="button" data-goto="1" class="btn rounded-full border border-line bg-white px-4 py-2 text-sm">返回选表</button><button type="button" id="to-3" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">下一步，命名保存</button></div></section>
+  <section id="step-3" class="hidden max-w-xl rounded-3xl border border-line bg-white p-6">
+    <label class="block text-sm">程序名称<input id="prog-name" maxlength="50" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label>
+    <p id="name-error" class="mt-2 hidden text-sm text-clay"></p>
+    <label class="mt-4 block text-sm">说明<textarea id="prog-desc" rows="3" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></textarea></label>
+    <label class="mt-4 flex items-center gap-2 text-sm"><input id="prog-on" type="checkbox" checked class="h-4 w-4 accent-seal">保存后立即启用</label>
+    <div class="mt-6 flex justify-between"><button type="button" data-goto="2" class="btn rounded-full border border-line px-4 py-2 text-sm">返回映射</button><button type="button" id="save" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">保存抽取程序</button></div>
+  </section>
+</div>
+<script id="boot" type="application/json">{{ program|tojson }}</script>
+{% endblock %}
+{% block script %}
+<script>
+const existing = bootJson("boot");
+let picked = [];
+let step = 1;
+const defaultDb = "sj_stg";
+if (existing) {
+  document.getElementById("prog-name").value = existing.name;
+  document.getElementById("prog-desc").value = existing.description || "";
+  document.getElementById("prog-on").checked = !!existing.enabled;
+  picked = existing.tables.map((table) => ({
+    schema: table.source_schema, name: table.source_table, mode: table.mode === "incremental" ? "增量合并" : "全量覆盖",
+    target_db: table.target_db, target_table: table.target_table, pk: table.pk_columns || [], watermark: table.watermark_column,
+    columns: table.columns || null
+  }));
+}
+function goto(n) {
+  step = n;
+  [1, 2, 3].forEach((id) => document.getElementById("step-" + id).classList.toggle("hidden", id !== n));
+  document.querySelectorAll("#stepper li").forEach((li) => {
+    const on = Number(li.dataset.step) <= n;
+    li.querySelector("span").className = "step-num grid h-6 w-6 place-items-center rounded-full text-xs " + (on ? "bg-seal text-white" : "bg-[#e4e0d6]");
+  });
+  if (n === 2) renderMappings();
+}
+async function loadSchemas() {
+  const state = document.getElementById("catalog-state");
+  try {
+    const data = await api("{{ root }}/api/oracle/schemas");
+    const select = document.getElementById("schema");
+    select.innerHTML = data.schemas.map((name) => `<option>${name}</option>`).join("");
+    state.classList.add("hidden");
+    if (data.schemas.length) loadTables();
+    else state.textContent = "这个账号看不到业务表";
+  } catch (error) {
+    state.textContent = error.message;
+  }
+}
+async function loadTables() {
+  const schema = document.getElementById("schema").value;
+  const state = document.getElementById("catalog-state");
+  state.textContent = "正在读取表";
+  state.classList.remove("hidden");
+  try {
+    const data = await api("{{ root }}/api/oracle/tables?schema=" + encodeURIComponent(schema));
+    state.classList.add("hidden");
+    renderCatalog(data.tables);
+  } catch (error) {
+    state.textContent = error.message;
+  }
+}
+function renderCatalog(tables) {
+  const q = document.getElementById("table-q").value.trim().toUpperCase();
+  const chosen = new Set(picked.map((item) => item.schema + "." + item.name));
+  const schema = document.getElementById("schema").value;
+  document.getElementById("catalog").innerHTML = tables.filter((item) => !q || item.name.includes(q)).map((item) => {
+    const on = chosen.has(schema + "." + item.name);
+    return `<li class="flex items-center justify-between py-3"><span class="font-mono text-[13px]">${item.name}</span><button type="button" data-add="${item.name}" class="rounded-full px-3 py-1 text-xs ${on ? "bg-mist text-[#6f6b63]" : "bg-seal text-white"}" ${on ? "disabled" : ""}>${on ? "已选" : "选取"}</button></li>`;
+  }).join("");
+  document.getElementById("catalog").dataset.ready = "1";
+}
+function renderPicked() {
+  document.getElementById("picked").innerHTML = picked.map((item, index) => `
+    <li class="pick-row mb-2 flex items-center gap-3 rounded-2xl border border-line px-3 py-3">
+      <span class="w-5 text-sm text-[#6f6b63]">${index + 1}</span>
+      <span class="flex-1 font-mono text-[13px]">${item.schema}.${item.name}</span>
+      <button type="button" data-up="${index}" class="text-xs" ${index === 0 ? "disabled" : ""}>上移</button>
+      <button type="button" data-down="${index}" class="text-xs" ${index === picked.length - 1 ? "disabled" : ""}>下移</button>
+      <button type="button" data-remove="${index}" class="text-xs text-clay">移除</button>
+    </li>`).join("") || `<li class="rounded-2xl border border-dashed border-line px-4 py-10 text-center text-sm text-[#6f6b63]">从左侧选取要落地的表。</li>`;
+  if (document.getElementById("catalog").dataset.ready) loadTables();
+}
+document.getElementById("schema").onchange = loadTables;
+document.getElementById("table-q").oninput = () => { if (document.getElementById("schema").value) loadTables(); };
+document.getElementById("catalog").onclick = (event) => {
+  const button = event.target.closest("[data-add]");
+  if (!button) return;
+  picked.push({ schema: document.getElementById("schema").value, name: button.dataset.add, mode: "全量覆盖", target_db: defaultDb, target_table: "stg_" + button.dataset.add.toLowerCase(), columns: null, pk: [], watermark: null });
+  renderPicked();
+};
+document.getElementById("picked").onclick = (event) => {
+  const up = event.target.closest("[data-up]");
+  const down = event.target.closest("[data-down]");
+  const remove = event.target.closest("[data-remove]");
+  if (up) [picked[up.dataset.up - 1], picked[up.dataset.up]] = [picked[up.dataset.up], picked[up.dataset.up - 1]];
+  if (down) [picked[+down.dataset.down + 1], picked[down.dataset.down]] = [picked[down.dataset.down], picked[+down.dataset.down + 1]];
+  if (remove) picked.splice(remove.dataset.remove, 1);
+  if (up || down || remove) renderPicked();
+};
+async function ensureColumns(item) {
+  if (item.columns) return;
+  const data = await api(`{{ root }}/api/oracle/columns?schema=${encodeURIComponent(item.schema)}&table=${encodeURIComponent(item.name)}`);
+  item.columns = data.columns;
+  item.pk = item.pk && item.pk.length ? item.pk : data.primary_key;
+  if (!item.watermark) {
+    const found = data.columns.find((column) => /DATE|TIME/i.test(column.oracle_type));
+    item.watermark = found ? found.name : "";
+  }
+}
+function formatOracle(column) {
+  const kind = column.oracle_type || "";
+  if (column.length) return `${kind}(${column.length})`;
+  if (column.precision !== null && column.precision !== undefined && column.precision !== "") {
+    if (column.scale) return `${kind}(${column.precision},${column.scale})`;
+    return `${kind}(${column.precision})`;
+  }
+  return kind || "—";
+}
+async function renderMappings() {
+  const box = document.getElementById("mappings");
+  box.innerHTML = `<p class="text-sm text-[#6f6b63]">正在读取字段</p>`;
+  try {
+    for (const item of picked) await ensureColumns(item);
+  } catch (error) {
+    box.innerHTML = `<p class="text-sm text-clay">${error.message}</p>`;
+    return;
+  }
+  box.innerHTML = picked.map((item, index) => {
+    const incremental = item.mode === "增量合并";
+    const usable = (item.columns || []).filter((column) => column.supported);
+    if (incremental) {
+      const pkName = Array.isArray(item.pk) ? item.pk[0] : item.pk;
+      if (!pkName && usable[0]) item.pk = usable[0].name;
+      if (!item.watermark) {
+        const found = usable.find((column) => /DATE|TIME/i.test(column.oracle_type));
+        item.watermark = found ? found.name : (usable[0] ? usable[0].name : "");
+      }
+    }
+    const pkName = Array.isArray(item.pk) ? item.pk[0] : item.pk;
+    return `<article class="rounded-3xl border border-line bg-white p-5" data-i="${index}">
+      <h3 class="font-mono text-sm">${item.schema}.${item.name}</h3>
+      <div class="mt-4 grid grid-cols-4 gap-3 text-sm">
+        <label>目标库<input data-field="target_db" class="mt-1 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="${item.target_db}"></label>
+        <label class="col-span-2">目标表名<input data-field="target_table" class="mt-1 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="${item.target_table}"></label>
+        <label>装载方式<select data-field="mode" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2"><option ${item.mode !== "增量合并" ? "selected" : ""}>全量覆盖</option><option ${incremental ? "selected" : ""}>增量合并</option></select></label>
+      </div>
+      <div class="mt-3 grid grid-cols-2 gap-3 text-sm ${incremental ? "" : "hidden"}">
+        <label>主键<select data-field="pk" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 font-mono text-[13px]">${usable.map((column) => `<option ${pkName === column.name ? "selected" : ""}>${column.name}</option>`).join("")}</select></label>
+        <label>水位列<select data-field="watermark" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 font-mono text-[13px]">${usable.map((column) => `<option ${item.watermark === column.name ? "selected" : ""}>${column.name}</option>`).join("")}</select></label>
+      </div>
+      <table class="mt-4 w-full text-sm"><thead><tr class="text-left text-xs text-[#6f6b63]"><th class="py-2">抽取</th><th>源字段</th><th>Oracle</th><th>MySQL，首次建表时生效</th></tr></thead><tbody>
+        ${item.columns.map((column) => {
+          const locked = incremental && (column.name === pkName || column.name === item.watermark);
+          if (locked) column.selected = true;
+          const sourceType = column.oracle_label || formatOracle(column);
+          const mysqlType = column.mysql_type || "";
+          return `<tr class="border-t border-line"><td class="py-2"><input type="checkbox" data-col="${column.name}" ${column.selected ? "checked" : ""} ${column.supported && !locked ? "" : "disabled"}></td><td class="font-mono text-[13px]">${column.name}</td><td>${sourceType}</td><td><input data-mysql="${column.name}" class="w-full rounded-lg border border-line px-2 py-1 font-mono text-[12px]" value="${mysqlType.replaceAll('"', "&quot;")}" ${column.supported ? "" : "disabled"}>${column.warning ? `<span class="mt-1 block text-[11px] text-brass">${column.warning}</span>` : ""}</td></tr>`;
+        }).join("")}
+      </tbody></table>
+      <p class="mt-3 text-xs leading-5 text-[#6f6b63]">超过 800，或所有字段加起来会超过 MySQL 单行 65535 字节时，默认改成 TEXT。这里改过的类型只在目标表还不存在、第一次建表时使用。</p></article>`;
+  }).join("");
+}
+document.getElementById("mappings").onchange = (event) => {
+  const article = event.target.closest("article");
+  const item = picked[article.dataset.i];
+  const field = event.target.dataset.field;
+  if (field === "mode") { item.mode = event.target.value; renderMappings(); return; }
+  if (field === "pk" || field === "watermark") { item[field] = event.target.value; renderMappings(); return; }
+  if (field) item[field] = event.target.value;
+  if (event.target.dataset.mysql) {
+    const column = item.columns.find((entry) => entry.name === event.target.dataset.mysql);
+    column.mysql_type = event.target.value.trim();
+  }
+  if (event.target.dataset.col) {
+    const column = item.columns.find((entry) => entry.name === event.target.dataset.col);
+    column.selected = event.target.checked;
+  }
+};
+document.getElementById("to-2").onclick = () => {
+  const error = document.getElementById("pick-error");
+  if (!picked.length) { error.textContent = "至少选择一张表，才能配置映射。"; error.classList.remove("hidden"); return; }
+  error.classList.add("hidden");
+  goto(2);
+};
+document.getElementById("to-3").onclick = () => goto(3);
+document.querySelectorAll("[data-goto]").forEach((button) => button.onclick = () => goto(Number(button.dataset.goto)));
+document.getElementById("stepper").onclick = (event) => {
+  const button = event.target.closest("[data-jump]");
+  if (!button) return;
+  const n = Number(button.dataset.jump);
+  if (n === 1) goto(1);
+  if (n === 2) document.getElementById("to-2").click();
+  if (n === 3 && step >= 2) goto(3);
+};
+document.getElementById("save").onclick = async () => {
+  const error = document.getElementById("name-error");
+  const payload = {
+    name: document.getElementById("prog-name").value.trim(),
+    description: document.getElementById("prog-desc").value.trim(),
+    enabled: document.getElementById("prog-on").checked,
+    tables: picked.map((item) => ({
+      source_schema: item.schema, source_table: item.name, target_db: item.target_db, target_table: item.target_table,
+      mode: item.mode, pk_columns: item.mode === "增量合并" ? [].concat(item.pk || []).filter(Boolean) : [],
+      watermark_column: item.mode === "增量合并" ? item.watermark : "",
+      columns: item.columns
+    }))
+  };
+  try {
+    const url = existing ? `/api/programs/${existing.id}` : "/api/programs";
+    await api(url, { method: existing ? "PUT" : "POST", body: JSON.stringify(payload) });
+    location.href = "{{ root }}/extracts";
+  } catch (err) {
+    error.textContent = err.message;
+    error.classList.remove("hidden");
+  }
+};
+renderPicked();
+loadSchemas();
+</script>
+{% endblock %}

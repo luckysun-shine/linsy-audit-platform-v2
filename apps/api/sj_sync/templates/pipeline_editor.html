@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}编排流水线 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto flex max-w-6xl items-center justify-between px-8 py-5">
+    <h1 class="text-[28px] font-semibold">{{ "编辑流水线" if pipeline else "新建流水线" }}</h1>
+    <div class="flex gap-3"><a href="{{ root }}/pipelines" class="btn rounded-full border border-line bg-white px-4 py-2 text-sm">返回</a><button id="save" type="button" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">保存流水线</button></div>
+  </div>
+</header>
+<div class="mx-auto grid max-w-6xl grid-cols-12 gap-6 px-8 py-8">
+  <section class="col-span-7 rounded-3xl border border-line bg-white p-6">
+    <label class="block text-sm">名称<input id="pipe-name" maxlength="50" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label>
+    <label class="mt-4 block text-sm">说明<input id="pipe-desc" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label>
+    <div class="mt-6 flex items-center justify-between"><h2 class="font-semibold">执行顺序</h2><div class="flex gap-2"><button type="button" data-open-modal="add-extract" class="btn rounded-full border border-line px-3 py-1.5 text-xs">加入抽取程序</button><button type="button" id="show-proc" class="btn rounded-full border border-line px-3 py-1.5 text-xs">加入存储过程</button></div></div>
+    <p class="mt-1 text-xs leading-5 text-[#6f6b63]">上一步成功才执行下一步。存储过程失败后停止，没有「失败后继续」。</p>
+    <div id="proc-form" class="mt-4 hidden rounded-2xl bg-mist p-4 text-sm">
+      <div class="grid grid-cols-2 gap-3">
+        <label>过程所在库<input id="proc-db" class="mt-1 w-full rounded-xl border border-line px-3 py-2" value="sj_ana"></label>
+        <label>存储过程<input id="proc-name" class="mt-1 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" placeholder="sp_build_voucher"></label>
+        <label>参数<select id="proc-param" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2"><option value="biz_date">传入业务日期</option><option value="none">无参数</option><option value="const">传入常量</option></select></label>
+        <label id="const-wrap" class="hidden">常量值<input id="proc-const" class="mt-1 w-full rounded-xl border border-line px-3 py-2"></label>
+      </div>
+      <div class="mt-3 flex justify-end gap-2"><button type="button" id="load-proc" class="text-xs text-seal">读取过程列表</button><button type="button" id="add-proc" class="btn rounded-full bg-seal px-3 py-1.5 text-xs text-white">加入顺序</button></div>
+      <select id="proc-list" class="mt-3 hidden w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"></select>
+    </div>
+    <ol id="steps" class="rail mt-4"></ol>
+    <p id="step-error" class="mt-3 hidden text-sm text-clay"></p>
+  </section>
+  <aside class="col-span-5 rounded-3xl border border-line bg-white p-6">
+    <h2 class="font-semibold">调度</h2>
+    <p class="mt-1 text-xs leading-5 text-[#6f6b63]">按本机时间触发。错过超过宽限时间只记未执行，不补跑。</p>
+    <div id="modes" class="mt-4 grid grid-cols-2 gap-2 text-sm">
+      <button type="button" data-mode="off" class="mode rounded-2xl border border-line px-3 py-2 text-left">不自动执行</button>
+      <button type="button" data-mode="daily" class="mode rounded-2xl border border-line px-3 py-2 text-left">每天</button>
+      <button type="button" data-mode="weekly" class="mode rounded-2xl border border-line px-3 py-2 text-left">每周</button>
+      <button type="button" data-mode="interval" class="mode rounded-2xl border border-line px-3 py-2 text-left">按间隔</button>
+    </div>
+    <div id="panel-clock" class="mt-4"><label class="block text-sm">时刻<input id="clock" type="time" value="02:10" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label></div>
+    <div id="panel-week" class="mt-4 hidden flex flex-wrap gap-2 text-sm"></div>
+    <div id="panel-interval" class="mt-4 hidden space-y-3">
+      <label class="block text-sm">间隔小时<input id="hours" type="number" min="1" value="4" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label>
+      <div class="grid grid-cols-2 gap-3 text-sm"><label>允许开始<input id="win-start" type="time" value="20:00" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label><label>允许结束<input id="win-end" type="time" value="06:00" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label></div>
+    </div>
+    <p id="sched-error" class="mt-3 hidden text-sm text-clay"></p>
+    <label class="mt-4 flex items-center gap-2 text-sm"><input id="enabled" type="checkbox" checked class="h-4 w-4 accent-seal">启用这条流水线</label>
+  </aside>
+</div>
+<div id="add-extract" class="modal-bg fixed inset-0 z-40 hidden items-center justify-center p-6"><div class="w-full max-w-md rounded-3xl bg-white p-6"><h3 class="text-lg font-semibold">加入已保存的抽取程序</h3><ul id="extract-choices" class="mt-4 divide-y divide-line text-sm"></ul><div class="mt-4 flex justify-end"><button type="button" data-close-modal="add-extract" class="btn rounded-full border border-line px-4 py-2 text-sm">关闭</button></div></div></div>
+<script id="boot" type="application/json">{{ {"pipeline": pipeline, "programs": programs}|tojson }}</script>
+{% endblock %}
+{% block script %}
+<script>
+const boot = bootJson("boot");
+const programs = boot.programs || [];
+let steps = [];
+let mode = "daily";
+if (boot.pipeline) {
+  document.getElementById("pipe-name").value = boot.pipeline.name;
+  document.getElementById("pipe-desc").value = boot.pipeline.description || "";
+  document.getElementById("enabled").checked = !!boot.pipeline.enabled;
+  mode = boot.pipeline.schedule_mode || "off";
+  const cfg = boot.pipeline.schedule || {};
+  if (cfg.hour !== undefined) document.getElementById("clock").value = String(cfg.hour).padStart(2, "0") + ":" + String(cfg.minute).padStart(2, "0");
+  if (cfg.hours) document.getElementById("hours").value = cfg.hours;
+  if (cfg.start) document.getElementById("win-start").value = cfg.start;
+  if (cfg.end) document.getElementById("win-end").value = cfg.end;
+  steps = boot.pipeline.steps.map((step) => step.step_type === "extract"
+    ? { step_type: "extract", program_id: step.program_id, name: step.program_name, meta: (step.table_count || 0) + " 张表" }
+    : { step_type: "procedure", proc_db: step.proc_db, proc_name: step.proc_name, param_mode: step.param_mode, const_value: step.const_value, name: step.display_name || step.proc_name, meta: step.proc_db + " · " + step.param_mode });
+}
+const weekNames = ["一", "二", "三", "四", "五", "六", "日"];
+document.getElementById("panel-week").innerHTML = weekNames.map((name, index) => `<label class="rounded-full border border-line px-3 py-1"><input type="checkbox" value="${index}" class="mr-1 accent-seal" ${(boot.pipeline && (boot.pipeline.schedule.weekdays || []).includes(index)) ? "checked" : ""}>周${name}</label>`).join("");
+function paint() {
+  document.querySelectorAll(".mode").forEach((button) => {
+    const on = button.dataset.mode === mode;
+    button.className = "mode rounded-2xl border px-3 py-2 text-left " + (on ? "border-seal bg-[#e5f2ec]" : "border-line");
+  });
+  document.getElementById("panel-clock").classList.toggle("hidden", mode === "off" || mode === "interval");
+  document.getElementById("panel-week").classList.toggle("hidden", mode !== "weekly");
+  document.getElementById("panel-interval").classList.toggle("hidden", mode !== "interval");
+}
+function renderSteps() {
+  document.getElementById("steps").innerHTML = steps.map((step, index) => `
+    <li class="rail-item flex items-start gap-3 rounded-2xl border border-line px-3 py-3">
+      <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-xs text-white">${index + 1}</span>
+      <div class="min-w-0 flex-1"><div class="text-xs text-[#6f6b63]">${step.step_type === "extract" ? "抽取" : "过程"}</div><div class="font-medium">${step.name}</div><div class="text-xs text-[#6f6b63]">${step.meta}</div></div>
+      <button type="button" data-move="up" data-i="${index}" class="text-xs" ${index === 0 ? "disabled" : ""}>上移</button>
+      <button type="button" data-move="down" data-i="${index}" class="text-xs" ${index === steps.length - 1 ? "disabled" : ""}>下移</button>
+      <button type="button" data-move="remove" data-i="${index}" class="text-xs text-clay">移除</button>
+    </li>`).join("") || `<li class="rounded-2xl border border-dashed border-line px-4 py-8 text-center text-sm text-[#6f6b63]">还没有步骤。</li>`;
+}
+document.getElementById("extract-choices").innerHTML = programs.map((item) => `<li class="flex items-center justify-between py-3"><span>${item.name}<span class="ml-2 text-[#6f6b63]">${item.table_count} 张表</span></span>${item.enabled ? `<button type="button" data-pick="${item.id}" class="rounded-full bg-seal px-3 py-1 text-xs text-white">加入</button>` : `<span class="text-xs text-[#6f6b63]">已停用</span>`}</li>`).join("") || `<li class="py-3 text-sm text-[#6f6b63]">先保存一个抽取程序。</li>`;
+document.getElementById("modes").onclick = (event) => { const button = event.target.closest("[data-mode]"); if (!button) return; mode = button.dataset.mode; paint(); };
+document.getElementById("show-proc").onclick = () => document.getElementById("proc-form").classList.remove("hidden");
+document.getElementById("proc-param").onchange = () => document.getElementById("const-wrap").classList.toggle("hidden", document.getElementById("proc-param").value !== "const");
+document.getElementById("load-proc").onclick = async () => {
+  try {
+    const data = await api("{{ root }}/api/mysql/procedures?database=" + encodeURIComponent(document.getElementById("proc-db").value));
+    const list = document.getElementById("proc-list");
+    list.classList.remove("hidden");
+    list.innerHTML = data.procedures.map((name) => `<option>${name}</option>`).join("");
+    if (data.procedures[0]) document.getElementById("proc-name").value = data.procedures[0];
+    list.onchange = () => { document.getElementById("proc-name").value = list.value; };
+  } catch (error) { toast(error.message); }
+};
+document.getElementById("add-proc").onclick = () => {
+  const name = document.getElementById("proc-name").value.trim();
+  const param = document.getElementById("proc-param").value;
+  const constant = document.getElementById("proc-const").value.trim();
+  if (!name) { toast("请填写存储过程名称"); return; }
+  if (param === "const" && !constant) { toast("选择传入常量时需要填写常量值"); return; }
+  steps.push({ step_type: "procedure", proc_db: document.getElementById("proc-db").value.trim(), proc_name: name, param_mode: param, const_value: constant, name, meta: document.getElementById("proc-db").value.trim() + " · " + param });
+  renderSteps();
+};
+document.getElementById("extract-choices").onclick = (event) => {
+  const button = event.target.closest("[data-pick]");
+  if (!button) return;
+  const program = programs.find((item) => String(item.id) === button.dataset.pick);
+  if (steps.some((step) => step.program_id === program.id)) { toast("这条流水线里已经有这个抽取程序"); return; }
+  steps.push({ step_type: "extract", program_id: program.id, name: program.name, meta: program.table_count + " 张表" });
+  closeModal("add-extract");
+  renderSteps();
+};
+document.getElementById("steps").onclick = (event) => {
+  const button = event.target.closest("[data-move]");
+  if (!button) return;
+  const index = Number(button.dataset.i);
+  if (button.dataset.move === "up") [steps[index - 1], steps[index]] = [steps[index], steps[index - 1]];
+  if (button.dataset.move === "down") [steps[index + 1], steps[index]] = [steps[index], steps[index + 1]];
+  if (button.dataset.move === "remove") steps.splice(index, 1);
+  renderSteps();
+};
+document.getElementById("save").onclick = async () => {
+  const error = document.getElementById("step-error");
+  const sched = document.getElementById("sched-error");
+  error.classList.add("hidden");
+  sched.classList.add("hidden");
+  const [hour, minute] = document.getElementById("clock").value.split(":").map(Number);
+  const schedule = mode === "weekly"
+    ? { weekdays: [...document.querySelectorAll("#panel-week input:checked")].map((item) => Number(item.value)), hour, minute }
+    : mode === "interval"
+      ? { hours: Number(document.getElementById("hours").value), start: document.getElementById("win-start").value, end: document.getElementById("win-end").value }
+      : mode === "daily" ? { hour, minute } : {};
+  const payload = {
+    name: document.getElementById("pipe-name").value.trim(),
+    description: document.getElementById("pipe-desc").value.trim(),
+    enabled: document.getElementById("enabled").checked,
+    schedule_mode: mode,
+    schedule,
+    steps: steps.map((step) => step.step_type === "extract"
+      ? { step_type: "extract", program_id: step.program_id }
+      : { step_type: "procedure", proc_db: step.proc_db, proc_name: step.proc_name, param_mode: step.param_mode, const_value: step.const_value, display_name: step.name })
+  };
+  try {
+    const url = boot.pipeline ? `/api/pipelines/${boot.pipeline.id}` : "/api/pipelines";
+    await api(url, { method: boot.pipeline ? "PUT" : "POST", body: JSON.stringify(payload) });
+    location.href = "{{ root }}/pipelines";
+  } catch (err) {
+    error.textContent = err.message;
+    error.classList.remove("hidden");
+  }
+};
+paint();
+renderSteps();
+</script>
+{% endblock %}

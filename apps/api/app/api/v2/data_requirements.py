@@ -109,7 +109,19 @@ def _apply(item: DataRequirement, data: dict, user_id: str, creating: bool = Fal
                          "acceptance": max(item.progress, 90), "completed": 100,
                          "cancelled": item.progress}[status]
     if "sql" in data:
-        _sql_delivery(item, str(data.get("sql") or ""), user_id, str(data.get("changeNote") or "更新逻辑 SQL"))
+        sql_code = str(data.get("sql") or "")
+        if sql_code or not item.current_sql:
+            _sql_delivery(item, sql_code, user_id, str(data.get("changeNote") or "更新逻辑 SQL"))
+    if "projectId" in data:
+        project_id = str(data.get("projectId") or "").strip()
+        if not project_id:
+            item.project_id, item.project_name = None, ""
+        else:
+            from app.models import ModelProject
+            project = db.session.get(ModelProject, project_id)
+            if not project or project.deleted_at:
+                raise AppError("VALIDATION_ERROR", "关联的监测项目不存在", 422)
+            item.project_id, item.project_name = project.id, project.name
     if creating and any(not value for value in (item.title, item.data_scope, item.requester, item.department)):
         raise AppError("VALIDATION_ERROR", "需求内容、数据范围、需求人和部门必填", 422)
     if item.expected_date and item.requested_on and item.expected_date < item.requested_on:
@@ -140,25 +152,29 @@ def _query():
 @data_requirements_bp.get("")
 @permission_required("models:requirement:read")
 def list_requirements():
-    items = db.session.scalars(_query().order_by(DataRequirement.updated_at.desc())).unique().all()
-    return success([item.to_dict() for item in items])
+    items = db.session.scalars(_query().order_by(DataRequirement.updated_at.desc())).all()
+    return success([item.to_dict(include_detail=False) for item in items])
 
 
 @data_requirements_bp.get("/summary")
 @permission_required("models:requirement:read")
 def summary():
-    items = db.session.scalars(_query()).unique().all()
+    items = db.session.scalars(_query()).all()
     today, week = date.today(), date.today() + timedelta(days=7)
+    month_start = today.replace(day=1)
     active = [item for item in items if item.status not in {"completed", "cancelled"}]
-    completed = sum(item.status == "completed" for item in items)
+    completed_rows = [item for item in items if item.status == "completed"]
+    durations = [(item.completed_date - item.requested_on).days for item in completed_rows if item.completed_date and item.requested_on]
     return success({
         "total": len(items), "active": len(active), "pending": sum(item.status == "pending" for item in items),
         "processing": sum(item.status == "processing" for item in items),
-        "acceptance": sum(item.status == "acceptance" for item in items), "completed": completed,
-        "completionRate": round(completed / len(items) * 100) if items else 0,
+        "acceptance": sum(item.status == "acceptance" for item in items), "completed": len(completed_rows),
+        "completionRate": round(len(completed_rows) / len(items) * 100) if items else 0,
         "overdue": sum(bool(item.expected_date and item.expected_date < today) for item in active),
         "dueSoon": sum(bool(item.expected_date and today <= item.expected_date <= week) for item in active),
         "urgent": sum(item.priority == "urgent" for item in active),
+        "deliveredThisMonth": sum(bool(item.completed_date and item.completed_date >= month_start) for item in completed_rows),
+        "averageDeliveryDays": round(sum(durations) / len(durations)) if durations else 0,
     })
 
 
@@ -228,6 +244,11 @@ def add_delivery(item_id: str):
         completed_at=utcnow() if status == "completed" else None,
         result_note=str(data.get("resultNote") or "").strip(), created_by=user.id,
     )
+    if delivery_type == "sql":
+        row.sql_code = str(data.get("sqlCode") or "")
+        row.sql_version = max((entry.sql_version or 0 for entry in item.deliveries if entry.delivery_type == "sql" and entry is not row), default=0) + 1
+        row.status, row.completed_at = "completed", utcnow()
+        item.current_sql = row.sql_code
     db.session.add(row); item.version += 1; item.updated_by = user.id; db.session.flush()
     _revision(item, user.id, "delivery", f"新增交付节点：{title}")
     write_operation(user.id, "add_delivery", "data_requirement", item.id, {"deliveryId": row.id})
@@ -242,7 +263,16 @@ def update_delivery(item_id: str, delivery_id: str):
     row = next((entry for entry in item.deliveries if entry.id == delivery_id), None)
     if not row:
         raise AppError("NOT_FOUND", "交付节点不存在", 404)
-    if "title" in data: row.title = str(data.get("title") or "").strip()
+    if "title" in data:
+        title = str(data.get("title") or "").strip()
+        if not title:
+            raise AppError("VALIDATION_ERROR", "请填写 SQL 名称", 422)
+        row.title = title
+    if "sqlCode" in data:
+        if row.delivery_type != "sql":
+            raise AppError("VALIDATION_ERROR", "只有 SQL 记录可以填写 SQL", 422)
+        row.sql_code = str(data.get("sqlCode") or "")
+        item.current_sql = row.sql_code
     if "status" in data:
         status = str(data.get("status") or "pending")
         if status not in DELIVERY_STATUSES: raise AppError("VALIDATION_ERROR", "交付节点状态无效", 422)
@@ -254,6 +284,27 @@ def update_delivery(item_id: str, delivery_id: str):
     write_operation(user.id, "update_delivery", "data_requirement", item.id, {"deliveryId": row.id})
     db.session.commit()
     return success(item.to_dict(), "交付节点已更新")
+
+
+@data_requirements_bp.delete("/<item_id>/deliveries/<delivery_id>")
+@permission_required("models:requirement:write")
+def delete_delivery(item_id: str, delivery_id: str):
+    user, item = current_user(), _item(item_id)
+    row = next((entry for entry in item.deliveries if entry.id == delivery_id), None)
+    if not row:
+        raise AppError("NOT_FOUND", "记录不存在", 404)
+    if row.delivery_type == "sql" and item.current_sql == row.sql_code:
+        remaining = [entry for entry in item.deliveries if entry.delivery_type == "sql" and entry.id != row.id]
+        latest = max(remaining, key=lambda entry: entry.sql_version, default=None)
+        item.current_sql = latest.sql_code if latest else ""
+    db.session.delete(row)
+    item.version += 1
+    item.updated_by = user.id
+    db.session.flush()
+    _revision(item, user.id, "delivery", f"删除记录：{row.title}")
+    write_operation(user.id, "delete_delivery", "data_requirement", item.id, {"deliveryId": delivery_id})
+    db.session.commit()
+    return success(item.to_dict(), "记录已删除")
 
 
 @data_requirements_bp.get("/<item_id>/revisions")

@@ -1,4 +1,4 @@
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.response import success
 from app.common.security import current_user, permission_required
@@ -7,7 +7,8 @@ from app.services.audit_workbook_import import preflight_audit_workbook
 from app.extensions import db
 from app.models import ImportBatch
 from app.services.business_workbook_import import (
-    commit_audit_workbook, preflight_business_workbook, rollback_business_workbook,
+    build_audit_workbook_template, commit_audit_workbook, preflight_business_workbook,
+    rollback_business_workbook,
 )
 
 
@@ -76,6 +77,18 @@ def issue_to_rectification(issue_code: str):
     return success(AuditWorkspaceService(current_user()).issue_to_rectification(issue_code, _payload()), "整改任务已创建")
 
 
+@audit_bp.post("/contracts/rectifications/validate")
+@permission_required("audit:workspace:write")
+def create_rectification():
+    return success(AuditWorkspaceService(current_user()).create_rectification(_payload()), "整改任务已创建")
+
+
+@audit_bp.post("/contracts/rectifications/<task_code>/update")
+@permission_required("audit:workspace:write")
+def update_rectification(task_code: str):
+    return success(AuditWorkspaceService(current_user()).update_rectification(task_code, _payload()), "整改任务已更新")
+
+
 @audit_bp.post("/contracts/rectifications/<task_code>/transition")
 @permission_required("audit:workspace:write")
 def transition_rectification(task_code: str):
@@ -96,6 +109,16 @@ def import_preflight():
         from app.common.errors import AppError
         raise AppError("VALIDATION_ERROR", "请选择审计台账 Excel 文件", 422)
     return success(preflight_audit_workbook(file), "审计台账预检完成")
+
+
+@audit_bp.get("/imports/template")
+@permission_required("audit:workspace:read")
+def download_audit_workbook_template():
+    buffer, download_name = build_audit_workbook_template()
+    return send_file(
+        buffer, as_attachment=True, download_name=download_name,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @audit_bp.post("/imports/preflight")

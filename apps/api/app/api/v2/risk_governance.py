@@ -1,4 +1,4 @@
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.errors import AppError
 from app.common.response import success
@@ -21,17 +21,42 @@ def workspace(): return success(RiskGovernanceService(current_user()).workspace(
 
 @risk_governance_bp.post("/taxonomy/validate")
 @permission_required("risk:governance:write")
-def upsert_taxonomy(): return success(RiskGovernanceService(current_user()).upsert_taxonomy(payload()), "风险类型校验通过")
+def upsert_taxonomy(): return success(RiskGovernanceService(current_user()).upsert_taxonomy(payload()), "风险类型已保存")
+
+
+@risk_governance_bp.get("/taxonomy/template")
+@permission_required("risk:governance:read")
+def taxonomy_template():
+    return send_file(
+        RiskGovernanceService.taxonomy_template(), as_attachment=True,
+        download_name="风险类型导入模板.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@risk_governance_bp.post("/taxonomy/import")
+@permission_required("risk:governance:write")
+def import_taxonomy():
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        raise AppError("VALIDATION_ERROR", "请选择要上传的文件", 422)
+    return success(RiskGovernanceService(current_user()).import_workbook(upload.stream, upload.filename), "风险类型导入完成")
+
+
+@risk_governance_bp.get("/taxonomy/<int:risk_id>/history")
+@permission_required("risk:governance:read")
+def taxonomy_history(risk_id: int):
+    return success(RiskGovernanceService(current_user()).taxonomy_history(risk_id))
 
 
 @risk_governance_bp.post("/taxonomy/<int:risk_id>/disable")
 @permission_required("risk:governance:write")
-def disable_taxonomy(risk_id: int): return success(RiskGovernanceService(current_user()).disable_taxonomy(risk_id, payload()), "风险类型停用校验通过")
+def disable_taxonomy(risk_id: int): return success(RiskGovernanceService(current_user()).disable_taxonomy(risk_id, payload()), "风险类型已停用")
 
 
 @risk_governance_bp.post("/taxonomy/<int:risk_id>/rollback")
 @permission_required("risk:governance:write")
-def rollback_taxonomy(risk_id: int): return success(RiskGovernanceService(current_user()).rollback_taxonomy(risk_id, payload()), "风险类型回滚校验通过")
+def rollback_taxonomy(risk_id: int): return success(RiskGovernanceService(current_user()).rollback_taxonomy(risk_id, payload()), "风险类型已回滚")
 
 
 @risk_governance_bp.post("/configs/<subject>/validate")

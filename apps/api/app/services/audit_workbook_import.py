@@ -29,28 +29,30 @@ class Field:
 PROJECT_FIELDS = (
     Field("code", "项目编码", ("项目编码", "项目编号", "审计项目编号", "编号")),
     Field("name", "项目名称", ("项目名称", "审计项目名称", "项目")),
-    Field("owner", "项目负责人", ("项目负责人", "负责人", "主审", "审计负责人")),
-    Field("type", "项目类型", ("项目类型", "审计类型", "类型")),
-    Field("level", "项目等级", ("项目等级", "审计等级", "等级")),
-    Field("source", "项目来源", ("项目来源", "来源", "立项来源")),
-    Field("departments", "覆盖部门", ("覆盖部门", "涉及部门", "被审计部门", "审计对象")),
-    Field("startDate", "立项时间", ("立项时间", "立项日期", "开始时间", "开始日期"), True, "date"),
-    Field("endDate", "计划结项时间", ("计划结项时间", "计划结项日期", "结束时间", "完成时间"), True, "date"),
+    Field("status", "项目状态", ("项目状态", "状态"), False),
+    Field("owner", "项目负责人", ("项目负责人", "负责人", "主审", "审计负责人"), False),
+    Field("type", "项目类型", ("项目类型", "审计类型", "类型"), False),
+    Field("level", "项目等级", ("项目等级", "审计等级", "等级"), False),
+    Field("source", "项目来源", ("项目来源", "来源", "立项来源"), False),
+    Field("departments", "覆盖部门", ("覆盖部门", "涉及部门", "被审计部门", "审计对象"), False),
+    Field("startDate", "立项时间", ("立项时间", "立项日期", "开始时间", "开始日期"), False, "date"),
+    Field("endDate", "计划结项时间", ("计划结项时间", "计划结项日期", "结束时间", "完成时间"), False, "date"),
 )
 
 ISSUE_FIELDS = (
     Field("code", "问题编码", ("问题编码", "问题编号", "审计问题编号", "编号")),
     Field("projectCode", "归属项目", ("归属项目", "项目编码", "项目编号", "审计项目编号")),
     Field("summary", "问题概要", ("问题概要", "问题描述", "问题标题", "审计发现")),
-    Field("risk", "风险等级", ("风险等级", "问题等级", "风险级别", "风险"), True, "risk"),
-    Field("foundAt", "发现时间", ("发现时间", "发现日期", "问题发现时间"), True, "date"),
+    Field("risk", "风险等级", ("风险等级", "问题等级", "风险级别", "风险"), False, "risk"),
+    Field("foundAt", "发现时间", ("发现时间", "发现日期", "问题发现时间"), False, "date"),
     Field("auditor", "审计人员", ("审计人员", "发现人", "审计人"), False),
-    Field("riskL1", "一级风险类型", ("一级风险类型", "风险一级分类", "一级分类"), False),
-    Field("riskL2", "二级风险类型", ("二级风险类型", "风险二级分类", "二级分类"), False),
-    Field("department", "涉及部门", ("涉及部门", "责任部门", "被审计部门"), False),
+    Field("riskL1", "一级风险类型", ("一级风险类型", "一级风险类型l1", "风险一级分类", "一级分类"), False),
+    Field("riskL2", "二级风险类型", ("二级风险类型", "二级风险类型l2", "风险二级分类", "二级分类"), False),
+    Field("riskL3", "三级风险类型", ("三级风险类型", "三级风险类型l3", "风险三级分类", "三级分类"), False),
+    Field("department", "涉及部门", ("涉及部门", "涉及一级部门", "责任部门", "被审计部门"), False),
     Field("detail", "问题详情", ("问题详情", "详细描述", "问题事实"), False),
-    Field("loss", "损失金额", ("损失金额", "不利影响金额", "涉及金额"), False, "amount"),
-    Field("recoverable", "预计挽损", ("预计挽损", "预计可挽损金额", "可挽损金额"), False, "amount"),
+    Field("loss", "损失金额", ("损失金额", "损失不利影响金额元", "不利影响金额", "涉及金额"), False, "amount"),
+    Field("recoverable", "预计挽损", ("预计挽损", "预计可挽损金额", "预计可挽损金额元", "可挽损金额"), False, "amount"),
 )
 
 RECTIFICATION_FIELDS = (
@@ -58,17 +60,17 @@ RECTIFICATION_FIELDS = (
     Field("projectCode", "归属项目", ("归属项目", "项目编码", "项目编号", "审计项目编号")),
     Field("issueCodes", "归属问题", ("归属问题", "问题编码", "关联问题", "问题编号"), False),
     Field("title", "任务项", ("任务项", "整改任务项", "整改要求", "整改内容")),
-    Field("owner", "业务整改负责人", ("业务整改负责人", "整改负责人", "责任人", "负责人")),
-    Field("auditor", "审计跟进人", ("审计跟进人", "跟进人", "审计人员")),
-    Field("dueDate", "预计完成时间", ("预计完成时间", "预计完成日期", "计划完成时间", "整改期限"), True, "date"),
-    Field("status", "整改状态", ("整改状态", "任务状态", "状态"), True, "status"),
-    Field("rectificationType", "整改类型", ("整改类型", "任务类型"), False),
+    Field("owner", "业务整改负责人", ("业务整改负责人", "整改负责人", "责任人", "负责人"), False),
+    Field("auditor", "审计跟进人", ("审计跟进人", "跟进人", "审计人员"), False),
+    Field("dueDate", "预计完成时间", ("预计完成时间", "预计完成日期", "计划完成时间", "整改期限"), False, "date"),
+    Field("status", "整改状态", ("整改状态", "任务状态", "状态"), False, "status"),
+    Field("rectificationType", "整改类型", ("整改类型", "整改导向风险类型", "任务类型"), False),
 )
 
 SHEETS = (
-    {"code": "projects", "label": "项目", "aliases": ("项目", "审计项目", "项目清单", "项目列表"), "fields": PROJECT_FIELDS},
-    {"code": "issues", "label": "问题", "aliases": ("问题", "问题发现", "审计问题", "问题清单"), "fields": ISSUE_FIELDS},
-    {"code": "rectifications", "label": "整改任务", "aliases": ("整改任务", "整改", "任务", "整改清单"), "fields": RECTIFICATION_FIELDS},
+    {"code": "projects", "label": "项目", "aliases": ("项目", "审计项目", "项目清单", "项目列表", "🚩项目"), "fields": PROJECT_FIELDS},
+    {"code": "issues", "label": "问题", "aliases": ("问题", "问题发现", "审计问题", "问题清单", "☑️问题发现"), "fields": ISSUE_FIELDS},
+    {"code": "rectifications", "label": "整改任务", "aliases": ("整改任务", "整改", "任务", "整改清单", "⏩️整改任务"), "fields": RECTIFICATION_FIELDS},
 )
 
 
@@ -143,13 +145,20 @@ def _normalize_value(field: Field, value):
             amount = float(value)
         except (TypeError, ValueError):
             return None, "必须是数字"
-        return (amount, None) if amount >= 0 else (None, "不能小于 0")
+        return amount, None
     if field.kind == "risk":
         aliases = {"h": "H", "高": "H", "高风险": "H", "m": "M", "中": "M", "中风险": "M", "l": "L", "低": "L", "低风险": "L"}
         normalized = aliases.get(str(value).strip().casefold())
         return (normalized, None) if normalized else (None, "仅支持 H/M/L 或高/中/低风险")
     if field.kind == "status":
-        aliases = {"待开始": "pending", "未开始": "pending", "pending": "pending", "进行中": "in_progress", "整改中": "in_progress", "inprogress": "in_progress", "待复核": "reviewing", "reviewing": "reviewing", "已逾期": "overdue", "逾期": "overdue", "overdue": "overdue", "已完成": "completed", "完成": "completed", "completed": "completed"}
+        aliases = {
+            "待开始": "pending", "未开始": "pending", "pending": "pending",
+            "进行中": "in_progress", "整改中": "in_progress", "整改跟进": "in_progress", "inprogress": "in_progress",
+            "待复核": "reviewing", "整改复核": "reviewing", "reviewing": "reviewing",
+            "已逾期": "overdue", "逾期": "overdue", "overdue": "overdue",
+            "已完成": "completed", "完成": "completed", "整改闭环": "completed", "闭环": "completed", "completed": "completed",
+            "整改中止": "cancelled", "中止": "cancelled", "已取消": "cancelled", "取消": "cancelled", "cancelled": "cancelled",
+        }
         normalized = aliases.get(_norm(value))
         return (normalized, None) if normalized else (None, "整改状态无法识别")
     return _json_value(value), None

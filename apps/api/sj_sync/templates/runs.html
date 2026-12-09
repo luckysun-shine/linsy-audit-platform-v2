@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}运行记录 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto max-w-6xl px-8 py-5">
+    <h1 class="text-[28px] font-semibold">每次执行都留在这里</h1>
+    <p class="mt-2 text-sm text-[#4e4b45]">失败、未执行和跳过只在本页可查。</p>
+  </div>
+</header>
+<div class="mx-auto max-w-6xl px-8 py-8">
+  <div class="mb-4 flex flex-wrap gap-2 text-sm">
+    {% for status in ["all", "失败", "成功", "未执行", "跳过", "执行中"] %}
+    <button type="button" data-filter="{{ status }}" class="filter rounded-full border border-line bg-white px-3 py-1.5">{{ "全部" if status == "all" else status }}</button>
+    {% endfor %}
+    <input id="q" class="rounded-full border border-line bg-white px-3 py-1.5" placeholder="搜索名称">
+  </div>
+  <div class="rounded-3xl border border-line bg-white">
+    <table class="w-full text-sm">
+      <thead><tr class="text-left text-xs text-[#6f6b63]"><th class="px-6 py-3 font-medium">开始时间</th><th class="px-3 py-3 font-medium">名称</th><th class="px-3 py-3 font-medium">触发</th><th class="px-3 py-3 font-medium">业务日期</th><th class="px-3 py-3 font-medium">状态</th><th class="px-3 py-3 font-medium">耗时</th><th class="px-6 py-3 font-medium">失败步骤</th></tr></thead>
+      <tbody>
+        {% for item in runs %}
+        <tr class="run-row border-t border-line hover:bg-mist" data-status="{{ item.status }}" data-name="{{ item.name_snapshot }}">
+          <td class="px-6 py-3">{{ (item.started_at or item.created_at)[5:16] }}</td>
+          <td class="px-3 py-3"><a class="hover:underline" href="{{ root }}/runs/{{ item.id }}">{{ item.name_snapshot }}</a></td>
+          <td class="px-3 py-3">{{ item.trigger_mode }}</td>
+          <td class="px-3 py-3">{{ item.biz_date or "—" }}</td>
+          <td class="px-3 py-3">{{ item.status }}</td>
+          <td class="px-3 py-3">{{ item.duration }}</td>
+          <td class="px-6 py-3 text-[#4e4b45]">{{ item.failed_step }}</td>
+        </tr>
+        {% else %}
+        <tr><td class="px-6 py-10 text-[#6f6b63]" colspan="7">还没有运行记录。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+let current = "all";
+function apply() {
+  const text = document.getElementById("q").value.trim();
+  document.querySelectorAll(".run-row").forEach((row) => {
+    const ok = (current === "all" || row.dataset.status === current) && (!text || row.dataset.name.includes(text));
+    row.classList.toggle("hidden", !ok);
+  });
+}
+document.querySelectorAll(".filter").forEach((button) => button.onclick = () => {
+  current = button.dataset.filter;
+  document.querySelectorAll(".filter").forEach((item) => item.className = "filter rounded-full px-3 py-1.5 " + (item === button ? "bg-ink text-white" : "border border-line bg-white"));
+  apply();
+});
+document.getElementById("q").oninput = apply;
+document.querySelector(".filter").click();
+</script>
+{% endblock %}

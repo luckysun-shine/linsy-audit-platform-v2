@@ -4,7 +4,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.audit import write_operation
 from app.common.errors import AppError
@@ -17,12 +17,15 @@ from app.models import (
 )
 from app.models.system import utcnow
 from app.services.management_dashboard import ManagementDashboardService, resolve_dashboard_role
+from app.services.work_detail_excel import (
+    build_work_detail_template, commit_work_details, export_work_details, parse_work_detail_workbook,
+)
 
 
 management_bp = Blueprint("management", __name__)
 PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 CONSULTATION_STATUSES = {"pending", "processing", "supplement", "completed", "void"}
-DETAIL_TYPES = {"inspection", "audit_recovery", "digital", "major_risk", "policy"}
+DETAIL_TYPES = {"inspection", "inspection_recovery", "audit_recovery", "digital", "major_risk", "policy"}
 PLAN_STATUSES = {"pending", "active", "risk", "completed", "overdue", "cancelled"}
 REVIEW_STATUSES = {"pending", "normal", "risk", "completed"}
 
@@ -222,6 +225,74 @@ def delete_work_detail(item_id: str):
     write_operation(actor.id, "delete", "management_work_detail", item.id)
     db.session.commit()
     return success(None, "工作明细已删除")
+
+
+@management_bp.get("/work-details/template")
+@permission_required("management:ledger:read")
+def download_work_detail_template():
+    detail_type = request.args.get("detailType") or "inspection"
+    year = int(request.args.get("year") or date.today().year)
+    buffer, download_name = build_work_detail_template(detail_type, year)
+    return send_file(
+        buffer, as_attachment=True, download_name=download_name,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@management_bp.get("/work-details/export")
+@permission_required("management:ledger:read")
+def export_work_detail_excel():
+    detail_type = request.args.get("detailType")
+    if detail_type not in DETAIL_TYPES:
+        raise AppError("VALIDATION_ERROR", "请指定有效的明细类型", 422)
+    period = _period(request.args.get("period"), False)
+    year = int(request.args.get("year") or (period[:4] if period else date.today().year))
+    statement = db.select(ManagementWorkDetail).where(
+        ManagementWorkDetail.detail_type == detail_type,
+        ManagementWorkDetail.deleted_at.is_(None),
+    )
+    if period:
+        statement = statement.where(ManagementWorkDetail.period == period)
+    items = db.session.scalars(statement.order_by(ManagementWorkDetail.updated_at.desc()).limit(5000)).all()
+    buffer, download_name = export_work_details(detail_type, items, year)
+    return send_file(
+        buffer, as_attachment=True, download_name=download_name,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@management_bp.post("/work-details/import")
+@permission_required("management:ledger:write")
+def import_work_details():
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        raise AppError("VALIDATION_ERROR", "请选择 Excel 文件", 422)
+    detail_type = request.form.get("detailType") or None
+    if detail_type and detail_type not in DETAIL_TYPES:
+        raise AppError("VALIDATION_ERROR", "明细类型无效", 422)
+    year = request.form.get("year")
+    parsed = parse_work_detail_workbook(
+        upload.read(),
+        detail_type=detail_type,
+        year=int(year) if year else None,
+    )
+    if detail_type:
+        parsed["records"] = [item for item in parsed["records"] if item["detailType"] == detail_type]
+        parsed["totalCount"] = len(parsed["records"])
+        parsed["summary"] = {detail_type: parsed["totalCount"]} if parsed["totalCount"] else {}
+    if not parsed["records"]:
+        raise AppError("IMPORT_TEMPLATE_NOT_RECOGNIZED", "当前明细类型下未读取到可导入记录", 422)
+    actor = current_user()
+    result = commit_work_details(parsed["records"], actor.id, replace_scope=True)
+    write_operation(actor.id, "import", "management_work_detail", None, {
+        "detailType": detail_type, "sheets": parsed["sheets"], **result,
+    })
+    db.session.commit()
+    return success({
+        "sheets": parsed["sheets"],
+        "summary": parsed["summary"],
+        **result,
+    }, "工作明细导入完成", 201)
 
 
 def _consultation_query(period: str):

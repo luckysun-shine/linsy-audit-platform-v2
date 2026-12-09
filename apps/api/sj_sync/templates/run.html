@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}运行详情 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto flex max-w-6xl items-end justify-between px-8 py-5">
+    <div><a href="{{ root }}/runs" class="text-xs text-[#6f6b63]">运行记录</a><h1 class="mt-1 text-[28px] font-semibold">{{ run.name_snapshot }}</h1></div>
+    <div class="flex gap-3">
+      {% if run.status == "执行中" or run.status == "排队中" %}<button id="cancel" type="button" class="btn rounded-full border border-clay px-4 py-2 text-sm text-clay">取消运行</button>{% endif %}
+      {% if run.status == "失败" and run.source_type == "pipeline" %}<button id="from-fail" type="button" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">从失败步骤重新执行</button><button id="rerun-all" type="button" class="btn rounded-full border border-line bg-white px-4 py-2 text-sm">整链重新执行</button>{% endif %}
+      {% if run.status == "失败" and run.source_type == "program" %}<button id="rerun-program" type="button" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">重新执行</button>{% endif %}
+    </div>
+  </div>
+</header>
+<div class="mx-auto max-w-6xl px-8 py-8" id="content"></div>
+<script id="boot" type="application/json">{{ run|tojson }}</script>
+{% endblock %}
+{% block script %}
+<script>
+const initial = bootJson("boot");
+function render(run) {
+  const steps = (run.steps || []).map((step) => {
+    const tables = step.detail && step.detail.tables ? `<table class="mt-3 w-full text-sm"><thead><tr class="text-left text-xs text-[#6f6b63]"><th class="py-1">源表</th><th>目标表</th><th>方式</th><th>读取</th><th>写入</th><th>水位</th><th>状态</th></tr></thead><tbody>${step.detail.tables.map((table) => `<tr class="border-t border-line"><td class="py-2 font-mono text-[12px]">${table.source}</td><td class="font-mono text-[12px]">${table.target}</td><td>${table.mode}</td><td>${table.read ?? "—"}</td><td>${table.written ?? "—"}</td><td>${table.watermark_from || "—"} → ${table.watermark_to || "—"}</td><td>${table.status}</td></tr>`).join("")}</tbody></table>` : "";
+    const proc = step.detail && step.detail.procedure ? `<p class="mt-2 text-sm text-[#4e4b45]">${step.detail.db}.${step.detail.procedure} · 参数 ${JSON.stringify(step.detail.args || [])}</p>` : "";
+    const error = step.error ? `<pre class="mt-3 overflow-auto whitespace-pre-wrap rounded-2xl bg-[#1c211e] px-4 py-3 text-[13px] leading-6 text-[#f3f1ec]">${step.error}</pre>` : "";
+    const mark = step.status === "失败" ? "is-fail" : (step.status === "执行中" ? "is-run" : (step.status === "成功" || step.status === "沿用上次成功" ? "" : "is-wait"));
+    return `<li class="${mark} rounded-3xl border border-line bg-white px-5 py-4"><div class="text-xs text-[#6f6b63]">${step.step_type} · ${step.status}</div><div class="mt-1 font-medium">${step.name_snapshot}</div>${tables}${proc}${error}</li>`;
+  }).join("");
+  document.getElementById("content").innerHTML = `<section class="rounded-3xl border border-line bg-white px-6 py-5"><div class="flex flex-wrap items-center gap-3 text-sm"><span class="rounded-full bg-mist px-2.5 py-1 text-xs">${run.status}</span><span>${run.trigger_mode} · 业务日期 ${run.biz_date || "—"} · ${run.duration || "—"}</span></div><p class="mt-3 text-sm leading-6">${run.error || "按步骤顺序执行。"}</p></section><ol class="timeline mt-6">${steps}</ol>`;
+}
+async function refresh() {
+  const run = await api(`{{ root }}/api/runs/${initial.id}`);
+  render(run);
+  if (run.status === "执行中" || run.status === "排队中") setTimeout(refresh, 5000);
+  else if (initial.status === "执行中" || initial.status === "排队中") location.reload();
+}
+render(initial);
+if (initial.status === "执行中" || initial.status === "排队中") setTimeout(refresh, 5000);
+const cancel = document.getElementById("cancel");
+if (cancel) cancel.onclick = async () => { await api(`{{ root }}/api/runs/${initial.id}/cancel`, { method: "POST", body: "{}" }); toast("已请求取消。已写入的数据不回滚。"); };
+async function rerun(mode) {
+  const data = await api(`{{ root }}/api/runs/${initial.id}/rerun`, { method: "POST", body: JSON.stringify({ mode, biz_date: initial.biz_date }) });
+  location.href = `{{ root }}/runs/${data.id}`;
+}
+const fromFail = document.getElementById("from-fail");
+const rerunAll = document.getElementById("rerun-all");
+if (fromFail) fromFail.onclick = () => rerun("failed");
+if (rerunAll) rerunAll.onclick = () => rerun("all");
+const rerunProgram = document.getElementById("rerun-program");
+if (rerunProgram) rerunProgram.onclick = () => rerun("all");
+</script>
+{% endblock %}

@@ -8,6 +8,8 @@ from app.common.trace import register_request_tracing
 from app.config import get_config
 from app.commands import register_commands
 from app.extensions import cors, db, jwt, migrate
+from app.legacy_audit_tools import register_legacy_audit_tools
+from app.sync_workspace import register_sync_workspace
 from app.models import SysRevokedToken
 
 
@@ -35,6 +37,8 @@ def create_app(config_override: dict | None = None) -> Flask:
     _register_security_headers(app)
     register_error_handlers(app)
     app.register_blueprint(api_v2, url_prefix="/api/v2")
+    register_legacy_audit_tools(app)
+    register_sync_workspace(app)
     _register_jwt_handlers()
     register_commands(app)
     return app

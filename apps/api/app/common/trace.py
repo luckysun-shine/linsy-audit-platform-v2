@@ -23,7 +23,11 @@ def register_request_tracing(app: Flask) -> None:
         response.headers["X-Request-ID"] = g.trace_id
         response.headers["X-Response-Time-Ms"] = f"{elapsed:.2f}"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        if request.path.startswith("/api/sync"):
+            response.headers["X-Frame-Options"] = "SAMEORIGIN"
+            response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        else:
+            response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"

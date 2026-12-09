@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}工作台 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto flex max-w-6xl items-end justify-between px-8 py-5">
+    <div>
+      <p class="text-xs tracking-wide text-[#6f6b63]">按本机时间</p>
+      <h1 class="mt-1 text-[28px] font-semibold tracking-tight">工作台</h1>
+    </div>
+    <a href="{{ root }}/connections" class="btn inline-flex items-center gap-2 rounded-full bg-seal px-4 py-2 text-sm text-white">更新 Oracle 凭证</a>
+  </div>
+</header>
+<div class="mx-auto max-w-6xl px-8 py-8">
+  <section class="overflow-hidden rounded-3xl border border-line bg-white">
+    <div class="grid grid-cols-4 divide-x divide-line">
+      <a class="metric" href="{{ root }}/connections"><div class="k">Oracle 凭证</div><div class="v text-[22px]">{{ oracle.status if oracle else "未配置" }}</div><div class="s">{{ oracle.expire_at[5:16]|replace("T"," ") if oracle and oracle.expire_at else "先登记 JumpServer 下发的账号" }}</div></a>
+      <a class="metric" href="{{ root }}/pipelines"><div class="k">下一次定时</div><div class="v">{{ upcoming.next_run if upcoming else "—" }}</div><div class="s">{{ upcoming.name if upcoming else "还没有启用的调度" }}</div></a>
+      <a class="metric" href="{{ root }}/runs"><div class="k">今日失败</div><div class="v">{{ failed_today }}</div><div class="s">失败只记在运行记录里</div></a>
+      <a class="metric" href="{{ root }}/connections"><div class="k">MySQL</div><div class="v text-[22px]">{{ mysql.status if mysql else "未配置" }}</div><div class="s">{{ mysql.host if mysql else "本机目标库" }}</div></a>
+    </div>
+  </section>
+  <section class="mt-6 grid grid-cols-12 gap-6">
+    <div class="col-span-8 rounded-3xl border border-line bg-white">
+      <div class="flex items-center justify-between px-6 py-4"><h2 class="font-semibold">最近运行</h2><a class="text-sm text-seal" href="{{ root }}/runs">全部记录</a></div>
+      <table class="w-full text-sm">
+        <thead><tr class="text-left text-xs text-[#6f6b63]"><th class="px-6 py-2 font-medium">时间</th><th class="px-3 py-2 font-medium">名称</th><th class="px-3 py-2 font-medium">触发</th><th class="px-3 py-2 font-medium">状态</th><th class="px-6 py-2 font-medium">停在</th></tr></thead>
+        <tbody>
+          {% for item in runs %}
+          <tr class="border-t border-line hover:bg-mist"><td class="px-6 py-3">{{ (item.started_at or item.created_at)[5:16] }}</td><td class="px-3 py-3"><a class="hover:underline" href="{{ root }}/runs/{{ item.id }}">{{ item.name_snapshot }}</a></td><td class="px-3 py-3">{{ item.trigger_mode }}</td><td class="px-3 py-3">{{ item.status }}</td><td class="px-6 py-3 text-[#4e4b45]">{{ item.failed_step }}</td></tr>
+          {% else %}
+          <tr><td class="px-6 py-8 text-sm text-[#6f6b63]" colspan="5">还没有运行。先保存抽取程序，再放进流水线。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="col-span-4 flex flex-col gap-6">
+      <div class="rounded-3xl border border-line bg-white px-5 py-5">
+        <div class="flex items-center justify-between"><h2 class="font-semibold">已启用流水线</h2><a class="text-sm text-seal" href="{{ root }}/pipelines/new">新建</a></div>
+        {% for item in enabled %}
+        <a class="mt-4 block border-t border-line pt-4 first:border-0" href="{{ root }}/pipelines/{{ item.id }}"><div>{{ item.name }}</div><p class="mt-1 text-sm text-[#4e4b45]">{{ item.schedule_label }} · 下次 {{ item.next_run }}</p></a>
+        {% else %}<p class="mt-4 text-sm text-[#6f6b63]">还没有会自动执行的流水线。</p>{% endfor %}
+      </div>
+      <a href="{{ root }}/extracts/new" class="btn rounded-2xl bg-seal px-4 py-3 text-center text-sm text-white">新建抽取程序</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

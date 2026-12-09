@@ -37,6 +37,20 @@ class ModelProject(TimestampMixin, db.Model):
     parameters_json = db.Column(db.JSON, nullable=False, default=list)
     output_location = db.Column(db.String(1000), nullable=False, default="")
     maintenance_note = db.Column(db.Text, nullable=False, default="")
+    legacy_id = db.Column(db.String(80), unique=True)
+    ledger_category = db.Column(db.String(64), nullable=False, default="", index=True)
+    monitor_cycle = db.Column(db.String(16), nullable=False, default="按需")
+    cycle_note = db.Column(db.Text, nullable=False, default="")
+    plan_detail = db.Column(db.Text, nullable=False, default="")
+    code_backup = db.Column(db.Text, nullable=False, default="")
+    code_note = db.Column(db.Text, nullable=False, default="")
+    next_action = db.Column(db.String(1000), nullable=False, default="")
+    assistant = db.Column(db.String(128), nullable=False, default="")
+    plan_priority = db.Column(db.String(16), nullable=False, default="", index=True)
+    planned_online_at = db.Column(db.DateTime)
+    actual_online_at = db.Column(db.DateTime)
+    progress = db.Column(db.Integer, nullable=False, default=0)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
     version = db.Column(db.Integer, nullable=False, default=1)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
     updated_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
@@ -46,6 +60,8 @@ class ModelProject(TimestampMixin, db.Model):
     dependencies = db.relationship("ModelDependencyStep", back_populates="project", cascade="all, delete-orphan", lazy="selectin")
     runs = db.relationship("ModelRunRecord", back_populates="project", cascade="all, delete-orphan", lazy="selectin")
     revisions = db.relationship("ModelProjectRevision", back_populates="project", cascade="all, delete-orphan", lazy="selectin")
+    steps = db.relationship("ModelProjectStep", back_populates="project", cascade="all, delete-orphan", lazy="selectin")
+    executions = db.relationship("ModelProjectExecution", back_populates="project", cascade="all, delete-orphan", lazy="selectin")
 
     @property
     def latest_sql(self):
@@ -65,6 +81,13 @@ class ModelProject(TimestampMixin, db.Model):
             "nextRunDate": self.next_run_at.isoformat(sep=" ", timespec="minutes") if self.next_run_at else "",
             "healthNote": self.health_note, "updatedAt": self.updated_at.isoformat(),
             "runCount": len(rows), "latestRunStatus": rows[0].status if rows else "",
+            "ledgerCategory": self.ledger_category or "", "monitorCycle": self.monitor_cycle or "",
+            "nextAction": self.next_action or "", "progress": self.progress or 0,
+            "assistant": self.assistant or "", "planPriority": self.plan_priority or "",
+            "plannedOnlineDate": self.planned_online_at.date().isoformat() if self.planned_online_at else "",
+            "actualOnlineDate": self.actual_online_at.date().isoformat() if self.actual_online_at else "",
+            "pendingSteps": sum(step.status != "done" for step in self.steps),
+            "needsAttention": self.needs_attention,
         }
         if include_detail:
             tables = [row.object_name for row in sorted(self.dependencies, key=lambda row: row.sequence_no) if row.dependency_type == "table"]
@@ -79,8 +102,19 @@ class ModelProject(TimestampMixin, db.Model):
                 "maintenanceNote": self.maintenance_note,
                 "dependencies": [row.to_dict() for row in sorted(self.dependencies, key=lambda row: row.sequence_no)],
                 "runs": [row.to_dict() for row in rows],
+                "cycleNote": self.cycle_note or "", "planDetail": self.plan_detail or "",
+                "codeBackup": self.code_backup or "", "codeNote": self.code_note or "",
+                "steps": [row.to_dict() for row in sorted(self.steps, key=lambda row: (row.sort_order, row.created_at))],
+                "executions": [row.to_dict() for row in sorted(self.executions, key=lambda row: row.executed_at, reverse=True)],
+                "sqlScripts": [row.to_dict() for row in sorted(self.sql_versions, key=lambda row: row.version_no)],
             })
         return data
+
+    @property
+    def needs_attention(self) -> bool:
+        if any(step.status != "done" for step in self.steps):
+            return True
+        return self.status in {"maintenance", "developing"}
 
 
 class ModelSqlVersion(TimestampMixin, db.Model):
@@ -89,14 +123,16 @@ class ModelSqlVersion(TimestampMixin, db.Model):
 
     project_id = db.Column(db.String(36), db.ForeignKey("v2_model_project.id", ondelete="CASCADE"), nullable=False, index=True)
     version_no = db.Column(db.Integer, nullable=False)
+    title = db.Column(db.String(200), nullable=False, default="")
     sql_code = db.Column(db.Text, nullable=False, default="")
     change_note = db.Column(db.String(1000), nullable=False, default="")
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
     project = db.relationship("ModelProject", back_populates="sql_versions")
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "versionNo": self.version_no, "sqlCode": self.sql_code,
-                "changeNote": self.change_note, "createdBy": self.created_by, "createdAt": self.created_at.isoformat()}
+        return {"id": self.id, "versionNo": self.version_no, "title": self.title or "",
+                "sqlCode": self.sql_code, "changeNote": self.change_note,
+                "createdBy": self.created_by, "createdAt": self.created_at.isoformat()}
 
 
 class ModelDependencyStep(TimestampMixin, db.Model):
@@ -158,3 +194,36 @@ class ModelProjectRevision(TimestampMixin, db.Model):
     def to_dict(self) -> dict:
         return {"id": self.id, "revisionNo": self.revision_no, "snapshot": self.snapshot_json,
                 "changeNote": self.change_note, "createdBy": self.created_by, "createdAt": self.created_at.isoformat()}
+
+
+class ModelProjectStep(TimestampMixin, db.Model):
+    __tablename__ = "v2_model_project_step"
+
+    project_id = db.Column(db.String(36), db.ForeignKey("v2_model_project.id", ondelete="CASCADE"), nullable=False, index=True)
+    legacy_id = db.Column(db.String(80), unique=True)
+    title = db.Column(db.String(200), nullable=False)
+    detail = db.Column(db.Text, nullable=False, default="")
+    status = db.Column(db.String(16), nullable=False, default="pending", index=True)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
+    done_at = db.Column(db.DateTime)
+    project = db.relationship("ModelProject", back_populates="steps")
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "title": self.title, "detail": self.detail or "", "status": self.status,
+                "sortOrder": self.sort_order, "doneAt": self.done_at.isoformat() if self.done_at else ""}
+
+
+class ModelProjectExecution(TimestampMixin, db.Model):
+    __tablename__ = "v2_model_project_execution"
+
+    project_id = db.Column(db.String(36), db.ForeignKey("v2_model_project.id", ondelete="CASCADE"), nullable=False, index=True)
+    legacy_id = db.Column(db.String(80), unique=True)
+    executed_at = db.Column(db.DateTime, nullable=False, index=True)
+    result = db.Column(db.String(16), nullable=False, default="success")
+    summary = db.Column(db.Text, nullable=False, default="")
+    evidence_note = db.Column(db.Text, nullable=False, default="")
+    project = db.relationship("ModelProject", back_populates="executions")
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "executedAt": self.executed_at.isoformat(sep=" ", timespec="minutes"),
+                "result": self.result, "summary": self.summary or "", "evidenceNote": self.evidence_note or ""}

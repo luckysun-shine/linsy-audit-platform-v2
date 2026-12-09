@@ -10,7 +10,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from flask import current_app
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.common.errors import AppError
 from app.extensions import db
@@ -25,21 +26,50 @@ MAX_FILE_SIZE = 20 * 1024 * 1024
 MAX_ROWS = 10_000
 MAX_COLUMNS = 120
 
+HEADER_FILL = PatternFill("solid", fgColor="00586D")
+HEADER_FONT = Font(color="FFFFFF", bold=True)
+THIN = Border(
+    left=Side(style="thin", color="D7E5E2"),
+    right=Side(style="thin", color="D7E5E2"),
+    top=Side(style="thin", color="D7E5E2"),
+    bottom=Side(style="thin", color="D7E5E2"),
+)
+
+PROJECT_HEADERS = [
+    "【项目编码】", "【项目名称】", "项目状态", "关联问题", "【项目负责人】", "【项目成员】",
+    "【项目类型】", "【项目等级】", "【项目来源】", "【覆盖部门】", "任务总数", "已完成任务", "问题总数",
+    "【立项时间】", "【计划结项时间】", "【项目概述】", "今日", "关联任务", "实际直接挽损", "实际降本挽损",
+    "协助部门", "协助挽损分配比例", "父记录",
+]
+ISSUE_HEADERS = [
+    "【问题编码】", "【归属项目】", "【审计项目名称】", "【审计人员】", "【一级风险类型（L1）】",
+    "【二级风险类型（L2）】", "【三级风险类型（L3）】", "【涉及一级部门】", "【涉及二级部门】",
+    "【问题概要】", "【问题详情】", "【风险等级】", "【问题发现时间】", "损失/不利影响金额（元）",
+    "预计可挽损金额（元）", "关联任务", "父记录", "备注",
+]
+RECTIFICATION_HEADERS = [
+    "【任务编码】", "归属项目", "【任务项】", "【涉及业务部门一级】", "【涉及业务部门二级及以下】",
+    "【业务整改负责人】", "【整改协同人】", "【审计跟进人】", "【整改导向风险类型】", "风险等级",
+    "完成情况说明", "【归属问题】", "【预计完成时间】", "【审计项目名称】", "【实际完成时间】",
+    "【整改状态】", "【紧急类型】", "【预计直接挽损金额】", "【预计降本挽损金额】", "【实际直接挽损】",
+    "【实际降本挽损】", "备注", "父记录", "挽损月份",
+]
 
 AUDIT_SPECS = {
     "projects": {
-        "label": "项目", "sheetAliases": ("项目", "审计项目", "项目列表"),
+        "label": "项目", "sheetAliases": ("项目", "审计项目", "项目列表", "🚩项目"),
         "fields": {
             "code": ("项目编码", "项目编号"), "name": ("项目名称",), "status": ("项目状态",),
             "owner": ("项目负责人",), "members": ("项目成员",), "projectType": ("项目类型",),
             "level": ("项目等级",), "source": ("项目来源",), "departments": ("覆盖部门",),
             "startDate": ("立项时间",), "endDate": ("计划结项时间",), "summary": ("项目概述",),
             "directRecovery": ("实际直接挽损",), "costRecovery": ("实际降本挽损",),
+            "assistDepartments": ("协助部门",), "assistRatio": ("协助挽损分配比例",),
         },
         "required": ("code", "name", "status"),
     },
     "issues": {
-        "label": "问题发现", "sheetAliases": ("问题发现", "问题", "问题列表"),
+        "label": "问题发现", "sheetAliases": ("问题发现", "问题", "问题列表", "☑️问题发现"),
         "fields": {
             "code": ("问题编码",), "projectCode": ("归属项目",), "projectName": ("审计项目名称",),
             "auditor": ("审计人员",), "riskL1": ("一级风险类型l1", "一级风险类型"),
@@ -47,12 +77,12 @@ AUDIT_SPECS = {
             "departmentL1": ("涉及一级部门",), "departmentL2": ("涉及二级部门",),
             "summary": ("问题概要",), "detail": ("问题详情",), "risk": ("风险等级",),
             "foundAt": ("问题发现时间",), "loss": ("损失不利影响金额元",),
-            "recoverable": ("预计可挽损金额元",),
+            "recoverable": ("预计可挽损金额元",), "notes": ("备注",),
         },
         "required": ("code", "projectCode", "summary"),
     },
     "rectifications": {
-        "label": "整改任务", "sheetAliases": ("整改任务", "整改", "任务列表"),
+        "label": "整改任务", "sheetAliases": ("整改任务", "整改", "任务列表", "⏩️整改任务"),
         "fields": {
             "code": ("任务编码",), "projectCode": ("归属项目",), "title": ("任务项",),
             "departmentL1": ("涉及业务部门一级",), "departmentL2": ("涉及业务部门二级及以下",),
@@ -68,6 +98,60 @@ AUDIT_SPECS = {
         "required": ("code", "projectCode", "title"),
     },
 }
+
+
+def _style_header(sheet, headers: list[str]) -> None:
+    for col, header in enumerate(headers, start=1):
+        cell = sheet.cell(1, col, header)
+        cell.fill = HEADER_FILL
+        cell.font = HEADER_FONT
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = THIN
+        sheet.column_dimensions[cell.column_letter].width = 14 if len(header) < 8 else 18
+    sheet.row_dimensions[1].height = 28
+
+
+def build_audit_workbook_template() -> tuple[io.BytesIO, str]:
+    workbook = Workbook()
+    guide = workbook.active
+    guide.title = "填写说明"
+    guide["A1"] = "审计项目管理系统导入模板"
+    guide["A1"].font = Font(bold=True, size=14, color="00586D")
+    guide.append(["1", "模板结构与现用《审计项目管理系统》一致：🚩项目 / ☑️问题发现 / ⏩️整改任务。"])
+    guide.append(["2", "带【】字段为业务主字段；关联问题、任务总数等统计列可留空，系统入库时按明细重算。"])
+    guide.append(["3", "问题必须填写归属项目编码；整改任务可填写归属问题（多个用逗号分隔）。"])
+    guide.append(["4", "项目状态示例：进行中 / 结项；整改状态示例：整改跟进 / 整改闭环；风险等级：H / M / L。"])
+    guide.append(["5", "也可直接上传现用《审计项目管理系统.xlsx》，系统会按三张工作表识别并预检。"])
+    guide.column_dimensions["A"].width = 6
+    guide.column_dimensions["B"].width = 96
+
+    project = workbook.create_sheet("🚩项目")
+    _style_header(project, PROJECT_HEADERS)
+    project.append([
+        "SJ2026-99", "示例专项审计", "进行中", "", "行歌", "凳33", "经营管理审计", "A", "年度计划",
+        "财经中心", "", "", "", "2026-11-01", "2026-12-31", "用于导入模板填写示例", "", "", 0, 0, "", "", "",
+    ])
+
+    issue = workbook.create_sheet("☑️问题发现")
+    _style_header(issue, ISSUE_HEADERS)
+    issue.append([
+        "SJ2026-9901", "SJ2026-99", "示例专项审计", "行歌", "经营管理", "经营管理-费用管理",
+        "经营管理-费用管理-报销真实性", "财经中心", "费用核算组", "费用附件重复使用风险",
+        "抽查发现同一附件用于多笔报销，需进一步核实。", "M", "2026-11-10", 12000, 8000, "", "", "",
+    ])
+
+    task = workbook.create_sheet("⏩️整改任务")
+    _style_header(task, RECTIFICATION_HEADERS)
+    task.append([
+        "SJ2026-99ZG01", "SJ2026-99", "完善费用附件查重规则并复核历史异常报销", "财经中心", "费用核算组",
+        "业务负责人", "协同人", "行歌", "系统整改", "M", "", "SJ2026-9901", "2026-12-15",
+        "示例专项审计", "", "整改跟进", "", 8000, 0, "", "", "", "", "",
+    ])
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    return buffer, "审计项目管理系统导入模板.xlsx"
 
 
 def _norm(value) -> str:
@@ -302,7 +386,7 @@ def preflight_business_workbook(file, actor_id: str, kind: str) -> ImportBatch:
     batch = ImportBatch(
         id=batch_id, template_code=template_code, template_version="1.0", status="uploaded",
         original_name=filename, file_sha256=hashlib.sha256(content).hexdigest(), attachment_id=attachment.id,
-        creator_id=actor_id, context_json={"importMode": "create_only"},
+        creator_id=actor_id, context_json={"importMode": "upsert"},
     )
     db.session.add(batch)
     db.session.flush()
@@ -351,57 +435,148 @@ def _integer(value) -> int:
         return 0
 
 
+def _index_by_code(model, codes: list[str]) -> dict[str, object]:
+    items = db.session.scalars(db.select(model).where(model.code.in_(codes or [""]))).all()
+    return {item.code: item for item in items}
+
+
 def commit_audit_workbook(batch: ImportBatch, actor_id: str) -> ImportBatch:
     if batch.status == "committed":
         return batch
     if batch.template_code != "audit-workbook" or batch.status != "ready":
         raise AppError("IMPORT_NOT_READY", "审计工作簿尚未通过预检", 409)
     rows_by_entity = {entity: _valid_rows(batch, entity) for entity in AUDIT_SPECS}
-    duplicates = []
-    for model, entity in ((AuditProject, "projects"), (AuditIssue, "issues"), (AuditRectification, "rectifications")):
-        codes = [(row.normalized_json or {}).get("code") for row in rows_by_entity[entity]]
-        duplicates.extend(db.session.scalars(db.select(model.code).where(model.code.in_(codes or [""]))).all())
-    if duplicates:
-        raise AppError("IMPORT_TARGET_EXISTS", "目标库已存在相同业务编码，请先处理重复记录", 409, sorted(set(duplicates))[:100])
-    projects = {}
+    saved = {"projects": 0, "issues": 0, "rectifications": 0}
+    created = {"projects": 0, "issues": 0, "rectifications": 0}
+    updated = {"projects": 0, "issues": 0, "rectifications": 0}
+
+    project_codes = [str((row.normalized_json or {}).get("code") or "") for row in rows_by_entity["projects"]]
+    related_project_codes = [
+        str((row.normalized_json or {}).get("projectCode") or "")
+        for entity in ("issues", "rectifications")
+        for row in rows_by_entity[entity]
+    ]
+    projects = _index_by_code(AuditProject, sorted({*project_codes, *related_project_codes} - {""}))
     for row in rows_by_entity["projects"]:
         data = row.normalized_json or {}
-        target = AuditProject(
-            code=data["code"], name=data["name"], status=data.get("status") or "进行中", owner=data.get("owner"),
-            members=data.get("members"), project_type=data.get("projectType"), level=data.get("level"), source=data.get("source"),
-            departments=data.get("departments"), start_date=_as_date(data.get("startDate")), planned_end_date=_as_date(data.get("endDate")),
-            summary=data.get("summary"), direct_recovery=_decimal(data.get("directRecovery")), cost_recovery=_decimal(data.get("costRecovery")),
-            raw_json=row.source_json, source_import_batch_id=batch.id, source_import_row_id=row.id, created_by=actor_id,
-        )
-        db.session.add(target); db.session.flush(); projects[target.code] = target; row.target_id = target.id; row.status = "committed"
+        code = str(data["code"])
+        target = projects.get(code)
+        if target is None:
+            target = AuditProject(code=code, name=data["name"], created_by=actor_id,
+                                  source_import_batch_id=batch.id, source_import_row_id=row.id, raw_json={})
+            db.session.add(target)
+            created["projects"] += 1
+        else:
+            updated["projects"] += 1
+        target.name = data["name"]
+        target.status = data.get("status") or target.status or "进行中"
+        target.owner = data.get("owner")
+        target.members = data.get("members")
+        target.project_type = data.get("projectType")
+        target.level = data.get("level")
+        target.source = data.get("source")
+        target.departments = data.get("departments")
+        target.start_date = _as_date(data.get("startDate"))
+        target.planned_end_date = _as_date(data.get("endDate"))
+        target.summary = data.get("summary")
+        target.direct_recovery = _decimal(data.get("directRecovery"))
+        target.cost_recovery = _decimal(data.get("costRecovery"))
+        target.raw_json = row.source_json or {}
+        db.session.flush()
+        projects[target.code] = target
+        row.target_id = target.id
+        row.status = "committed"
+        saved["projects"] += 1
+
+    issues = _index_by_code(AuditIssue, [str((row.normalized_json or {}).get("code") or "") for row in rows_by_entity["issues"]])
     for row in rows_by_entity["issues"]:
-        data = row.normalized_json or {}; project = projects[data["projectCode"]]
-        target = AuditIssue(
-            code=data["code"], project_id=project.id, project_code=project.code, project_name=data.get("projectName") or project.name,
-            auditor=data.get("auditor"), risk_l1=data.get("riskL1"), risk_l2=data.get("riskL2"), risk_l3=data.get("riskL3"),
-            department_l1=data.get("departmentL1"), department_l2=data.get("departmentL2"), summary=data["summary"], detail=data.get("detail"),
-            risk_level=data.get("risk"), found_at=_as_date(data.get("foundAt")), loss_amount=_decimal(data.get("loss")),
-            recoverable_amount=_decimal(data.get("recoverable")), raw_json=row.source_json,
-            source_import_batch_id=batch.id, source_import_row_id=row.id, created_by=actor_id,
-        )
-        db.session.add(target); db.session.flush(); row.target_id = target.id; row.status = "committed"
+        data = row.normalized_json or {}
+        project = projects.get(str(data["projectCode"]))
+        if project is None:
+            raise AppError("AUDIT_PROJECT_NOT_FOUND", f"归属项目 {data['projectCode']} 不存在", 404)
+        code = str(data["code"])
+        target = issues.get(code)
+        if target is None:
+            target = AuditIssue(code=code, project_id=project.id, project_code=project.code, summary=data["summary"],
+                                created_by=actor_id, source_import_batch_id=batch.id, source_import_row_id=row.id, raw_json={})
+            db.session.add(target)
+            created["issues"] += 1
+        else:
+            updated["issues"] += 1
+        target.project_id = project.id
+        target.project_code = project.code
+        target.project_name = data.get("projectName") or project.name
+        target.auditor = data.get("auditor")
+        target.risk_l1 = data.get("riskL1")
+        target.risk_l2 = data.get("riskL2")
+        target.risk_l3 = data.get("riskL3")
+        target.department_l1 = data.get("departmentL1")
+        target.department_l2 = data.get("departmentL2")
+        target.summary = data["summary"]
+        target.detail = data.get("detail")
+        target.risk_level = data.get("risk")
+        target.found_at = _as_date(data.get("foundAt"))
+        target.loss_amount = _decimal(data.get("loss"))
+        target.recoverable_amount = _decimal(data.get("recoverable"))
+        target.raw_json = row.source_json or {}
+        db.session.flush()
+        row.target_id = target.id
+        row.status = "committed"
+        saved["issues"] += 1
+
+    tasks = _index_by_code(AuditRectification, [str((row.normalized_json or {}).get("code") or "") for row in rows_by_entity["rectifications"]])
     for row in rows_by_entity["rectifications"]:
-        data = row.normalized_json or {}; project = projects[data["projectCode"]]
-        target = AuditRectification(
-            code=data["code"], project_id=project.id, project_code=project.code, project_name=data.get("projectName") or project.name,
-            title=data["title"], department_l1=data.get("departmentL1"), department_l2=data.get("departmentL2"), owner=data.get("owner"),
-            collaborators=data.get("collaborators"), auditor=data.get("auditor"), rectification_type=data.get("rectificationType"),
-            risk_level=data.get("risk"), completion_note=data.get("completionNote"), issue_codes_json=data.get("issueCodes") or [],
-            due_date=_as_date(data.get("dueDate")), completed_at=_as_date(data.get("completedAt")), status=data.get("status") or "待开始",
-            urgency=data.get("urgency"), expected_direct_recovery=_decimal(data.get("expectedDirectRecovery")),
-            expected_cost_recovery=_decimal(data.get("expectedCostRecovery")), actual_direct_recovery=_decimal(data.get("actualDirectRecovery")),
-            actual_cost_recovery=_decimal(data.get("actualCostRecovery")), recovery_period=data.get("recoveryPeriod"),
-            monthly_recovery=_decimal(data.get("monthlyRecovery")), notes=data.get("notes"), raw_json=row.source_json,
-            source_import_batch_id=batch.id, source_import_row_id=row.id, created_by=actor_id,
-        )
-        db.session.add(target); db.session.flush(); row.target_id = target.id; row.status = "committed"
-    batch.status = "committed"; batch.committed_by = actor_id; batch.committed_at = utcnow()
-    batch.summary_json = {**(batch.summary_json or {}), "saved": {entity: len(rows) for entity, rows in rows_by_entity.items()}}
+        data = row.normalized_json or {}
+        project = projects.get(str(data["projectCode"]))
+        if project is None:
+            raise AppError("AUDIT_PROJECT_NOT_FOUND", f"归属项目 {data['projectCode']} 不存在", 404)
+        code = str(data["code"])
+        target = tasks.get(code)
+        if target is None:
+            target = AuditRectification(
+                code=code, project_id=project.id, project_code=project.code, title=data["title"],
+                status=data.get("status") or "待开始", created_by=actor_id,
+                source_import_batch_id=batch.id, source_import_row_id=row.id, raw_json={}, issue_codes_json=[],
+            )
+            db.session.add(target)
+            created["rectifications"] += 1
+        else:
+            updated["rectifications"] += 1
+        target.project_id = project.id
+        target.project_code = project.code
+        target.project_name = data.get("projectName") or project.name
+        target.title = data["title"]
+        target.department_l1 = data.get("departmentL1")
+        target.department_l2 = data.get("departmentL2")
+        target.owner = data.get("owner")
+        target.collaborators = data.get("collaborators")
+        target.auditor = data.get("auditor")
+        target.rectification_type = data.get("rectificationType")
+        target.risk_level = data.get("risk")
+        target.completion_note = data.get("completionNote")
+        target.issue_codes_json = data.get("issueCodes") or []
+        target.due_date = _as_date(data.get("dueDate"))
+        target.completed_at = _as_date(data.get("completedAt"))
+        target.status = data.get("status") or target.status or "待开始"
+        target.urgency = data.get("urgency")
+        target.expected_direct_recovery = _decimal(data.get("expectedDirectRecovery"))
+        target.expected_cost_recovery = _decimal(data.get("expectedCostRecovery"))
+        target.actual_direct_recovery = _decimal(data.get("actualDirectRecovery"))
+        target.actual_cost_recovery = _decimal(data.get("actualCostRecovery"))
+        target.recovery_period = data.get("recoveryPeriod")
+        target.monthly_recovery = _decimal(data.get("monthlyRecovery"))
+        target.notes = data.get("notes")
+        target.raw_json = row.source_json or {}
+        db.session.flush()
+        row.target_id = target.id
+        row.status = "committed"
+        saved["rectifications"] += 1
+
+    batch.status = "committed"
+    batch.committed_by = actor_id
+    batch.committed_at = utcnow()
+    batch.context_json = {**(batch.context_json or {}), "importMode": "upsert"}
+    batch.summary_json = {**(batch.summary_json or {}), "saved": saved, "created": created, "updated": updated}
     db.session.commit()
     return batch
 

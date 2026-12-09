@@ -14,6 +14,7 @@ from app.common.response import success
 from app.common.security import current_user
 from app.extensions import db
 from app.models import BizAttachment, SupervisionCase
+from app.services.supervision_workspace import user_can_view_all_cases
 from app.models.system import utcnow
 
 
@@ -38,7 +39,7 @@ def _ensure_business_access(record: BizAttachment, write: bool = False) -> None:
         case = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == record.business_id))
         if not case:
             raise AppError("SUPERVISION_CASE_NOT_FOUND", "监察案件不存在", 404)
-        if "supervision:workspace:all" in codes:
+        if user_can_view_all_cases(user):
             return
         header = case.raw_header_json or {}
         members = {value.strip() for value in re.split(r"[,，、]", f"{case.lead or ''}、{case.assistants or ''}") if value.strip()}
@@ -61,6 +62,8 @@ def upload():
     file = request.files.get("file")
     business_type = request.form.get("businessType", "").strip()
     business_id = request.form.get("businessId", "").strip()
+    if business_type == "supervision_case":
+        raise AppError("CASE_DISPLAY_ONLY", "监察案件的正式办理在 OA 中完成，平台仅展示案件内容", 409)
     if not file or not file.filename or not business_type or not business_id:
         raise AppError("VALIDATION_ERROR", "文件、业务类型和业务编号必填", 422)
     if not SAFE_BUSINESS_TYPE.fullmatch(business_type):
@@ -127,6 +130,8 @@ def delete(attachment_id: str):
     record = db.session.get(BizAttachment, attachment_id)
     if not record or record.deleted_at:
         raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
+    if record.business_type == "supervision_case":
+        raise AppError("CASE_DISPLAY_ONLY", "监察案件的正式办理在 OA 中完成，平台仅展示案件内容", 409)
     user = current_user()
     _ensure_business_access(record, write=True)
     if record.uploader_id != user.id and "*" not in user.permission_codes:

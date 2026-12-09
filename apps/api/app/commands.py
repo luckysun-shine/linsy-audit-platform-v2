@@ -303,3 +303,107 @@ def register_commands(app: Flask) -> None:
             db.session.rollback()
             raise
         click.echo(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+
+    @app.cli.command("import-legacy-risk-types")
+    @click.option("--apply", "apply_changes", is_flag=True, help="写入 V2 风险类型库；不传时只统计旧库行数。")
+    @click.option("--refresh", is_flag=True, help="用旧库内容覆盖相同 ID 的已有记录。")
+    @click.option("--confirm", default="", help="正式写入必须传入 IMPORT_LEGACY_RISK_TYPES。")
+    def import_legacy_risk_types(apply_changes: bool, refresh: bool, confirm: str) -> None:
+        """Copy the legacy risk type library into V2. The legacy database is only read."""
+        from app.services.legacy_risk_source import legacy_risk_database_uri, read_legacy_risk_types
+        from app.services.risk_governance import RiskGovernanceService
+
+        try:
+            uri = legacy_risk_database_uri()
+            types, histories = read_legacy_risk_types(uri)
+        except Exception as error:
+            raise click.ClickException(str(error)) from error
+        summary = {
+            "legacyTypes": len(types),
+            "legacyActive": sum(bool(int(row.get("is_active") or 0)) for row in types),
+            "legacyHistory": len(histories),
+        }
+        if not apply_changes:
+            click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
+            click.echo("DRY-RUN：未写入任何数据。")
+            return
+        if confirm != "IMPORT_LEGACY_RISK_TYPES":
+            raise click.ClickException("操作被拒绝：请同时传入 --confirm IMPORT_LEGACY_RISK_TYPES")
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "system_migration"))
+        if not actor:
+            actor = SysUser(
+                username="system_migration", name="数据迁移操作员", status="disabled",
+                password_hash="", source_system="bootstrap", source_id="legacy-risk-types",
+            )
+            actor.set_password(secrets.token_urlsafe(48))
+            db.session.add(actor)
+            db.session.commit()
+        result = RiskGovernanceService(actor).copy_legacy(types, histories, refresh=refresh)
+        click.echo(json.dumps({**summary, **result}, ensure_ascii=False, indent=2))
+
+    @app.cli.command("import-personal-ledger")
+    @click.option("--file", "sqlite_path", type=click.Path(exists=True, dir_okay=False), default=r"D:\cursor_develop\personworks\audit-ai-workbench-ui\workbench-v2\data\workbench.db")
+    @click.option("--apply", "apply_changes", is_flag=True, help="写入 V2 MySQL；不传时只统计。")
+    @click.option("--refresh", is_flag=True, help="用个人工作台内容覆盖相同原编号的已有记录。")
+    @click.option("--confirm", default="", help="正式写入必须传入 IMPORT_PERSONAL_LEDGER。")
+    def import_personal_ledger_command(sqlite_path: str, apply_changes: bool, refresh: bool, confirm: str) -> None:
+        """Copy the personal monitoring ledger and data requests into V2 MySQL."""
+        from app.services.personal_ledger_import import import_personal_ledger, preview_personal_ledger
+
+        try:
+            summary = preview_personal_ledger(sqlite_path)
+        except Exception as error:
+            raise click.ClickException(f"无法读取个人工作台数据库：{error}") from error
+        if not apply_changes:
+            click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
+            click.echo("DRY-RUN：未写入任何数据。")
+            return
+        if confirm != "IMPORT_PERSONAL_LEDGER":
+            raise click.ClickException("操作被拒绝：请同时传入 --confirm IMPORT_PERSONAL_LEDGER")
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "system_migration"))
+        if not actor:
+            actor = SysUser(
+                username="system_migration", name="数据迁移操作员", status="disabled",
+                password_hash="", source_system="bootstrap", source_id="personal-ledger",
+            )
+            actor.set_password(secrets.token_urlsafe(48))
+            db.session.add(actor)
+            db.session.commit()
+        result = import_personal_ledger(sqlite_path, actor.id, refresh=refresh)
+        click.echo(json.dumps({**summary, **result}, ensure_ascii=False, indent=2))
+
+    @app.cli.command("import-monitor-project-ledger")
+    @click.option(
+        "--file", "excel_path", type=click.Path(exists=True, dir_okay=False),
+        default=str(Path(__file__).resolve().parents[1] / "fixtures" / "审监监测台账_1103.xlsx"),
+    )
+    @click.option("--apply", "apply_changes", is_flag=True, help="写入 V2 MySQL；不传时只预检。")
+    @click.option("--refresh", is_flag=True, help="用台账内容覆盖相同编号的已有记录。")
+    @click.option("--confirm", default="", help="正式写入必须传入 IMPORT_MONITOR_PROJECT_LEDGER。")
+    def import_monitor_project_ledger_command(excel_path: str, apply_changes: bool, refresh: bool, confirm: str) -> None:
+        """Initialize model project ledger from 《审监监测台账》 Excel."""
+        from app.services.monitor_project_ledger_import import (
+            import_monitor_project_ledger, preview_monitor_project_ledger,
+        )
+
+        try:
+            summary = preview_monitor_project_ledger(excel_path)
+        except Exception as error:
+            raise click.ClickException(f"无法读取审监监测台账：{error}") from error
+        if not apply_changes:
+            click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
+            click.echo("DRY-RUN：未写入任何数据。")
+            return
+        if confirm != "IMPORT_MONITOR_PROJECT_LEDGER":
+            raise click.ClickException("操作被拒绝：请同时传入 --confirm IMPORT_MONITOR_PROJECT_LEDGER")
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "system_migration"))
+        if not actor:
+            actor = SysUser(
+                username="system_migration", name="数据迁移操作员", status="disabled",
+                password_hash="", source_system="bootstrap", source_id="monitor-project-ledger",
+            )
+            actor.set_password(secrets.token_urlsafe(48))
+            db.session.add(actor)
+            db.session.commit()
+        result = import_monitor_project_ledger(excel_path, actor.id, refresh=refresh)
+        click.echo(json.dumps({**summary, **result}, ensure_ascii=False, indent=2))

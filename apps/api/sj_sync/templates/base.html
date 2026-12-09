@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}审监数据同步平台{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="{{ root }}/static/app.css">
+  <script>
+    tailwind.config = { theme: { extend: { colors: {
+      ink: "#1c211e", paper: "#f3f1ec", seal: "#1f6b54", brass: "#8a5a12", clay: "#9f3a2f", line: "#e4e0d6", mist: "#f7f6f2"
+    }}}};
+  </script>
+</head>
+<body class="antialiased">
+  <aside class="fixed inset-y-0 left-0 z-20 flex w-[232px] flex-col bg-ink text-[#e7e4dc]">
+    <div class="px-5 pb-6 pt-7">
+      <div class="text-[11px] tracking-[0.22em] text-[#9aa396]">审计监察</div>
+      <a href="{{ root }}/" class="mt-1 block text-[18px] font-semibold tracking-tight">数据同步平台</a>
+    </div>
+    <nav class="flex flex-col gap-1 px-3" aria-label="主导航">
+      <a href="{{ root }}/" class="nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm {% if active == 'index' %}bg-white/10 text-white{% else %}text-[#d5d8d1] hover:bg-white/5 hover:text-white{% endif %}" {% if active == 'index' %}aria-current="page"{% endif %}><i class="fa-solid fa-table-cells-large w-4 text-center text-[13px]"></i>工作台</a>
+      <a href="{{ root }}/connections" class="nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm {% if active == 'connections' %}bg-white/10 text-white{% else %}text-[#d5d8d1] hover:bg-white/5 hover:text-white{% endif %}" {% if active == 'connections' %}aria-current="page"{% endif %}><i class="fa-solid fa-plug w-4 text-center text-[13px]"></i>连接</a>
+      <a href="{{ root }}/extracts" class="nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm {% if active == 'extracts' or active == 'wizard' %}bg-white/10 text-white{% else %}text-[#d5d8d1] hover:bg-white/5 hover:text-white{% endif %}" {% if active == 'extracts' or active == 'wizard' %}aria-current="page"{% endif %}><i class="fa-solid fa-table-list w-4 text-center text-[13px]"></i>抽取程序</a>
+      <a href="{{ root }}/pipelines" class="nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm {% if active == 'pipelines' or active == 'pipeline_editor' %}bg-white/10 text-white{% else %}text-[#d5d8d1] hover:bg-white/5 hover:text-white{% endif %}" {% if active == 'pipelines' or active == 'pipeline_editor' %}aria-current="page"{% endif %}><i class="fa-solid fa-list-ol w-4 text-center text-[13px]"></i>流水线</a>
+      <a href="{{ root }}/runs" class="nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm {% if active == 'runs' or active == 'run' %}bg-white/10 text-white{% else %}text-[#d5d8d1] hover:bg-white/5 hover:text-white{% endif %}" {% if active == 'runs' or active == 'run' %}aria-current="page"{% endif %}><i class="fa-solid fa-clock-rotate-left w-4 text-center text-[13px]"></i>运行记录</a>
+      <a href="{{ root }}/settings" class="nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm {% if active == 'settings' %}bg-white/10 text-white{% else %}text-[#d5d8d1] hover:bg-white/5 hover:text-white{% endif %}" {% if active == 'settings' %}aria-current="page"{% endif %}><i class="fa-solid fa-sliders w-4 text-center text-[13px]"></i>设置</a>
+    </nav>
+    <div class="mx-3 mb-4 mt-auto rounded-2xl bg-white/5 px-4 py-3">
+      <div class="text-[11px] tracking-wide text-[#9aa396]">Oracle 凭证</div>
+      <div class="mt-1.5 flex items-center gap-2 text-sm">
+        <span class="h-1.5 w-1.5 rounded-full {% if oracle and oracle.status == '有效' %}bg-[#8fceba]{% elif oracle and oracle.status == '已过期' %}bg-[#e7a297]{% else %}bg-[#e2b657]{% endif %}"></span>
+        {{ oracle.status if oracle else "未配置" }}{% if oracle and oracle.expire_at %} · {{ oracle.expire_at[11:16] }}{% endif %}
+      </div>
+      <a href="{{ root }}/connections" class="mt-3 inline-flex text-xs text-[#d7ebe3] hover:underline">去更新凭证</a>
+    </div>
+  </aside>
+  <main class="ml-[232px] min-h-screen">
+    {% block body %}{% endblock %}
+  </main>
+  <script>window.SJ_SYNC_ROOT = "{{ root }}";</script>
+  <script src="{{ root }}/static/client.js"></script>
+  {% block script %}{% endblock %}
+</body>
+</html>

@@ -9,8 +9,12 @@ from app.common.errors import AppError
 from app.common.response import success
 from app.common.security import current_user, permission_required
 from app.extensions import db
-from app.models import ModelDependencyStep, ModelProject, ModelProjectRevision, ModelRunRecord, ModelSqlVersion
+from app.models import (
+    ModelDependencyStep, ModelProject, ModelProjectExecution, ModelProjectRevision,
+    ModelProjectStep, ModelRunRecord, ModelSqlVersion,
+)
 from app.models.system import utcnow
+from app.services.monitor_project_ledger_import import import_monitor_project_ledger, preview_monitor_project_ledger
 
 
 model_projects_bp = Blueprint("model_projects", __name__)
@@ -104,6 +108,10 @@ def _apply(item: ModelProject, data: dict, user_id: str) -> None:
         "inputScope": "input_scope", "outputDescription": "output_description",
         "updateOrder": "update_order", "validationRule": "validation_rule",
         "outputLocation": "output_location", "maintenanceNote": "maintenance_note",
+        "ledgerCategory": "ledger_category", "monitorCycle": "monitor_cycle",
+        "cycleNote": "cycle_note", "planDetail": "plan_detail", "codeBackup": "code_backup",
+        "codeNote": "code_note", "nextAction": "next_action", "assistant": "assistant",
+        "planPriority": "plan_priority",
     }
     for key, field in scalar_fields.items():
         if key in data:
@@ -124,10 +132,21 @@ def _apply(item: ModelProject, data: dict, user_id: str) -> None:
             if not minimum <= value <= maximum:
                 raise AppError("VALIDATION_ERROR", f"{key} 超出允许范围", 422)
             setattr(item, field, value)
+    if "progress" in data:
+        progress = int(data.get("progress") or 0)
+        if not 0 <= progress <= 100:
+            raise AppError("VALIDATION_ERROR", "项目进度必须在0到100之间", 422)
+        item.progress = progress
+    if "sortOrder" in data:
+        item.sort_order = max(0, int(data.get("sortOrder") or 0))
     if "lastRunDate" in data:
         item.last_run_at = _datetime(data["lastRunDate"])
     if "nextRunDate" in data:
         item.next_run_at = _datetime(data["nextRunDate"])
+    if "plannedOnlineDate" in data:
+        item.planned_online_at = _datetime(data["plannedOnlineDate"])
+    if "actualOnlineDate" in data:
+        item.actual_online_at = _datetime(data["actualOnlineDate"])
     if "rules" in data:
         item.rules_json = [str(value).strip() for value in (data.get("rules") or []) if str(value).strip()]
     if "parameters" in data:
@@ -146,12 +165,33 @@ def list_projects():
     keyword = (request.args.get("keyword") or "").strip()
     if status:
         statement = statement.where(ModelProject.status == status)
+    if request.args.get("category"):
+        statement = statement.where(ModelProject.ledger_category == request.args["category"])
     if keyword:
         term = f"%{keyword}%"
         statement = statement.where(db.or_(ModelProject.code.like(term), ModelProject.name.like(term),
                                            ModelProject.owner.like(term), ModelProject.business_domain.like(term)))
-    items = db.session.scalars(statement.order_by(ModelProject.updated_at.desc())).unique().all()
+    items = db.session.scalars(
+        statement.order_by(ModelProject.sort_order.asc(), ModelProject.code.asc(), ModelProject.updated_at.desc())
+    ).unique().all()
     return success([item.to_dict() for item in items])
+
+
+@model_projects_bp.post("/import")
+@permission_required("models:project:write")
+def import_projects():
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        raise AppError("VALIDATION_ERROR", "请选择审监监测项目总台账 Excel 文件", 422)
+    refresh = str(request.form.get("refresh") or "").lower() in {"1", "true", "yes"}
+    preview_only = str(request.form.get("preview") or "").lower() in {"1", "true", "yes"}
+    if preview_only:
+        return success(preview_monitor_project_ledger(upload.stream), "审监监测台账预检完成")
+    user = current_user()
+    report = import_monitor_project_ledger(upload.stream, user.id, refresh=refresh)
+    write_operation(user.id, "import", "model_project", None, report)
+    db.session.commit()
+    return success(report, "审监监测台账已导入")
 
 
 @model_projects_bp.post("")
@@ -263,3 +303,116 @@ def update_run(project_id: str, run_id: str):
     write_operation(user.id, "update_run", "model_project", item.id, {"runCode": row.run_code, "status": status})
     db.session.commit()
     return success(row.to_dict(), "运行记录已更新")
+
+
+@model_projects_bp.post("/<project_id>/steps")
+@permission_required("models:project:write")
+def add_step(project_id: str):
+    item = _project(project_id)
+    data = request.get_json(silent=True) or {}
+    title = _text(data, "title")
+    if not title:
+        raise AppError("VALIDATION_ERROR", "请填写更新步骤名称", 422)
+    row = ModelProjectStep(
+        project=item, title=title[:200], detail=str(data.get("detail") or ""),
+        status="done" if data.get("status") == "done" else "pending",
+        sort_order=max((step.sort_order for step in item.steps), default=0) + 1,
+        done_at=utcnow() if data.get("status") == "done" else None,
+    )
+    db.session.add(row)
+    db.session.commit()
+    return success(item.to_dict(), "更新步骤已添加", 201)
+
+
+@model_projects_bp.put("/<project_id>/steps/<step_id>")
+@permission_required("models:project:write")
+def update_step(project_id: str, step_id: str):
+    item = _project(project_id)
+    row = db.session.get(ModelProjectStep, step_id)
+    if not row or row.project_id != item.id:
+        raise AppError("NOT_FOUND", "更新步骤不存在", 404)
+    data = request.get_json(silent=True) or {}
+    if "title" in data:
+        row.title = _text(data, "title") or row.title
+    if "detail" in data:
+        row.detail = str(data.get("detail") or "")
+    if "status" in data:
+        row.status = "done" if data.get("status") == "done" else "pending"
+        row.done_at = utcnow() if row.status == "done" else None
+    db.session.commit()
+    return success(item.to_dict(), "更新步骤已保存")
+
+
+@model_projects_bp.post("/<project_id>/executions")
+@permission_required("models:project:write")
+def add_execution(project_id: str):
+    item = _project(project_id)
+    data = request.get_json(silent=True) or {}
+    result = _text(data, "result", "success")
+    if result not in {"success", "partial", "failed"}:
+        raise AppError("VALIDATION_ERROR", "执行结果无效", 422)
+    row = ModelProjectExecution(
+        project=item, executed_at=_datetime(data.get("executedAt")) or utcnow(), result=result,
+        summary=str(data.get("summary") or ""), evidence_note=str(data.get("evidenceNote") or ""),
+    )
+    db.session.add(row)
+    db.session.commit()
+    return success(item.to_dict(), "执行记录已添加", 201)
+
+
+def _sql_script(item: ModelProject, script_id: str) -> ModelSqlVersion:
+    row = db.session.get(ModelSqlVersion, script_id)
+    if not row or row.project_id != item.id:
+        raise AppError("NOT_FOUND", "SQL 记录不存在", 404)
+    return row
+
+
+def _script_title(data: dict) -> str:
+    title = _text(data, "title")
+    if not title:
+        raise AppError("VALIDATION_ERROR", "请填写 SQL 名称", 422)
+    return title[:200]
+
+
+@model_projects_bp.post("/<project_id>/sql-scripts")
+@permission_required("models:project:write")
+def add_sql_script(project_id: str):
+    user, item = current_user(), _project(project_id)
+    data = request.get_json(silent=True) or {}
+    title = _script_title(data)
+    version_no = max((row.version_no for row in item.sql_versions), default=0) + 1
+    item.sql_versions.append(ModelSqlVersion(
+        version_no=version_no, title=title, sql_code=str(data.get("sqlCode") or ""),
+        change_note=title, created_by=user.id,
+    ))
+    write_operation(user.id, "add_sql_script", "model_project", item.id, {"title": title})
+    db.session.commit()
+    return success(item.to_dict(), "SQL 记录已添加", 201)
+
+
+@model_projects_bp.put("/<project_id>/sql-scripts/<script_id>")
+@permission_required("models:project:write")
+def update_sql_script(project_id: str, script_id: str):
+    user, item = current_user(), _project(project_id)
+    row = _sql_script(item, script_id)
+    data = request.get_json(silent=True) or {}
+    if "title" in data:
+        row.title = _script_title(data)
+        row.change_note = row.title
+    if "sqlCode" in data:
+        row.sql_code = str(data.get("sqlCode") or "")
+    write_operation(user.id, "update_sql_script", "model_project", item.id, {"scriptId": row.id, "title": row.title})
+    db.session.commit()
+    return success(item.to_dict(), "SQL 记录已保存")
+
+
+@model_projects_bp.delete("/<project_id>/sql-scripts/<script_id>")
+@permission_required("models:project:write")
+def delete_sql_script(project_id: str, script_id: str):
+    user, item = current_user(), _project(project_id)
+    row = _sql_script(item, script_id)
+    db.session.execute(db.update(ModelRunRecord).where(ModelRunRecord.sql_version_id == row.id).values(sql_version_id=None))
+    db.session.delete(row)
+    write_operation(user.id, "delete_sql_script", "model_project", item.id, {"scriptId": script_id})
+    db.session.commit()
+    return success(item.to_dict(), "SQL 记录已删除")

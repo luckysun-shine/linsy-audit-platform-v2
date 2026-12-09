@@ -13,7 +13,8 @@ from app.models.management import (
 )
 from app.models.weekly import WeeklyAnalysisRevision, WeeklyMailSetting, WeeklyReport, WeeklySyncBatch
 from app.models.model_registry import (
-    ModelDependencyStep, ModelProject, ModelProjectRevision, ModelRunRecord, ModelSqlVersion,
+    ModelDependencyStep, ModelProject, ModelProjectExecution, ModelProjectRevision, ModelProjectStep,
+    ModelRunRecord, ModelSqlVersion,
 )
 from app.models.data_requirements import DataRequirement, DataRequirementDelivery, DataRequirementRevision
 from app.models.audit_supervision import (
@@ -21,6 +22,7 @@ from app.models.audit_supervision import (
     SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
     SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
 )
+from app.models.risk_library import RiskType, RiskTypeHistory
 
 __all__ = [
     "BizAttachment", "BizOperationLog", "PositionRiskDimension", "PositionRiskRule", "PositionRiskVersion",
@@ -30,9 +32,11 @@ __all__ = [
     "ManagementConsultation", "ManagementMetric", "ManagementMetricMonthValue", "ManagementWorkDetail",
     "ManagementMonthlyPlan", "ManagementPlanProgress",
     "WeeklyAnalysisRevision", "WeeklyMailSetting", "WeeklyReport", "WeeklySyncBatch",
-    "ModelDependencyStep", "ModelProject", "ModelProjectRevision", "ModelRunRecord", "ModelSqlVersion",
+    "ModelDependencyStep", "ModelProject", "ModelProjectExecution", "ModelProjectRevision", "ModelProjectStep",
+    "ModelRunRecord", "ModelSqlVersion",
     "DataRequirement", "DataRequirementDelivery", "DataRequirementRevision",
     "AuditProject", "AuditIssue", "AuditRectification", "AuditRectificationProgress", "AuditRecovery",
     "SupervisionCase", "SupervisionCaseDocument", "SupervisionCaseObject", "SupervisionCasePenalty",
     "SupervisionCaseRisk", "SupervisionCaseTimeline", "SupervisionClue", "SupervisionVisit",
+    "RiskType", "RiskTypeHistory",
 ]

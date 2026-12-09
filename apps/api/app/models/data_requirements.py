@@ -24,13 +24,16 @@ class DataRequirement(TimestampMixin, db.Model):
     acceptance_note = db.Column(db.Text, nullable=False, default="")
     block_reason = db.Column(db.Text, nullable=False, default="")
     progress = db.Column(db.Integer, nullable=False, default=0)
+    project_id = db.Column(db.String(36), db.ForeignKey("v2_model_project.id", ondelete="SET NULL"), index=True)
+    project_name = db.Column(db.String(255), nullable=False, default="")
+    legacy_id = db.Column(db.String(80), unique=True)
     version = db.Column(db.Integer, nullable=False, default=1)
     created_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
     updated_by = db.Column(db.String(36), db.ForeignKey("v2_sys_user.id"), nullable=False)
     deleted_at = db.Column(db.DateTime)
 
-    deliveries = db.relationship("DataRequirementDelivery", back_populates="requirement", cascade="all, delete-orphan", lazy="selectin")
-    revisions = db.relationship("DataRequirementRevision", back_populates="requirement", cascade="all, delete-orphan", lazy="selectin")
+    deliveries = db.relationship("DataRequirementDelivery", back_populates="requirement", cascade="all, delete-orphan", lazy="select")
+    revisions = db.relationship("DataRequirementRevision", back_populates="requirement", cascade="all, delete-orphan", lazy="select")
 
     def to_dict(self, include_detail: bool = True) -> dict:
         data = {
@@ -41,13 +44,12 @@ class DataRequirement(TimestampMixin, db.Model):
             "expectedDate": self.expected_date.isoformat() if self.expected_date else "",
             "completedDate": self.completed_date.isoformat() if self.completed_date else "",
             "progress": self.progress, "version": self.version, "updatedAt": self.updated_at.isoformat(),
+            "projectId": self.project_id or "", "projectName": self.project_name or "",
+            "deliveryResult": self.delivery_result or "", "acceptanceNote": self.acceptance_note or "",
+            "blockReason": self.block_reason or "",
+            "sql": self.current_sql if include_detail else "",
+            "deliveries": [row.to_dict() for row in sorted(self.deliveries, key=lambda row: row.sequence_no)] if include_detail else [],
         }
-        if include_detail:
-            data.update({
-                "sql": self.current_sql, "deliveryResult": self.delivery_result,
-                "acceptanceNote": self.acceptance_note, "blockReason": self.block_reason,
-                "deliveries": [row.to_dict() for row in sorted(self.deliveries, key=lambda row: row.sequence_no)],
-            })
         return data
 
 

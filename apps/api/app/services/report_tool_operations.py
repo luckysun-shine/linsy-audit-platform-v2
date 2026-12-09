@@ -37,6 +37,7 @@ TOOLS = [
     {"id": "ps", "name": "图片 PS 篡改验证", "path": "/tools/ps-check", "category": "图像取证", "subscribed": True, "status": "available", "quota": {"daily": 200, "used": 46, "remaining": 154}, "retentionDays": 7, "inputModes": ["image", "folder"]},
     {"id": "competitor", "name": "门店周边竞品分析", "path": "/tools/competitor-analysis", "category": "经营分析", "subscribed": False, "status": "available", "quota": {"daily": 500, "used": 72, "remaining": 428}, "retentionDays": 14, "inputModes": ["xlsx", "csv"]},
     {"id": "invoice", "name": "发票真伪与红冲查验", "path": "/tools/invoice-red-check", "category": "数据核验", "subscribed": False, "status": "available", "quota": {"daily": 1000, "used": 326, "remaining": 674}, "retentionDays": 30, "inputModes": ["image", "pdf", "folder"]},
+    {"id": "excel", "name": "Excel 表格整合/拆分", "path": "/tools/excel", "category": "数据整理", "subscribed": False, "status": "available", "quota": {"daily": 200, "used": 0, "remaining": 200}, "retentionDays": 7, "inputModes": ["xlsx", "csv"]},
 ]
 
 TOOL_TASKS = [

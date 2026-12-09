@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}流水线 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto flex max-w-6xl items-end justify-between px-8 py-5">
+    <h1 class="text-[28px] font-semibold">按顺序执行的任务</h1>
+    <a href="{{ root }}/pipelines/new" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">新建流水线</a>
+  </div>
+</header>
+<div class="mx-auto max-w-6xl px-8 py-8">
+  <div class="rounded-3xl border border-line bg-white">
+    <table class="w-full text-sm">
+      <thead><tr class="text-left text-xs text-[#6f6b63]"><th class="px-6 py-3 font-medium">流水线</th><th class="px-3 py-3 font-medium">步骤</th><th class="px-3 py-3 font-medium">调度</th><th class="px-3 py-3 font-medium">下次运行</th><th class="px-3 py-3 font-medium">最近结果</th><th class="px-3 py-3 font-medium">状态</th><th class="px-6 py-3 text-right font-medium">操作</th></tr></thead>
+      <tbody id="rows">
+        {% for item in pipelines %}
+        <tr class="border-t border-line hover:bg-mist">
+          <td class="px-6 py-4"><a class="font-medium hover:underline" href="{{ root }}/pipelines/{{ item.id }}">{{ item.name }}</a></td>
+          <td class="px-3 py-4">{{ item.step_count }}</td>
+          <td class="px-3 py-4">{{ item.schedule_label }}</td>
+          <td class="px-3 py-4">{{ item.next_run }}</td>
+          <td class="px-3 py-4">{{ item.last_status }}</td>
+          <td class="px-3 py-4"><button type="button" class="switch {{ 'on' if item.enabled else '' }}" data-enable="{{ item.id }}" data-on="{{ item.enabled }}"><i></i>{{ "启用" if item.enabled else "停用" }}</button></td>
+          <td class="px-6 py-4 text-right"><details class="row-menu"><summary>操作</summary><div class="menu-pop">
+            <a class="block rounded-xl px-3 py-2 hover:bg-mist" href="{{ root }}/pipelines/{{ item.id }}">编辑</a>
+            <button type="button" data-copy="{{ item.id }}">复制</button>
+            <button type="button" data-run="{{ item.id }}" data-name="{{ item.name }}">立即运行</button>
+            <button type="button" class="danger" data-del="{{ item.id }}" data-name="{{ item.name }}">删除</button>
+          </div></details></td>
+        </tr>
+        {% else %}
+        <tr><td class="px-6 py-10 text-[#6f6b63]" colspan="7">还没有流水线。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div id="run-modal" class="modal-bg fixed inset-0 z-40 hidden items-center justify-center p-6"><div class="w-full max-w-md rounded-3xl bg-white p-6"><h3 class="text-lg font-semibold">立即运行</h3><p id="run-copy" class="mt-2 text-sm leading-6 text-[#4e4b45]"></p><label class="mt-4 block text-sm">本次业务日期<input id="biz-date" type="date" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2"></label><div class="mt-6 flex justify-end gap-3"><button type="button" data-close-modal="run-modal" class="btn rounded-full border border-line px-4 py-2 text-sm">取消</button><button id="confirm-run" type="button" class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">开始执行</button></div></div></div>
+{% endblock %}
+{% block script %}
+<script>
+document.getElementById("biz-date").value = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+let pending = null;
+document.getElementById("rows").onclick = async (event) => {
+  const enable = event.target.closest("[data-enable]");
+  const copy = event.target.closest("[data-copy]");
+  const run = event.target.closest("[data-run]");
+  const del = event.target.closest("[data-del]");
+  if (enable) {
+    await api(`{{ root }}/api/pipelines/${enable.dataset.enable}/enabled`, { method: "POST", body: JSON.stringify({ enabled: enable.dataset.on !== "1" }) });
+    location.reload();
+  }
+  if (copy) { await api(`{{ root }}/api/pipelines/${copy.dataset.copy}/copy`, { method: "POST", body: "{}" }); location.reload(); }
+  if (run) { pending = run.dataset.run; document.getElementById("run-copy").textContent = `「${run.dataset.name}」会按保存的顺序执行。前一步失败，后面的步骤不执行。`; openModal("run-modal"); }
+  if (del && confirm(`删除「${del.dataset.name}」后，历史运行记录仍保留。已经写入 MySQL 的数据也不会清掉。`)) {
+    await api(`{{ root }}/api/pipelines/${del.dataset.del}`, { method: "DELETE" });
+    location.reload();
+  }
+};
+document.getElementById("confirm-run").onclick = async () => {
+  try {
+    const data = await api(`{{ root }}/api/pipelines/${pending}/run`, { method: "POST", body: JSON.stringify({ biz_date: document.getElementById("biz-date").value }) });
+    location.href = `{{ root }}/runs/${data.id}`;
+  } catch (error) { toast(error.message); }
+};
+</script>
+{% endblock %}

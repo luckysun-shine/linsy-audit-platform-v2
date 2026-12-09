@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}连接 · 审监数据同步平台{% endblock %}
+{% block body %}
+<header class="sticky top-0 z-10 border-b border-line/80 bg-[#f3f1ec]/85 backdrop-blur-xl">
+  <div class="mx-auto max-w-6xl px-8 py-5">
+    <h1 class="text-[28px] font-semibold tracking-tight">登记当次库连接</h1>
+    <p class="mt-2 max-w-2xl text-sm leading-6 text-[#4e4b45]">Oracle 使用 JumpServer 发给 DBeaver 的主机、端口、服务名和临时账号。平台只保存这些连接信息，不保存堡垒机网站密码。</p>
+  </div>
+</header>
+<div class="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-8 py-8">
+  <form id="oracle-form" class="rounded-3xl border border-line bg-white p-6">
+    <div class="flex items-start justify-between"><div><h2 class="text-lg font-semibold">生产 Oracle</h2><p class="mt-1 text-sm text-[#6f6b63]">只读。失效时间一到，抽取不再发起。</p></div><span class="rounded-full bg-mist px-2.5 py-1 text-xs">{{ oracle.status if oracle else "未配置" }}</span></div>
+    <div class="mt-6 grid grid-cols-2 gap-4 text-sm">
+      <label class="col-span-2">连接名称<input name="name" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2" value="{{ oracle.name if oracle else '生产 Oracle' }}"></label>
+      <label class="col-span-2">JumpServer 网站地址（仅备忘）<input name="jumpserver_url" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2" value="{{ oracle.jumpserver_url if oracle and oracle.jumpserver_url else '' }}"></label>
+      <label>主机<input name="host" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ oracle.host if oracle else '' }}"></label>
+      <label>端口<input name="port" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ oracle.port if oracle else '' }}"></label>
+      <label>标识类型<select name="ident_type" class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2"><option value="service" {% if not oracle or oracle.ident_type != 'sid' %}selected{% endif %}>服务名</option><option value="sid" {% if oracle and oracle.ident_type == 'sid' %}selected{% endif %}>SID</option></select></label>
+      <label>服务名或 SID<input name="service_name" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ oracle.service_name if oracle else '' }}"></label>
+      <label>用户名<input name="username" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ oracle.username if oracle else '' }}"></label>
+      <label>密码<input name="password" type="password" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2" placeholder="{{ '已保存，留空表示不修改' if oracle and oracle.password_set else '' }}"></label>
+      <label>失效时间<input name="expire_at" type="datetime-local" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2" value="{{ oracle.expire_at if oracle and oracle.expire_at else '' }}"></label>
+      <label class="col-span-2">JDBC 驱动<span class="mt-1 block text-xs leading-5 text-[#6f6b63]">留空时使用本机 DBeaver 的 ojdbc。这条堡垒机连接和 DBeaver 一样走 JDBC，不走 Navicat 的 OCI。</span><input name="client_lib" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ oracle.client_lib if oracle and oracle.client_lib else '' }}" placeholder="留空即可，或填写 ojdbc.jar 的完整路径"></label>
+      <label>备注<input name="note" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2" value="{{ oracle.note if oracle and oracle.note else '' }}"></label>
+    </div>
+    <p id="oracle-result" class="mt-4 hidden rounded-2xl bg-mist px-4 py-3 text-sm"></p>
+    <div class="mt-4 flex gap-3"><button type="button" id="test-oracle" class="btn rounded-full border border-line px-4 py-2 text-sm">测试连接</button><button class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">保存凭证</button></div>
+  </form>
+  <form id="mysql-form" class="rounded-3xl border border-line bg-white p-6">
+    <div class="flex items-start justify-between"><div><h2 class="text-lg font-semibold">本地 MySQL</h2><p class="mt-1 text-sm text-[#6f6b63]">暂存表和存储过程都走这条连接。</p></div><span class="rounded-full bg-mist px-2.5 py-1 text-xs">{{ mysql.status if mysql else "未配置" }}</span></div>
+    <div class="mt-6 grid grid-cols-2 gap-4 text-sm">
+      <label>主机<input name="host" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ mysql.host if mysql else '127.0.0.1' }}"></label>
+      <label>端口<input name="port" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ mysql.port if mysql else 3306 }}"></label>
+      <label>用户名<input name="username" required class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ mysql.username if mysql else 'root' }}"></label>
+      <label>密码<input name="password" type="password" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2" placeholder="{{ '已保存，留空表示不修改' if mysql and mysql.password_set else '' }}"></label>
+      <label class="col-span-2">默认数据库<input name="service_name" class="mt-1.5 w-full rounded-xl border border-line px-3 py-2 font-mono text-[13px]" value="{{ mysql.service_name if mysql and mysql.service_name else 'sj_stg' }}"></label>
+    </div>
+    <p id="mysql-result" class="mt-4 hidden rounded-2xl bg-mist px-4 py-3 text-sm"></p>
+    <div class="mt-4 flex gap-3"><button type="button" id="test-mysql" class="btn rounded-full border border-line px-4 py-2 text-sm">测试连接</button><button class="btn rounded-full bg-seal px-4 py-2 text-sm text-white">保存连接</button></div>
+  </form>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+function readForm(id) {
+  const data = Object.fromEntries(new FormData(document.getElementById(id)));
+  if (!data.password) delete data.password;
+  return data;
+}
+function show(id, ok, message) {
+  const el = document.getElementById(id);
+  el.textContent = message;
+  el.classList.remove("hidden");
+  el.classList.toggle("text-seal", ok);
+  el.classList.toggle("text-clay", !ok);
+}
+async function test(kind, formId, resultId) {
+  const button = document.getElementById(kind === "oracle" ? "test-oracle" : "test-mysql");
+  button.disabled = true;
+  show(resultId, true, kind === "oracle" ? "正在确认只读会话" : "正在登录本地库");
+  try {
+    const data = await api(`{{ root }}/api/connections/${kind}/test`, { method: "POST", body: JSON.stringify(readForm(formId)) });
+    show(resultId, data.ok, data.message);
+  } catch (error) {
+    show(resultId, false, error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+document.getElementById("test-oracle").onclick = () => test("oracle", "oracle-form", "oracle-result");
+document.getElementById("test-mysql").onclick = () => test("mysql", "mysql-form", "mysql-result");
+document.getElementById("oracle-form").onsubmit = async (event) => {
+  event.preventDefault();
+  try { await api("{{ root }}/api/connections/oracle", { method: "POST", body: JSON.stringify(readForm("oracle-form")) }); toast("Oracle 凭证已保存"); location.reload(); }
+  catch (error) { show("oracle-result", false, error.message); }
+};
+document.getElementById("mysql-form").onsubmit = async (event) => {
+  event.preventDefault();
+  try { await api("{{ root }}/api/connections/mysql", { method: "POST", body: JSON.stringify(readForm("mysql-form")) }); toast("MySQL 连接已保存"); location.reload(); }
+  catch (error) { show("mysql-result", false, error.message); }
+};
+</script>
+{% endblock %}
