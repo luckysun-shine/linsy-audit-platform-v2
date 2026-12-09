@@ -13,6 +13,7 @@ export interface RiskTypeRecord {
   updatedAt: string
   status: 'active' | 'disabled'
   referenceCount: number
+  historyId?: number
 }
 
 export interface RiskIndicator { code:string; name:string; dimension:string; weight:number; threshold:number; enabled:boolean }
@@ -29,14 +30,17 @@ export interface CoverageWorkspace {
   cases:Array<Record<string,unknown>>
   rectifications:Array<Record<string,unknown>>
 }
-export interface RiskGovernanceWorkspace {source:string;migrationPending:boolean;persisted:false;taxonomy:RiskTypeRecord[];taxonomyHistory:Record<number,RiskTypeRecord[]>;configs:Record<'partner'|'employee'|'position',RiskConfig>;assessmentTasks:AssessmentTask[];coverage:CoverageWorkspace}
+export interface RiskGovernanceWorkspace {source:string;migrationPending:boolean;persisted:boolean;taxonomyPersisted:boolean;taxonomy:RiskTypeRecord[];taxonomyHistory:Record<number,RiskTypeRecord[]>;configs:Record<'partner'|'employee'|'position',RiskConfig>;assessmentTasks:AssessmentTask[];coverage:CoverageWorkspace}
 interface Envelope<T>{code:string;message:string;data:T}
 
 export const riskGovernanceRepository={
-  workspace:()=>request.get<unknown,Envelope<RiskGovernanceWorkspace>>('/v2/risk-governance/workspace',{silentError:true} as any),
-  upsertTaxonomy:(data:Partial<RiskTypeRecord>)=>request.post<unknown,Envelope<{persisted:false;record:RiskTypeRecord;previous:RiskTypeRecord|null}>>('/v2/risk-governance/taxonomy/validate',data),
-  disableTaxonomy:(id:number,data:{reason:string;action:'disable'|'delete'})=>request.post<unknown,Envelope<{persisted:false;record:RiskTypeRecord}>>(`/v2/risk-governance/taxonomy/${id}/disable`,data),
-  rollbackTaxonomy:(id:number,targetVersion:number)=>request.post<unknown,Envelope<{persisted:false;record:RiskTypeRecord}>>(`/v2/risk-governance/taxonomy/${id}/rollback`,{targetVersion}),
+  workspace:()=>request.get<unknown,Envelope<RiskGovernanceWorkspace>>('/v2/risk-governance/workspace'),
+  upsertTaxonomy:(data:Partial<RiskTypeRecord>)=>request.post<unknown,Envelope<{persisted:boolean;record:RiskTypeRecord;previous:RiskTypeRecord|null}>>('/v2/risk-governance/taxonomy/validate',data),
+  disableTaxonomy:(id:number,data:{reason:string;action:'disable'|'delete'})=>request.post<unknown,Envelope<{persisted:boolean;record:RiskTypeRecord}>>(`/v2/risk-governance/taxonomy/${id}/disable`,data),
+  rollbackTaxonomy:(id:number,targetVersion:number,historyId?:number)=>request.post<unknown,Envelope<{persisted:boolean;record:RiskTypeRecord}>>(`/v2/risk-governance/taxonomy/${id}/rollback`,{targetVersion,historyId}),
+  taxonomyHistory:(id:number)=>request.get<unknown,Envelope<{persisted:boolean;current:RiskTypeRecord;items:RiskTypeRecord[]}>>(`/v2/risk-governance/taxonomy/${id}/history`),
+  downloadTaxonomyTemplate:()=>request.get<unknown,Blob>('/v2/risk-governance/taxonomy/template',{responseType:'blob'} as any),
+  importTaxonomy:(file:File)=>{const body=new FormData();body.append('file',file);return request.post<unknown,Envelope<{persisted:boolean;created:number;updated:number;failed:number;errors:string[]}>>('/v2/risk-governance/taxonomy/import',body)},
   validateConfig:(subject:'partner'|'employee'|'position',data:Partial<RiskConfig>)=>request.post<unknown,Envelope<{persisted:false;valid:true;summary:Record<string,unknown>}>>(`/v2/risk-governance/configs/${subject}/validate`,data),
   simulateConfig:(subject:'partner'|'employee'|'position',data:Partial<RiskConfig>&{samples?:Array<Record<string,unknown>>})=>request.post<unknown,Envelope<{persisted:false;sampleCount:number;distribution:Record<'high'|'medium'|'low',number>;results:Array<{code:string;score:number;level:string}>}>>(`/v2/risk-governance/configs/${subject}/simulate`,data),
   publishConfig:(subject:'partner'|'employee'|'position',data:Partial<RiskConfig>&{versionCode:string;publishNote:string})=>request.post<unknown,Envelope<{persisted:false;record:RiskConfig}>>(`/v2/risk-governance/configs/${subject}/publish`,data),

@@ -28,9 +28,13 @@
 
         <section class="catalog-card">
           <header class="catalog-tools">
-            <label><el-icon><Search /></el-icon><input v-model="keyword" placeholder="搜索报表名称、说明、负责人或数据源" /></label>
+            <el-input v-model="keyword" clearable :prefix-icon="Search" placeholder="搜索报表名称、说明、负责人或数据源" style="flex: 1; min-width: 240px" />
             <div><button v-for="item in categories" :key="item.value" type="button" :class="{active:category===item.value}" @click="category=item.value">{{ item.label }}<b>{{ item.count }}</b></button></div>
-            <select v-model="sortBy"><option value="default">默认排序</option><option value="recent">最近使用</option><option value="name">按名称</option></select>
+            <el-select v-model="sortBy" filterable placeholder="排序方式" style="width: 130px">
+              <el-option value="default" label="默认排序" />
+              <el-option value="recent" label="最近使用" />
+              <el-option value="name" label="按名称" />
+            </el-select>
           </header>
           <div class="report-grid">
             <article v-for="report in filteredReports" :key="report.id" :class="['report-card',categoryClass(report.category)]">
@@ -68,15 +72,56 @@
 
       <section class="query-panel">
         <header><div><h2>查询条件</h2><p>设置条件后查询预览，导出任务会保留本次筛选条件。</p></div><button type="button" @click="resetQuery">重置条件</button></header>
-        <div class="query-grid"><label v-for="field in selectedReport.filters" :key="field"><span>{{ field }}</span><select v-if="field.includes('部门')||field.includes('渠道')||field.includes('状态')" v-model="query[field]"><option value="">全部</option><option v-for="option in filterOptions(field)" :key="option" :value="option">{{ option }}</option></select><input v-else-if="field.includes('日期')||field.includes('月份')" v-model="query[field]" :type="field.includes('月份')?'month':'date'" /><input v-else v-model="query[field]" :placeholder="`请输入${field}`" /></label></div>
+        <div class="query-grid">
+          <label v-for="field in selectedReport.filters" :key="field">
+            <span>{{ field }}</span>
+            <el-select
+              v-if="field.includes('部门')||field.includes('渠道')||field.includes('状态')"
+              v-model="query[field]"
+              filterable
+              clearable
+              value-on-clear=""
+              placeholder="全部"
+              style="width: 100%"
+            >
+              <el-option value="" label="全部" />
+              <el-option v-for="option in filterOptions(field)" :key="option" :value="option" :label="option" />
+            </el-select>
+            <el-date-picker
+              v-else-if="field.includes('日期')||field.includes('月份')"
+              v-model="query[field]"
+              :type="field.includes('月份') ? 'month' : 'date'"
+              :value-format="field.includes('月份') ? 'YYYY-MM' : 'YYYY-MM-DD'"
+              :placeholder="`选择${field}`"
+              clearable
+              style="width: 100%"
+            />
+            <el-input v-else v-model="query[field]" clearable :placeholder="`请输入${field}`" />
+          </label>
+        </div>
         <footer><span>预计查询 {{ selectedReport.estimateRows.toLocaleString() }} 条数据</span><button type="button" @click="runQuery">{{ querying?'正在查询…':'查询预览' }}</button></footer>
       </section>
 
       <template v-if="analysisMode">
         <section class="analysis-panel">
-          <div class="analysis-title"><div><h2>{{ selectedReport.title }}分析</h2><p>风险趋势、结构分布与重点对象下钻</p></div><select><option>最近6个月</option><option>本年度</option></select></div>
+          <div class="analysis-title">
+            <div><h2>{{ selectedReport.title }}分析</h2><p>风险趋势、结构分布与重点对象下钻</p></div>
+            <el-select v-model="analysisPeriod" filterable style="width: 140px">
+              <el-option value="6m" label="最近6个月" />
+              <el-option value="year" label="本年度" />
+            </el-select>
+          </div>
           <div class="kpi-grid"><article v-for="(kpi,index) in selectedReport.kpis" :key="kpi.label"><span>{{ kpi.label }}</span><strong>{{ kpi.value }}</strong><small :class="{down:index%2===0}">{{ index%2===0?'↓ 8.4%':'↑ 3.2%' }} 环比</small></article></div>
-          <div class="chart-grid"><article><header><h3>风险趋势</h3><span>近6个月</span></header><div class="line-chart"><svg viewBox="0 0 600 190" preserveAspectRatio="none"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3AEFD0" stop-opacity=".28"/><stop offset="1" stop-color="#3AEFD0" stop-opacity="0"/></linearGradient></defs><path d="M10,145 C80,120 100,130 150,95 S240,125 300,75 S400,100 455,48 S540,68 590,30 L590,180 L10,180 Z" fill="url(#area)"/><path d="M10,145 C80,120 100,130 150,95 S240,125 300,75 S400,100 455,48 S540,68 590,30" fill="none" stroke="#00a98f" stroke-width="3"/></svg><div><span>6月</span><span>7月</span><span>8月</span><span>9月</span><span>10月</span><span>11月</span></div></div></article><article><header><h3>风险分布</h3><span>按业务分类</span></header><div class="bar-chart"><div v-for="bar in analysisBars" :key="bar.label"><span>{{ bar.label }}</span><div><i :style="{width:`${bar.value}%`}"></i></div><strong>{{ bar.count }}</strong></div></div></article></div>
+          <div class="chart-grid">
+            <article>
+              <header><h3>风险趋势</h3><span>{{ analysisPeriod === 'year' ? '本年度' : '近6个月' }}</span></header>
+              <AppEChart :option="reportTrendOption" height="220px" />
+            </article>
+            <article>
+              <header><h3>风险分布</h3><span>按业务分类</span></header>
+              <AppEChart :option="reportBarOption" height="220px" />
+            </article>
+          </div>
         </section>
       </template>
 
@@ -93,8 +138,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CircleCheck, Search } from '@element-plus/icons-vue'
+import AppEChart from '@/components/charts/AppEChart.vue'
 import { usePersistentSelection } from '@/composables/usePersistentSelection'
 import { reportToolOperationsRepository, type OperationTask, type ReportWorkspace } from '@/api/reportToolOperations'
+import type { EChartsCoreOption } from 'echarts/core'
 
 interface Kpi {label:string;value:string}
 interface ReportDefinition {id:string;title:string;description:string;category:string;icon:string;source:string;frequency:string;owner:string;enabled:boolean;hasAnalysis:boolean;filters:string[];columns:string[];estimateRows:number;kpis:Kpi[]}
@@ -133,7 +180,94 @@ const categories=computed(()=>[{label:'全部报表',value:'all',count:reports.l
 const filteredReports=computed(()=>{let list=reports.filter(item=>(category.value==='all'||item.category===category.value)&&(!keyword.value||`${item.title}${item.description}${item.owner}${item.source}`.toLowerCase().includes(keyword.value.toLowerCase())));if(sortBy.value==='name')list=[...list].sort((a,b)=>a.title.localeCompare(b.title));return list})
 const filteredRecords=computed(()=>records.value.filter(item=>(recordStatus.value==='all'||item.status===recordStatus.value)&&(!recordKeyword.value||`${item.name}${item.operator}`.includes(recordKeyword.value))))
 const previewRows=computed(()=>sampleRows(selectedReport.value))
-const analysisBars=[{label:'高风险',value:82,count:128},{label:'中风险',value:63,count:96},{label:'低风险',value:45,count:68},{label:'待复核',value:28,count:42}]
+const analysisPeriod=ref<'6m'|'year'>('6m')
+const analysisBars=[{label:'高风险',value:82,count:128,color:'#e05a61'},{label:'中风险',value:63,count:96,color:'#e5a041'},{label:'低风险',value:45,count:68,color:'#00586D'},{label:'待复核',value:28,count:42,color:'#1bb8a0'}]
+const reportTrendOption = computed<EChartsCoreOption>(() => {
+  const labels = analysisPeriod.value === 'year'
+    ? ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+    : ['6月', '7月', '8月', '9月', '10月', '11月']
+  const values = analysisPeriod.value === 'year'
+    ? [28, 34, 31, 46, 52, 48, 56, 62, 58, 74, 82, 76]
+    : [48, 56, 62, 58, 74, 82]
+  return {
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(15, 29, 34, 0.94)',
+      borderColor: 'rgba(58, 239, 208, 0.25)',
+      textStyle: { color: '#ffffff', fontSize: 12 },
+    },
+    grid: { left: 10, right: 14, top: 18, bottom: 8, containLabel: true },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: labels,
+      axisLine: { lineStyle: { color: '#dce6e4' } },
+      axisTick: { show: false },
+      axisLabel: { color: '#5b6f75', fontSize: 12 },
+    },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: '#edf3f2', type: 'dashed' } },
+      axisLabel: { color: '#7a8e94', fontSize: 12 },
+    },
+    series: [
+      {
+        name: '风险预警数',
+        type: 'line',
+        smooth: true,
+        symbolSize: 7,
+        itemStyle: { color: '#00586D' },
+        lineStyle: { width: 3, color: '#00a98f' },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(58, 239, 208, 0.32)' },
+              { offset: 1, color: 'rgba(58, 239, 208, 0.02)' },
+            ],
+          },
+        },
+        data: values,
+      },
+    ],
+  }
+})
+const reportBarOption = computed<EChartsCoreOption>(() => ({
+  tooltip: {
+    trigger: 'axis',
+    axisPointer: { type: 'shadow' },
+    backgroundColor: 'rgba(15, 29, 34, 0.94)',
+    borderColor: 'rgba(58, 239, 208, 0.25)',
+    textStyle: { color: '#ffffff', fontSize: 12 },
+  },
+  grid: { left: 8, right: 24, top: 14, bottom: 8, containLabel: true },
+  xAxis: {
+    type: 'value',
+    splitLine: { lineStyle: { color: '#edf3f2', type: 'dashed' } },
+    axisLabel: { color: '#7a8e94', fontSize: 12 },
+  },
+  yAxis: {
+    type: 'category',
+    inverse: true,
+    data: analysisBars.map(item => item.label),
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: { color: '#3b4e54', fontSize: 12, fontWeight: 500 },
+  },
+  series: [
+    {
+      name: '记录数',
+      type: 'bar',
+      barMaxWidth: 18,
+      label: { show: true, position: 'right', color: '#0f1d22', fontSize: 12, fontWeight: 600 },
+      data: analysisBars.map(item => ({
+        value: item.count,
+        itemStyle: { color: item.color, borderRadius: [0, 6, 6, 0] },
+      })),
+    },
+  ],
+}))
 
 watch(()=>route.params.reportId,()=>{analysisMode.value=false;resetQuery()},{immediate:true})
 function getReport(id:string){return reports.find(item=>item.id===id)}

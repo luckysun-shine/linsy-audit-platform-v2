@@ -21,6 +21,7 @@ const children: RouteRecordRaw[] = [
   { path: 'system/employee-risk', name: 'employee-risk-config', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'employee' }, meta: { title: '员工风险评估配置', module: '系统管理', permission: 'system:config:read' } },
   { path: 'system/parameters', name: 'system-params', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'parameters' }, meta: { title: '系统参数管理', module: '系统管理', permission: 'system:config:read' } },
   { path: 'system/release-readiness', name: 'release-readiness', component: () => import('@/views/system/ReleaseReadiness.vue'), meta: { title: '上线准备中心', module: '系统管理', permission: 'release:read' } },
+  { path: 'system/data-sync', name: 'data-sync', component: () => import('@/views/system/DataSync.vue'), meta: { title: '数据同步', module: '系统管理', adminOnly: true } },
 
   { path: 'models/projects', name: 'model-projects', component: () => import('@/views/models/ModelRegistry.vue'), meta: { title: '项目台账', module: '模型列表', permission: 'models:project:read' } },
   { path: 'models/data-requirements', name: 'data-requirements', component: () => import('@/views/models/DataRequirementLedger.vue'), meta: { title: '数据需求台账', module: '模型列表', permission: 'models:requirement:read' } },
@@ -35,8 +36,8 @@ const children: RouteRecordRaw[] = [
   { path: 'inspection/dashboard', name: 'inspection-dashboard', component: () => import('@/views/dashboard/BusinessManagementDashboard.vue'), props: { mode: 'inspection' }, meta: { title: '监察管理看板', module: '监察案件台账', permission: 'supervision:workspace:read' } },
   { path: 'inspection/visits', name: 'visits', component: () => import('@/views/inspection/VisitLedger.vue'), meta: { title: '走访记录', module: '监察案件台账', permission: 'supervision:workspace:read' } },
 
-  { path: 'risk/categories', name: 'risk-categories', component: () => import('@/views/risk/RiskTypeLibrary.vue'), meta: { title: '风险分类配置', module: '风险管理', permission: 'risk:category:read' } },
-  { path: 'risk/coverage', name: 'risk-coverage', component: () => import('@/views/risk/CaseRiskCoverageDashboard.vue'), meta: { title: '风险覆盖率', module: '风险管理', permission: 'risk:coverage:read' } },
+  { path: 'risk/categories', name: 'risk-categories', component: () => import('@/views/risk/RiskTypeLibrary.vue'), meta: { title: '风险类型库', module: '风险管理', permission: 'risk:governance:read' } },
+  { path: 'risk/coverage', name: 'risk-coverage', component: () => import('@/views/risk/CaseRiskCoverageDashboard.vue'), meta: { title: '风险覆盖率', module: '风险管理', permission: 'risk:governance:read' } },
 
   { path: 'supervision/clues', name: 'clues', component: () => import('@/views/supervision/ClueWorkspace.vue'), meta: { title: '举报投诉线索库', module: '监察管理', permission: 'supervision:workspace:read' } },
   { path: 'supervision/clues/:id', name: 'clue-detail', component: () => import('@/views/supervision/ClueWorkspace.vue'), meta: { title: '线索研判详情', module: '监察管理', permission: 'supervision:workspace:read' } },
@@ -64,6 +65,7 @@ const children: RouteRecordRaw[] = [
   { path: 'tools/ps-check', name: 'ps-check', component: () => import('@/views/tools/MigratedToolView.vue'), props: { tool:'ps' }, meta: { title:'图片 PS 篡改验证', module:'审监工具', permission:'tools:run:execute' } },
   { path: 'tools/competitor-analysis', name: 'competitor-analysis', component: () => import('@/views/tools/MigratedToolView.vue'), props: { tool:'competitor' }, meta: { title:'门店周边竞品分析', module:'审监工具', permission:'tools:run:execute' } },
   { path: 'tools/invoice-red-check', name: 'invoice-red-check', component: () => import('@/views/tools/MigratedToolView.vue'), props: { tool:'invoice' }, meta: { title:'发票真伪与红冲查验', module:'审监工具', permission:'tools:run:execute' } },
+  { path: 'tools/excel', name: 'excel-tool', component: () => import('@/views/tools/MigratedToolView.vue'), props: { tool:'excel' }, meta: { title:'Excel 表格整合/拆分', module:'审监工具', permission:'tools:run:execute' } },
 
   { path: 'models/registry', redirect: '/models/projects' },
   { path: 'management/inquiry-ledger', redirect: '/management/consultation-ledger' }
@@ -90,24 +92,40 @@ const router = createRouter({
   ],
 })
 
+const homeFallbacks: Array<[string, string]> = [
+  ['management:dashboard:read', '/'],
+  ['audit:workspace:read', '/audit/projects'],
+  ['supervision:workspace:read', '/inspection/cases'],
+  ['models:project:read', '/models/projects'],
+  ['system:user:read', '/system/users'],
+  ['knowledge:document:read', '/knowledge/policies'],
+]
+
 router.beforeEach(async (to) => {
-  if (import.meta.env.VITE_AUTH_ENABLED !== 'true') return true
+  if (import.meta.env.VITE_AUTH_ENABLED === 'false') return true
   if (to.name === 'login') {
     const authenticated = await authStore.restore()
-    return authenticated ? { path: '/' } : true
+    return authenticated ? { path: String(to.query.redirect || '/') } : true
   }
   if (to.matched.some(record => record.meta.requiresAuth)) {
     const authenticated = await authStore.restore()
     if (!authenticated) return { name: 'login', query: { redirect: to.fullPath } }
+    if (to.matched.some(record => record.meta.adminOnly) && !authStore.isPlatformAdmin()) return { path: '/' }
     const permission = typeof to.meta.permission === 'string' ? to.meta.permission : undefined
-    if (!authStore.can(permission)) return { path: '/' }
+    if (!authStore.can(permission)) {
+      const next = homeFallbacks.find(([code, path]) => authStore.can(code) && path !== to.path)
+      return next ? { path: next[1] } : true
+    }
   }
   return true
 })
 
-router.afterEach((to) => {
+router.afterEach((to, from) => {
   document.title = `${String(to.meta.title || '工作台')} · 林氏智鉴`
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  // 仅切换页面路径时回顶；同页改 query（如选项目/筛选项）保持当前滚动位置
+  if (to.path !== from.path) {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 })
 
 export default router

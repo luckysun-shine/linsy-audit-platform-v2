@@ -25,6 +25,14 @@ export const managementRepository={
   createWorkDetail:(data:Record<string,unknown>)=>request.post<unknown,ApiEnvelope<WorkDetail>>('/v2/management/work-details',data),
   updateWorkDetail:(id:string,data:Record<string,unknown>)=>request.put<unknown,ApiEnvelope<WorkDetail>>(`/v2/management/work-details/${id}`,data),
   deleteWorkDetail:(id:string,version:number)=>request.delete<unknown,ApiEnvelope<null>>(`/v2/management/work-details/${id}`,{params:{version}}),
+  downloadWorkDetailTemplate:(params:{detailType:string;year?:string|number})=>request.get<unknown,Blob>('/v2/management/work-details/template',{params,responseType:'blob'} as any),
+  exportWorkDetails:(params:{detailType:string;period?:string;year?:string|number})=>request.get<unknown,Blob>('/v2/management/work-details/export',{params,responseType:'blob'} as any),
+  importWorkDetails:(file:File,params:{detailType?:string;year?:string|number}={})=>{
+    const form=new FormData();form.append('file',file)
+    if(params.detailType)form.append('detailType',params.detailType)
+    if(params.year!=null)form.append('year',String(params.year))
+    return request.post<unknown,ApiEnvelope<{created:number;total:number;summary:Record<string,number>;sheets:string[]}>>('/v2/management/work-details/import',form)
+  },
   monthlyPlans:(period:string)=>request.get<unknown,ApiEnvelope<MonthlyPlanRecord[]>>('/v2/management/monthly-plans',{params:{period}}),
   monthlyPlanSummary:(period:string)=>request.get<unknown,ApiEnvelope<Record<string,unknown>>>('/v2/management/monthly-plans/summary',{params:{period}}),
   createMonthlyPlan:(data:Record<string,unknown>)=>request.post<unknown,ApiEnvelope<MonthlyPlanRecord>>('/v2/management/monthly-plans',data),

@@ -29,7 +29,7 @@
       <article><span>需要支持</span><strong>{{ supportRows.length }}</strong><small>待管理者协调处理</small></article>
     </section>
 
-    <ExcelImportWizard v-if="importOpen" class="import-panel" template-code="monthly-priority-plan" title="导入月度重点工作计划" description="按当前月份校验模块、项目层级、交付标准、责任人、计划节点、状态和进度。" commit-text="确认导入月度计划" :context="{period:currentPeriod}" @completed="handleImportCompleted" @rolled-back="handleImportCompleted" />
+    <ExcelImportWizard v-if="importOpen" class="import-panel" template-code="monthly-priority-plan" template-file-name="重点工作计划导入模板.xlsx" title="导入月度重点工作计划" description="可直接上传现用《YYYY年M月重点工作计划》工作簿。按工作表识别月份，模块/一级项目空行自动继承；确认入库后覆盖对应月份计划。" commit-text="确认导入月度计划" :context="{period:currentPeriod,year:activeYear}" @completed="handleImportCompleted" @rolled-back="handleImportCompleted" />
 
     <section class="module-strip">
       <button v-for="module in moduleStats" :key="module.name" type="button" :class="['module-card', module.key, { active: moduleFilter === module.name }]" @click="toggleModule(module.name)">
@@ -46,8 +46,23 @@
           <p>数据口径来源于手工表：模块、一级项目、二级计划、交付标准、担责人、协助人、起止时间、状态、备注与支持需求。</p>
         </div>
         <div class="workbench-tools">
-          <label class="search-box"><el-icon><Search /></el-icon><input v-model="keyword" placeholder="搜索项目、计划、人员或交付物" /></label>
-          <select v-model="statusFilter" aria-label="状态筛选"><option value="all">全部状态</option><option v-for="item in statusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
+          <el-input
+            v-model="keyword"
+            :prefix-icon="Search"
+            placeholder="搜索项目、计划、人员或交付物"
+            clearable
+            style="width: 260px"
+          />
+          <el-select
+            v-model="statusFilter"
+            filterable
+            placeholder="全部状态"
+            style="width: 146px"
+            aria-label="状态筛选"
+          >
+            <el-option label="全部状态" value="all" />
+            <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
           <div class="view-switch" aria-label="视图切换">
             <button v-for="item in views" :key="item.value" type="button" :class="{ active: activeView === item.value }" @click="activeView = item.value">{{ item.icon }} {{ item.label }}</button>
           </div>
@@ -75,7 +90,7 @@
                   <td>{{ plan.collaborators }}</td>
                   <td>{{ displayDate(plan.startDate) }}</td>
                   <td :class="{ 'date-danger': isOverdue(plan) }">{{ displayDate(plan.endDate) }}</td>
-                  <td><select v-model="plan.status" class="status-select" :class="plan.status" @change="quickSave(plan)"><option v-for="item in statusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select></td>
+                  <td><el-select v-model="plan.status" class="status-select" :class="plan.status" @change="quickSave(plan)" filterable style="width:100%"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></td>
                   <td><div class="progress-cell"><div><i :style="{ width: `${plan.progress}%` }"></i></div><span>{{ plan.progress }}%</span></div></td>
                   <td><div class="review-dots"><i :class="reviewTone(plan.review1Status)">1</i><i :class="reviewTone(plan.review2Status)">2</i><span>{{ reviewSummary(plan) }}</span></div></td>
                   <td class="notes"><p>{{ plan.notes || '—' }}</p><em v-if="plan.supportNeeded">需支持：{{ plan.supportNeeded }}</em></td>
@@ -129,8 +144,8 @@
               <section class="drawer-section">
                 <div class="section-title"><h3>计划结构</h3><span>对应原表的模块和项目层级</span></div>
                 <div class="form-grid">
-                  <label><span>模块 *</span><select v-model="draft.module"><option>数字化</option><option>监察</option><option>审计</option></select></label>
-                  <label><span>状态 *</span><select v-model="draft.status"><option v-for="item in statusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select></label>
+                  <label><span>模块 *</span><el-select v-model="draft.module" filterable style="width:100%"><el-option label="数字化" value="数字化" /><el-option label="监察" value="监察" /><el-option label="审计" value="审计" /></el-select></label>
+                  <label><span>状态 *</span><el-select v-model="draft.status" filterable style="width:100%"><el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></label>
                   <label class="wide"><span>一级项目 *</span><input v-model="draft.primaryProject" /></label>
                   <label class="wide"><span>二级计划 *</span><textarea v-model="draft.secondaryPlan" rows="3"></textarea></label>
                   <label class="wide"><span>交付标准 *</span><textarea v-model="draft.deliverable" rows="3"></textarea></label>
@@ -148,8 +163,8 @@
               </section>
               <section class="drawer-section review-section">
                 <div class="section-title"><h3>双周执行滚动评价</h3><span>保留每次评价内容和状态变化</span></div>
-                <article><header><strong>第一次评价</strong><select v-model="draft.review1Status"><option value="pending">待评价</option><option value="normal">正常</option><option value="risk">有风险</option><option value="completed">已完成</option></select></header><textarea v-model="draft.review1" rows="3" placeholder="记录前半月进展、结果和问题"></textarea></article>
-                <article><header><strong>第二次评价</strong><select v-model="draft.review2Status"><option value="pending">待评价</option><option value="normal">正常</option><option value="risk">有风险</option><option value="completed">已完成</option></select></header><textarea v-model="draft.review2" rows="3" placeholder="记录后半月进展和月末复盘"></textarea></article>
+                <article><header><strong>第一次评价</strong><el-select v-model="draft.review1Status" filterable style="width:100%"><el-option label="待评价" value="pending" /><el-option label="正常" value="normal" /><el-option label="有风险" value="risk" /><el-option label="已完成" value="completed" /></el-select></header><textarea v-model="draft.review1" rows="3" placeholder="记录前半月进展、结果和问题"></textarea></article>
+                <article><header><strong>第二次评价</strong><el-select v-model="draft.review2Status" filterable style="width:100%"><el-option label="待评价" value="pending" /><el-option label="正常" value="normal" /><el-option label="有风险" value="risk" /><el-option label="已完成" value="completed" /></el-select></header><textarea v-model="draft.review2" rows="3" placeholder="记录后半月进展和月末复盘"></textarea></article>
               </section>
               <section class="drawer-section">
                 <div class="section-title"><h3>备注与支持</h3><span>管理者关注与协调事项</span></div>

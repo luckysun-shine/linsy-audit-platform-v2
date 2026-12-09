@@ -7,8 +7,8 @@
         <span>统一维护一级、二级、三级风险类型，为案件、审计问题、模型规则和风险覆盖率提供标准分类口径。</span>
       </div>
       <div class="hero-actions">
-        <button type="button" @click="importVisible = true"><el-icon><Upload /></el-icon>批量导入</button>
-        <button class="primary" type="button" @click="openCreate"><el-icon><Plus /></el-icon>新增风险类型</button>
+        <button v-if="canWrite" type="button" @click="importVisible = true"><el-icon><Upload /></el-icon>批量导入</button>
+        <button v-if="canWrite" class="primary" type="button" @click="openCreate"><el-icon><Plus /></el-icon>新增风险类型</button>
       </div>
     </header>
 
@@ -48,9 +48,36 @@
         </div>
 
         <div class="filter-bar">
-          <label class="search"><el-icon><Search /></el-icon><input v-model="filters.keyword" placeholder="搜索一、二、三级风险、备注或案例" /></label>
-          <label><span>一级风险</span><select v-model="filters.level1" @change="filters.level2='' "><option value="">全部一级风险</option><option v-for="item in level1Options" :key="item" :value="item">{{ item }}</option></select></label>
-          <label><span>二级风险</span><select v-model="filters.level2"><option value="">全部二级风险</option><option v-for="item in filteredLevel2Options" :key="item" :value="item">{{ item }}</option></select></label>
+          <el-input
+            v-model="filters.keyword"
+            class="search-control"
+            clearable
+            :prefix-icon="Search"
+            placeholder="搜索一、二、三级风险、备注或案例"
+          />
+          <el-select
+            v-model="filters.level1"
+            filterable
+            clearable
+            value-on-clear=""
+            placeholder="全部一级风险"
+            style="width: 170px"
+            @change="filters.level2 = ''"
+          >
+            <el-option value="" label="全部一级风险" />
+            <el-option v-for="item in level1Options" :key="item" :value="item" :label="item" />
+          </el-select>
+          <el-select
+            v-model="filters.level2"
+            filterable
+            clearable
+            value-on-clear=""
+            placeholder="全部二级风险"
+            style="width: 170px"
+          >
+            <el-option value="" label="全部二级风险" />
+            <el-option v-for="item in filteredLevel2Options" :key="item" :value="item" :label="item" />
+          </el-select>
           <button class="reset" @click="resetFilters"><el-icon><Refresh /></el-icon>重置</button>
         </div>
 
@@ -67,7 +94,7 @@
                 <td><em class="version">V{{ row.version }}</em></td>
                 <td>{{ row.adjuster }}</td>
                 <td>{{ row.updatedAt }}</td>
-                <td class="actions"><button @click.stop="openHistory(row)">历史</button><button @click.stop="openEdit(row)">编辑</button><button class="danger" @click.stop="removeRecord(row)">删除</button></td>
+                <td class="actions"><button @click.stop="openHistory(row)">历史</button><button v-if="canWrite" @click.stop="openEdit(row)">编辑</button><button v-if="canWrite" class="danger" @click.stop="removeRecord(row)">删除</button></td>
               </tr>
               <tr v-if="!filteredRecords.length"><td colspan="9" class="empty"><el-icon><FolderDelete /></el-icon><strong>没有匹配的风险类型</strong><span>请调整筛选条件或新增风险类型。</span></td></tr>
             </tbody>
@@ -75,7 +102,7 @@
         </div>
 
         <div v-else class="risk-card-grid">
-          <article v-for="row in filteredRecords" :key="row.id" @click="openEdit(row)">
+          <article v-for="row in filteredRecords" :key="row.id" @click="canWrite ? openEdit(row) : openHistory(row)">
             <header><span><i :class="toneFor(row.level1)"></i>{{ row.level1 }}</span><em>V{{ row.version }}</em></header>
             <small>{{ row.level2 }}</small><h3>{{ row.level3 }}</h3><p>{{ row.remark || '暂无补充说明' }}</p>
             <footer><span>{{ row.adjuster }} · {{ row.updatedAt }}</span><button @click.stop="openHistory(row)">版本历史</button></footer>
@@ -101,8 +128,8 @@
     <el-dialog v-model="historyVisible" title="风险类型版本历史" width="900px">
       <div v-if="historyTarget" class="history-summary"><div><span>风险类型</span><strong>{{ historyTarget.level1 }} / {{ historyTarget.level2 }} / {{ historyTarget.level3 }}</strong></div><em>当前 V{{ historyTarget.version }}</em></div>
       <div class="timeline">
-        <article v-for="item in currentHistory" :key="item.version" :class="{current:item.version===historyTarget?.version}">
-          <i></i><div><header><strong>版本 V{{ item.version }}</strong><span>{{ item.version===historyTarget?.version ? '当前版本' : '历史版本' }}</span><time>{{ item.updatedAt }}</time></header><p>{{ item.modifyDescription || '创建风险类型记录' }}</p><dl><div><dt>三级风险</dt><dd>{{ item.level3 }}</dd></div><div><dt>调整人</dt><dd>{{ item.adjuster }}</dd></div><div class="wide"><dt>备注</dt><dd>{{ item.remark || '—' }}</dd></div></dl><footer v-if="item.version!==historyTarget?.version"><button @click="compareVersion=item">版本对比</button><button @click="rollback(item)">回滚至此版本</button></footer></div>
+        <article v-for="item in currentHistory" :key="item.historyId || `current-${item.version}`" :class="{current:item.version===historyTarget?.version}">
+          <i></i><div><header><strong>版本 V{{ item.version }}</strong><span>{{ item.version===historyTarget?.version ? '当前版本' : '历史版本' }}</span><time>{{ item.updatedAt }}</time></header><p>{{ item.modifyDescription || '创建风险类型记录' }}</p><dl><div><dt>三级风险</dt><dd>{{ item.level3 }}</dd></div><div><dt>调整人</dt><dd>{{ item.adjuster }}</dd></div><div class="wide"><dt>备注</dt><dd>{{ item.remark || '—' }}</dd></div></dl><footer v-if="item.version!==historyTarget?.version && canWrite"><button @click="compareVersion=item">版本对比</button><button @click="rollback(item)">回滚至此版本</button></footer></div>
         </article>
       </div>
     </el-dialog>
@@ -112,8 +139,8 @@
     </el-dialog>
 
     <el-dialog v-model="importVisible" title="批量导入风险类型" width="560px">
-      <div class="upload-zone"><el-icon><UploadFilled /></el-icon><strong>拖拽 Excel 文件到此处</strong><span>支持 .xlsx / .xls，建议先下载标准模板整理三级风险类型。</span><input type="file" accept=".xlsx,.xls" @change="importFileName=($event.target as HTMLInputElement).files?.[0]?.name||''" /><em v-if="importFileName">已选择：{{ importFileName }}</em></div>
-      <button class="template-button" @click="notify('风险类型导入模板已准备下载')"><el-icon><Download /></el-icon>下载导入模板</button>
+      <div class="upload-zone"><el-icon><UploadFilled /></el-icon><strong>拖拽 Excel 文件到此处</strong><span>支持 .xlsx。列名使用一级风险、二级风险、三级风险，备注和例子可选。</span><input type="file" accept=".xlsx" @change="chooseImportFile" /><em v-if="importFileName">已选择：{{ importFileName }}</em></div>
+      <button class="template-button" @click="downloadTemplate"><el-icon><Download /></el-icon>下载导入模板</button>
       <template #footer><button class="dialog-cancel" @click="importVisible=false">取消</button><button class="dialog-save" :disabled="!importFileName" @click="completeImport">开始导入</button></template>
     </el-dialog>
 
@@ -125,23 +152,27 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowRight, CircleCheck, Clock, Collection, Connection, Download, Files, FolderDelete, Grid, InfoFilled, List, Plus, Refresh, Search, Upload, UploadFilled } from '@element-plus/icons-vue'
 import { riskGovernanceRepository, type RiskTypeRecord } from '@/api/riskGovernance'
+import { authStore } from '@/stores/auth'
 
+const authRequired = import.meta.env.VITE_AUTH_ENABLED !== 'false'
+const canWrite = computed(() => !authRequired || authStore.can('risk:governance:write'))
 const seeds:RiskTypeRecord[]=[
   {id:1,level1:'廉洁风险',level2:'利益冲突',level3:'员工与供应商存在未申报关联关系',remark:'适用于采购、招商、经销商管理等涉及外部合作方的业务活动。',example:'员工近亲属实际控制的公司参与公司采购项目。',modifyDescription:'初始化风险分类口径',adjuster:'林智远',version:3,updatedAt:'2026-11-02',status:'active',referenceCount:18},
   {id:2,level1:'廉洁风险',level2:'商业贿赂',level3:'收受合作方财物或不当利益',remark:'识别员工利用职务便利收受现金、礼品、回扣或其他利益。',example:'供应商通过购物卡、旅游安排影响采购决策。',modifyDescription:'补充识别案例',adjuster:'何静',version:2,updatedAt:'2026-10-28',status:'active',referenceCount:12},
   {id:3,level1:'经营管理风险',level2:'渠道管理',level3:'经销商业绩跨区域转移',remark:'识别通过调整订单归属、客户归属等方式转移业绩的行为。',example:'将 A 区域订单录入 B 区域门店以规避考核。',modifyDescription:'新增渠道管理分类',adjuster:'阿元',version:1,updatedAt:'2026-10-25',status:'active',referenceCount:9},
   {id:4,level1:'经营管理风险',level2:'采购管理',level3:'采购询比价过程不充分',remark:'适用于采购立项、寻源、询价、定标过程。',example:'采购项目仅有单一报价且无合理说明。',modifyDescription:'调整分类表述',adjuster:'林智远',version:4,updatedAt:'2026-11-01',status:'active',referenceCount:24}
 ]
-const records=ref<RiskTypeRecord[]>(structuredClone(seeds))
+const records=ref<RiskTypeRecord[]>([])
 const filters=reactive({keyword:'',level1:'',level2:''})
 const viewMode=ref<'table'|'cards'>('table');const editorVisible=ref(false);const historyVisible=ref(false);const importVisible=ref(false);const compareVisible=ref(false)
-const editingId=ref<number|null>(null);const historyTarget=ref<RiskTypeRecord|null>(null);const compareVersion=ref<RiskTypeRecord|null>(null);const selectedId=ref<number|null>(null);const importFileName=ref('');const toast=ref('');let timer:number|undefined
+const editingId=ref<number|null>(null);const historyTarget=ref<RiskTypeRecord|null>(null);const compareVersion=ref<RiskTypeRecord|null>(null);const selectedId=ref<number|null>(null);const importFileName=ref('');const importFile=ref<File|null>(null);const toast=ref('');let timer:number|undefined
 const form=reactive({level1:'',level2:'',level3:'',remark:'',example:'',modifyDescription:'',adjuster:''})
 const historyStore=reactive<Record<number,RiskTypeRecord[]>>({})
+const monthKey=`${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}`
 const level1Options=computed(()=>[...new Set(records.value.map(item=>item.level1))])
 const filteredLevel2Options=computed(()=>[...new Set(records.value.filter(item=>!filters.level1||item.level1===filters.level1).map(item=>item.level2))])
 const level2Total=computed(()=>new Set(records.value.map(item=>`${item.level1}/${item.level2}`)).size)
-const changeCount=computed(()=>records.value.filter(item=>item.updatedAt.startsWith('2026-11')).length)
+const changeCount=computed(()=>records.value.filter(item=>item.updatedAt.startsWith(monthKey)).length)
 const filteredRecords=computed(()=>{const key=filters.keyword.trim().toLowerCase();return records.value.filter(item=>(!filters.level1||item.level1===filters.level1)&&(!filters.level2||item.level2===filters.level2)&&(!key||[item.level1,item.level2,item.level3,item.remark,item.example].some(value=>value.toLowerCase().includes(key))))})
 const taxonomy=computed(()=>level1Options.value.map((name,index)=>{const group=records.value.filter(item=>item.level1===name);const children=[...new Set(group.map(item=>item.level2))].map(child=>({name:child,count:group.filter(item=>item.level2===child).length}));return{name,count:group.length,children,tone:['coral','blue','amber','purple'][index%4]}}))
 const currentHistory=computed(()=>historyTarget.value ? [historyTarget.value,...(historyStore[historyTarget.value.id]||[])].sort((a,b)=>b.version-a.version):[])
@@ -154,13 +185,16 @@ function resetFilters(){filters.keyword='';clearCategory()}
 function resetForm(){Object.assign(form,{level1:'',level2:'',level3:'',remark:'',example:'',modifyDescription:'',adjuster:''})}
 function openCreate(){editingId.value=null;resetForm();editorVisible.value=true}
 function openEdit(row:RiskTypeRecord){editingId.value=row.id;Object.assign(form,row);editorVisible.value=true}
-async function saveRecord(){if(!form.level1||!form.level2||!form.level3||editingId.value&& !form.modifyDescription){notify('请完整填写必填项');return}try{const result=await riskGovernanceRepository.upsertTaxonomy({...form,id:editingId.value||undefined,modifyDescription:form.modifyDescription||'创建风险类型'});const index=records.value.findIndex(item=>item.id===result.data.record.id);if(index>=0){const old=structuredClone(records.value[index]);(historyStore[old.id]??=[]).unshift(old);records.value.splice(index,1,result.data.record)}else records.value.unshift(result.data.record);editorVisible.value=false;notify(`${editingId.value?'更新':'创建'}校验通过；正式迁移前未写入数据库`)}catch(error:any){notify(error?.response?.data?.message||'风险类型校验失败')}}
-async function removeRecord(row:RiskTypeRecord){if(!window.confirm(`“${row.level3}”已被 ${row.referenceCount||0} 个业务引用，是否停用？历史引用将保留。`))return;try{const result=await riskGovernanceRepository.disableTaxonomy(row.id,{reason:'用户在风险类型库执行停用',action:'disable'});records.value=records.value.filter(item=>item.id!==row.id);(historyStore[row.id]??=[]).unshift(result.data.record);notify('停用校验通过；正式迁移前未写入数据库')}catch(error:any){notify(error?.response?.data?.message||'风险类型停用失败')}}
-function openHistory(row:RiskTypeRecord){historyTarget.value=row;if(!historyStore[row.id])historyStore[row.id]=row.version>1?[{...row,version:row.version-1,remark:`${row.remark}（历史口径）`,modifyDescription:'上一个有效版本',updatedAt:'2026-09-30'}]:[];historyVisible.value=true}
-async function rollback(item:RiskTypeRecord){if(!historyTarget.value)return;try{const result=await riskGovernanceRepository.rollbackTaxonomy(historyTarget.value.id,item.version);const index=records.value.findIndex(row=>row.id===historyTarget.value!.id);if(index>=0)records.value.splice(index,1,result.data.record);historyTarget.value=result.data.record;notify('回滚校验通过；正式迁移前未写入数据库')}catch(error:any){notify(error?.response?.data?.message||'目标版本无法回滚')}}
-function completeImport(){importVisible.value=false;notify(`已读取 ${importFileName.value}，进入字段校验流程`);importFileName.value=''}
+function chooseImportFile(event:Event){const file=(event.target as HTMLInputElement).files?.[0]||null;importFile.value=file;importFileName.value=file?.name||''}
+async function loadRecords(){const result=await riskGovernanceRepository.workspace();records.value=(result.data.taxonomy||[]).filter(item=>item.status==='active')}
+async function saveRecord(){if(!form.level1||!form.level2||!form.level3||editingId.value&& !form.modifyDescription){notify('请完整填写必填项');return}try{const result=await riskGovernanceRepository.upsertTaxonomy({...form,id:editingId.value||undefined,modifyDescription:form.modifyDescription||'创建风险类型'});const index=records.value.findIndex(item=>item.id===result.data.record.id);if(index>=0)records.value.splice(index,1,result.data.record);else records.value.unshift(result.data.record);delete historyStore[result.data.record.id];editorVisible.value=false;notify(`已保存，当前版本 V${result.data.record.version}`)}catch(error:any){notify(error?.response?.data?.message||error?.message||'风险类型保存失败')}}
+async function removeRecord(row:RiskTypeRecord){const quoted=`“${row.level3}”`;const message=row.referenceCount?`${quoted}已被 ${row.referenceCount} 个业务引用。停用后不再出现在分类中，历史引用会保留。确认停用？`:`确认停用${quoted}？历史版本会保留。`;if(!window.confirm(message))return;try{await riskGovernanceRepository.disableTaxonomy(row.id,{reason:'用户在风险类型库执行停用',action:'disable'});records.value=records.value.filter(item=>item.id!==row.id);delete historyStore[row.id];notify('已停用，历史版本已保留')}catch(error:any){notify(error?.response?.data?.message||error?.message||'风险类型停用失败')}}
+async function openHistory(row:RiskTypeRecord){historyTarget.value=row;historyVisible.value=true;try{const result=await riskGovernanceRepository.taxonomyHistory(row.id);historyStore[row.id]=result.data.items;const current=records.value.find(item=>item.id===row.id);if(current)historyTarget.value=current}catch(error:any){notify(error?.response?.data?.message||error?.message||'版本历史加载失败')}}
+async function rollback(item:RiskTypeRecord){if(!historyTarget.value)return;if(!window.confirm(`确认回滚到版本 V${item.version}？当前内容会先写入历史。`))return;try{const result=await riskGovernanceRepository.rollbackTaxonomy(historyTarget.value.id,item.version,item.historyId);const index=records.value.findIndex(row=>row.id===historyTarget.value!.id);if(index>=0)records.value.splice(index,1,result.data.record);historyTarget.value=result.data.record;const history=await riskGovernanceRepository.taxonomyHistory(result.data.record.id);historyStore[result.data.record.id]=history.data.items;notify(`已回滚，当前版本 V${result.data.record.version}`)}catch(error:any){notify(error?.response?.data?.message||error?.message||'目标版本无法回滚')}}
+async function downloadTemplate(){try{const blob=await riskGovernanceRepository.downloadTaxonomyTemplate() as unknown as Blob;const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='风险类型导入模板.xlsx';link.click();URL.revokeObjectURL(url)}catch{notify('导入模板下载失败')}}
+async function completeImport(){if(!importFile.value)return;try{const result=await riskGovernanceRepository.importTaxonomy(importFile.value);await loadRecords();importVisible.value=false;importFile.value=null;importFileName.value='';const failed=result.data.failed?`，失败 ${result.data.failed}`:'';notify(`导入完成：新增 ${result.data.created}，更新 ${result.data.updated}${failed}`)}catch(error:any){notify(error?.response?.data?.message||error?.message||'风险类型导入失败')}}
 function notify(message:string){toast.value=message;window.clearTimeout(timer);timer=window.setTimeout(()=>toast.value='',2600)}
-onMounted(async()=>{try{const result=await riskGovernanceRepository.workspace();records.value=result.data.taxonomy.filter(item=>item.status==='active');Object.entries(result.data.taxonomyHistory||{}).forEach(([id,items])=>historyStore[Number(id)]=items);notify('风险分类契约已连接；当前为迁移预览，不写入数据库')}catch{notify('风险分类接口暂不可用，当前展示内置校准样例')}})
+onMounted(async()=>{try{await loadRecords()}catch{records.value=structuredClone(seeds);notify('风险类型接口暂不可用，当前展示内置样例')}})
 </script>
 
 <style scoped>

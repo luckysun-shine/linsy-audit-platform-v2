@@ -1,9 +1,13 @@
 <template>
   <section class="detail-ledger-section" :class="activeModule">
     <header class="detail-intro">
-      <div><p>WORK DETAIL REGISTER</p><h2>工作明细填报</h2><span>汇总矩阵下方保留原 Excel 的明细结构。切换业务模块后，可查看、编辑和新增对应类型的工作明细。</span></div>
-      <div class="detail-count"><strong>{{ currentRows.length }}</strong><span>{{ activeConfig.countLabel }}</span></div>
+      <div><p>WORK DETAIL REGISTER</p><h2>工作明细填报</h2><span>汇总矩阵下方保留原 Excel 的明细结构。可下载当前模块模板，或直接上传《审计监察部管理台账》整本工作簿导入。</span></div>
+      <div class="detail-actions">
+        <button type="button" :disabled="busy" @click="downloadTemplate">下载模板</button>
+        <div class="detail-count"><strong>{{ currentRows.length }}</strong><span>{{ activeConfig.countLabel }}</span></div>
+      </div>
     </header>
+    <input ref="fileInput" class="file-input" type="file" accept=".xlsx" @change="onImportFile" />
 
     <div class="module-switch" role="tablist" aria-label="工作明细模块">
       <button v-for="item in moduleTabs" :key="item.value" type="button" :class="{ active: activeModule === item.value }" @click="switchModule(item.value)">
@@ -19,13 +23,16 @@
       :rows="currentRows"
       :columns="activeConfig.columns"
       :views="activeConfig.views"
+      :loading="loading"
       :search-placeholder="activeConfig.searchPlaceholder"
       :page-size="8"
+      custom-export
       @create="openCreate"
       @open="openRecord"
       @update="updateCell"
-      @refresh="notify('明细数据已刷新')"
-      @import="notify('后续接入 Excel 导入时，将按当前模块字段逐列映射')"
+      @refresh="loadRecords"
+      @import="triggerImport"
+      @export="exportExcel"
     />
 
     <RecordDrawer
@@ -39,19 +46,18 @@
       @close="drawerOpen = false"
       @save="saveRecord"
     />
-    <Transition name="toast"><div v-if="toast" class="detail-toast"><el-icon><CircleCheck /></el-icon>{{ toast }}</div></Transition>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch, onMounted } from 'vue'
-import { CircleCheck } from '@element-plus/icons-vue'
 import SmartLedger from '@/components/ledger/SmartLedger.vue'
 import RecordDrawer, { type DrawerField } from '@/components/ledger/RecordDrawer.vue'
 import type { LedgerColumn, LedgerRow, LedgerView } from '@/types/ledger'
 import { managementRepository, type WorkDetail } from '@/api/management'
+import { notifyError, notifySuccess } from '@/utils/feedback'
 
-type DetailModule = 'monitor' | 'audit' | 'digital' | 'riskEvent' | 'policy'
+type DetailModule = 'monitor' | 'monitorRecovery' | 'audit' | 'digital' | 'riskEvent' | 'policy'
 interface DetailConfig {
   title: string; subtitle: string; sourceHint: string; countLabel: string; recordName: string; searchPlaceholder: string
   columns: LedgerColumn[]; fields: DrawerField[]; views: LedgerView[]
@@ -101,6 +107,34 @@ const configs: Record<DetailModule, DetailConfig> = {
       {key:'caseType',label:'案件类型'},{key:'deliverable',label:'交付内容'},{key:'owner',label:'负责人员',required:true},{key:'assistants',label:'协助人员'},
       {key:'acceptedDate',label:'受理时间',type:'date'},{key:'status',label:'完成状态',options:completionStatus},{key:'involvedParty',label:'涉及商/员工'},{key:'caseNature',label:'案件属性'},
       {key:'notes',label:'备注',wide:true,multiline:true}
+    ]
+  },
+  monitorRecovery: {
+    title: '监察月度挽损清单', recordName: '监察挽损明细', countLabel: '挽损明细',
+    subtitle: '对应原表“月度挽损清单”，登记事业部、处罚金额、审批放弃金额和实际挽回损失。',
+    sourceHint: '字段来源：1-监察工作台账 · 表3 月度挽损清单', searchPlaceholder: '搜索工作内容、事业部、负责人或涉及对象',
+    views: [{ label: '全部明细', value: 'all' }, { label: '待处理', value: 'pending' }, { label: '调查中', value: 'processing' }, { label: '完成调查', value: 'completed' }],
+    columns: [
+      {key:'month',label:'月份',width:95,sortable:true},{key:'sequence',label:'序号',type:'number',width:70,sortable:true},
+      {key:'projectNature',label:'项目属性',width:105,editable:true},{key:'workContent',label:'工作内容',minWidth:320,editable:true,wrap:true},
+      {key:'department',label:'事业部',minWidth:150,editable:true,wrap:true},{key:'caseType',label:'案件类型',width:100,editable:true},
+      {key:'deliverable',label:'交付内容',width:110,editable:true},{key:'owner',label:'负责人员',type:'person',width:105,editable:true},
+      {key:'assistants',label:'协助人员',width:120,editable:true},{key:'acceptedDate',label:'受理时间',type:'date',width:120,editable:true},
+      {key:'status',label:'完成状态',type:'status',width:110,editable:true,options:completionStatus},
+      {key:'involvedParty',label:'涉及商/员工',width:130,editable:true},
+      {key:'recoveryAmount',label:'挽损金额',type:'money',width:125,sortable:true,editable:true},
+      {key:'penaltyAmount',label:'处罚金额',type:'money',width:125,sortable:true,editable:true},
+      {key:'waivedAmount',label:'审批放弃金额',type:'money',width:130,editable:true},
+      {key:'actualRecoveryAmount',label:'实际挽回损失金额',type:'money',width:150,sortable:true,editable:true}
+    ],
+    fields: [
+      {key:'month',label:'归属月份',type:'month',required:true,readonly:true},{key:'sequence',label:'序号',type:'number'},
+      {key:'projectNature',label:'项目属性',required:true},{key:'workContent',label:'工作内容',required:true,wide:true,multiline:true},
+      {key:'department',label:'事业部',required:true},{key:'caseType',label:'案件类型'},{key:'deliverable',label:'交付内容'},
+      {key:'owner',label:'负责人员',required:true},{key:'assistants',label:'协助人员'},{key:'acceptedDate',label:'受理时间',type:'date'},
+      {key:'status',label:'完成状态',options:completionStatus},{key:'involvedParty',label:'涉及商/员工'},
+      {key:'recoveryAmount',label:'挽损金额',type:'number'},{key:'penaltyAmount',label:'处罚金额',type:'number'},
+      {key:'waivedAmount',label:'审批放弃金额',type:'number'},{key:'actualRecoveryAmount',label:'实际挽回损失金额',type:'number'}
     ]
   },
   audit: {
@@ -171,6 +205,7 @@ const configs: Record<DetailModule, DetailConfig> = {
 }
 
 const seedRecords: Record<DetailModule, LedgerRow[]> = {
+  monitorRecovery: [],
   monitor: [
     {id:1,month:'2026-10',sequence:58,projectNature:'案件调查',code:'JC2026071',workContent:'关于三包物流商合肥林盛国际物流有限公司违约行为的案件',needRecovery:'是',pendingRecovery:50000,recoveryStatus:'未追回',recoveredAmount:0,waivedAmount:0,caseType:'非案件',deliverable:'监察报告',owner:'嫣嫣',assistants:'嘲风',acceptedDate:'2026-09-01',status:'completed',involvedParty:'服务商',caseNature:'服务商违约',notes:''},
     {id:2,month:'2026-10',sequence:59,projectNature:'案件调查',code:'JC2026070',workContent:'关于广东区域物流安装费未实际安装仍予结算问题的案件',needRecovery:'是',pendingRecovery:53273.68,recoveryStatus:'未追回',recoveredAmount:0,waivedAmount:0,caseType:'非案件',deliverable:'监察报告',owner:'嫣嫣',assistants:'嘲风',acceptedDate:'2026-09-01',status:'completed',involvedParty:'服务商',caseNature:'流程',notes:''},
@@ -213,44 +248,97 @@ const seedRecords: Record<DetailModule, LedgerRow[]> = {
   ]
 }
 
-const records = reactive<Record<DetailModule,LedgerRow[]>>({monitor:[],audit:[],digital:[],riskEvent:[],policy:[]})
+const records = reactive<Record<DetailModule,LedgerRow[]>>({monitor:[],monitorRecovery:[],audit:[],digital:[],riskEvent:[],policy:[]})
 const activeModule = ref<DetailModule>('monitor')
 const drawerOpen = ref(false)
 const selectedRecord = ref<LedgerRow|null>(null)
-const toast = ref('')
-let toastTimer: number|undefined
+const busy = ref(false)
+const loading = ref(false)
+const fileInput = ref<HTMLInputElement|null>(null)
 const moduleTabs: Array<{label:string;value:DetailModule}> = [
-  {label:'监察工作明细',value:'monitor'},{label:'审计挽损明细',value:'audit'},{label:'数字化项目明细',value:'digital'},
+  {label:'监察工作明细',value:'monitor'},{label:'监察挽损明细',value:'monitorRecovery'},
+  {label:'审计挽损明细',value:'audit'},{label:'数字化项目明细',value:'digital'},
   {label:'重大风险事件',value:'riskEvent'},{label:'制度管理台账',value:'policy'}
 ]
 const activeConfig = computed(() => configs[activeModule.value])
-const monthlyModules: DetailModule[] = ['monitor','audit','digital']
+const monthlyModules: DetailModule[] = ['monitor','monitorRecovery','audit','digital']
 const currentPeriod = computed(() => `${props.activeYear}-${String(props.activeMonth).padStart(2,'0')}`)
 const periodLabel = computed(() => `${props.activeYear}年${props.activeMonth}月`)
 const isMonthlyModule = computed(() => monthlyModules.includes(activeModule.value))
 const currentRows = computed(() => isMonthlyModule.value ? records[activeModule.value].filter(row => row.month === currentPeriod.value) : records[activeModule.value])
 function moduleCount(module:DetailModule){return monthlyModules.includes(module) ? records[module].filter(row=>row.month===currentPeriod.value).length : records[module].length}
-const detailTypes:Record<DetailModule,string>={monitor:'inspection',audit:'audit_recovery',digital:'digital',riskEvent:'major_risk',policy:'policy'}
+const detailTypes:Record<DetailModule,string>={monitor:'inspection',monitorRecovery:'inspection_recovery',audit:'audit_recovery',digital:'digital',riskEvent:'major_risk',policy:'policy'}
+const templateNames:Record<DetailModule,string>={
+  monitor:'监察工作明细导入模板.xlsx',monitorRecovery:'监察挽损明细导入模板.xlsx',
+  audit:'审计月度挽损明细导入模板.xlsx',digital:'数字化项目明细导入模板.xlsx',
+  riskEvent:'重大风险事件导入模板.xlsx',policy:'制度管理台账导入模板.xlsx'
+}
 function flatten(item:WorkDetail):LedgerRow{return{id:item.id,code:item.businessCode,month:item.period,department:item.department,owner:item.owner,status:item.status,version:item.version,...item.data}}
-async function loadRecords(){const module=activeModule.value;try{const response=await managementRepository.workDetails({detailType:detailTypes[module],...(monthlyModules.includes(module)?{period:currentPeriod.value}:{})});records[module]=response.data.map(flatten)}catch{notify('工作明细加载失败，请稍后重试')}}
+async function loadRecords(){const module=activeModule.value;loading.value=true;try{const response=await managementRepository.workDetails({detailType:detailTypes[module],...(monthlyModules.includes(module)?{period:currentPeriod.value}:{})});records[module]=response.data.map(flatten)}catch{notifyError('工作明细加载失败，请稍后重试')}finally{loading.value=false}}
 function titleOf(record:Record<string,unknown>){return String(record.workContent||record.projectName||record.eventTitle||record.policyName||record.code||'未命名事项')}
-function payloadOf(record:Record<string,unknown>){const module=activeModule.value;return{detailType:detailTypes[module],period:monthlyModules.includes(module)?currentPeriod.value:undefined,businessCode:record.code,title:titleOf(record),department:record.department,owner:record.owner,status:record.status||'pending',occurredOn:record.acceptedDate||record.reportedDate,closedOn:record.closedDate,amount:record.recoveredAmount||record.recoveryAmount||record.pendingRecovery,data:{...record,id:undefined,version:undefined}}}
+function payloadOf(record:Record<string,unknown>){const module=activeModule.value;return{detailType:detailTypes[module],period:monthlyModules.includes(module)?currentPeriod.value:undefined,businessCode:record.code,title:titleOf(record),department:record.department,owner:record.owner,status:record.status||'pending',occurredOn:record.acceptedDate||record.reportedDate,closedOn:record.closedDate,amount:record.actualRecoveryAmount||record.recoveredAmount||record.recoveryAmount||record.pendingRecovery||record.penaltyAmount,data:{...record,id:undefined,version:undefined}}}
 function switchModule(module:DetailModule){activeModule.value=module;drawerOpen.value=false;selectedRecord.value=null;loadRecords()}
 function openCreate(){selectedRecord.value=isMonthlyModule.value ? {id:'',month:currentPeriod.value} : null;drawerOpen.value=true}
 function openRecord(row:LedgerRow){selectedRecord.value=row;drawerOpen.value=true}
-async function updateCell(row:LedgerRow,key:string,value:unknown){try{const next={...row,[key]:value};await managementRepository.updateWorkDetail(String(row.id),{...payloadOf(next),version:row.version});await loadRecords();notify('明细字段已更新并记录日志')}catch{notify('保存失败，记录可能已被他人更新')}}
+async function updateCell(row:LedgerRow,key:string,value:unknown){try{const next={...row,[key]:value};await managementRepository.updateWorkDetail(String(row.id),{...payloadOf(next),version:row.version});await loadRecords();notifySuccess('明细字段已更新并记录日志')}catch{notifyError('保存失败，记录可能已被他人更新')}}
 async function saveRecord(record:Record<string,unknown>,mode:'draft'|'submit'){
   if(isMonthlyModule.value)record.month=currentPeriod.value
-  try{if(record.id)await managementRepository.updateWorkDetail(String(record.id),{...payloadOf(record),version:record.version});else await managementRepository.createWorkDetail(payloadOf(record));drawerOpen.value=false;await loadRecords();notify(mode==='draft'?'明细草稿已保存':'工作明细已保存')}catch{notify('保存失败，请检查必填项或刷新后重试')}
+  try{if(record.id)await managementRepository.updateWorkDetail(String(record.id),{...payloadOf(record),version:record.version});else await managementRepository.createWorkDetail(payloadOf(record));drawerOpen.value=false;await loadRecords();notifySuccess(mode==='draft'?'明细草稿已保存':'工作明细已保存')}catch{notifyError('保存失败，请检查必填项或刷新后重试')}
 }
-function notify(message:string){toast.value=message;window.clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value='',2600)}
+function triggerImport(){if(busy.value)return;fileInput.value?.click()}
+async function downloadTemplate(){
+  busy.value=true
+  try{
+    const blob=await managementRepository.downloadWorkDetailTemplate({detailType:detailTypes[activeModule.value],year:props.activeYear}) as unknown as Blob
+    saveBlob(blob, templateNames[activeModule.value])
+    notifySuccess('导入模板已下载')
+  }catch{notifyError('模板下载失败')}
+  finally{busy.value=false}
+}
+async function exportExcel(){
+  busy.value=true
+  try{
+    const blob=await managementRepository.exportWorkDetails({
+      detailType:detailTypes[activeModule.value],
+      year:props.activeYear,
+      ...(isMonthlyModule.value?{period:currentPeriod.value}:{})
+    }) as unknown as Blob
+    saveBlob(blob, `${props.activeYear}${activeConfig.value.title}.xlsx`)
+    notifySuccess('Excel 已导出')
+  }catch{notifyError('导出失败')}
+  finally{busy.value=false}
+}
+async function onImportFile(event:Event){
+  const file=(event.target as HTMLInputElement).files?.[0]
+  if(!file)return
+  busy.value=true
+  try{
+    const result=await managementRepository.importWorkDetails(file,{detailType:detailTypes[activeModule.value],year:props.activeYear})
+    await loadRecords()
+    const count=result.data.created||result.data.total||0
+    notifySuccess(`已导入 ${count} 条${activeConfig.value.recordName}`)
+  }catch(error:any){
+    notifyError(error?.message||'导入失败，请检查模板格式')
+  }finally{
+    busy.value=false
+    if(fileInput.value)fileInput.value.value=''
+  }
+}
+function saveBlob(blob:Blob,filename:string){
+  const url=URL.createObjectURL(blob)
+  const link=document.createElement('a')
+  link.href=url
+  link.download=filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
 watch(currentPeriod,()=>{if(isMonthlyModule.value)loadRecords()})
 onMounted(loadRecords)
 </script>
 
 <style scoped>
-.detail-ledger-section{margin-top:24px}.detail-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:14px;padding:0 4px}.detail-intro p{margin:0 0 6px;color:var(--linsy-vitality-strong);font-size:11px;font-weight:800;letter-spacing:.14em}.detail-intro h2{margin:0;color:var(--linsy-immersive-deep);font-size:25px}.detail-intro>div>span{display:block;margin-top:7px;color:var(--color-text-secondary);font-size:14px;line-height:1.7}.detail-count{min-width:110px;padding:13px 16px;border-radius:14px;text-align:center;background:white;box-shadow:var(--shadow-card)}.detail-count strong,.detail-count span{display:block}.detail-count strong{font-size:24px}.detail-count span{margin-top:3px;color:var(--color-text-secondary);font-size:12px}.module-switch{display:flex;align-items:center;gap:9px;margin-bottom:12px;padding:10px;border:1px solid var(--color-border);border-radius:14px;background:rgba(255,255,255,.75)}.module-switch button{display:flex;align-items:center;gap:7px;padding:10px 14px;border:1px solid transparent;border-radius:10px;color:var(--color-text-secondary);font-size:13px;background:transparent;cursor:pointer}.module-switch button.active{border-color:#c9e8e2;color:var(--linsy-immersive);font-weight:700;background:var(--linsy-vitality-soft)}.module-switch button span{min-width:22px;padding:2px 6px;border-radius:8px;text-align:center;font-size:11px;background:white}.module-switch p{margin:0 4px 0 auto;color:var(--color-text-tertiary);font-size:12px}.detail-toast{position:fixed;z-index:310;right:28px;bottom:28px;display:flex;align-items:center;gap:7px;padding:13px 16px;border-radius:11px;color:white;font-size:13px;background:var(--linsy-immersive-deep);box-shadow:var(--shadow-float)}.toast-enter-active,.toast-leave-active{transition:var(--motion)}.toast-enter-from,.toast-leave-to{opacity:0;transform:translateY(10px)}
-:deep(.smart-ledger .table-shell table){min-width:1500px}:deep(.smart-ledger .wrap){vertical-align:top}.detail-ledger-section.monitor :deep(.smart-ledger .table-shell table){min-width:2950px}.detail-ledger-section.audit :deep(.smart-ledger .table-shell table){min-width:1350px}.detail-ledger-section.digital :deep(.smart-ledger .table-shell table){min-width:1950px}.detail-ledger-section.riskEvent :deep(.smart-ledger .table-shell table){min-width:1650px}.detail-ledger-section.policy :deep(.smart-ledger .table-shell table){min-width:1350px}
+.detail-ledger-section{margin-top:24px}.file-input{display:none}.detail-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:14px;padding:0 4px}.detail-intro p{margin:0 0 6px;color:var(--linsy-accent-text);font-size:11px;font-weight:var(--weight-semibold);letter-spacing:.14em}.detail-intro h2{margin:0;color:var(--color-text);font-size:22px;font-weight:var(--weight-semibold)}.detail-intro>div>span{display:block;margin-top:6px;color:var(--color-text-secondary);font-size:13px;line-height:1.65}.detail-actions{display:flex;align-items:center;gap:10px}.detail-actions>button{height:38px;padding:0 14px;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);color:var(--color-text);font-size:13px;background:var(--color-surface);cursor:pointer;transition:border-color var(--motion-fast),color var(--motion-fast)}.detail-actions>button:hover:not(:disabled){border-color:var(--linsy-immersive);color:var(--linsy-immersive)}.detail-actions>button:disabled{opacity:.45;cursor:not-allowed}.detail-count{min-width:110px;padding:11px 16px;border:1px solid var(--color-border);border-radius:var(--radius-md);text-align:center;background:var(--color-surface);box-shadow:var(--shadow-subtle)}.detail-count strong,.detail-count span{display:block}.detail-count strong{font-family:var(--font-mono);font-size:22px;font-variant-numeric:tabular-nums}.detail-count span{margin-top:2px;color:var(--color-text-secondary);font-size:12px}.module-switch{display:flex;align-items:center;gap:6px;margin-bottom:12px;padding:8px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}.module-switch button{display:flex;align-items:center;gap:7px;padding:8px 13px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--color-text-secondary);font-size:13px;font-weight:var(--weight-medium);background:transparent;cursor:pointer;transition:background-color var(--motion-fast),color var(--motion-fast)}.module-switch button:hover{color:var(--color-text);background:var(--color-surface-soft)}.module-switch button.active{border-color:rgba(0,88,109,.18);color:var(--linsy-immersive);font-weight:var(--weight-semibold);background:var(--linsy-immersive-soft)}.module-switch button span{min-width:20px;padding:1px 6px;border-radius:999px;text-align:center;font-family:var(--font-mono);font-size:11px;background:var(--color-surface-muted)}.module-switch button.active span{background:var(--color-surface)}.module-switch p{margin:0 4px 0 auto;color:var(--color-text-tertiary);font-size:12px}
+:deep(.smart-ledger .table-shell table){min-width:1500px}:deep(.smart-ledger .wrap){vertical-align:top}.detail-ledger-section.monitor :deep(.smart-ledger .table-shell table){min-width:2950px}.detail-ledger-section.monitorRecovery :deep(.smart-ledger .table-shell table){min-width:2450px}.detail-ledger-section.audit :deep(.smart-ledger .table-shell table){min-width:1350px}.detail-ledger-section.digital :deep(.smart-ledger .table-shell table){min-width:1950px}.detail-ledger-section.riskEvent :deep(.smart-ledger .table-shell table){min-width:1650px}.detail-ledger-section.policy :deep(.smart-ledger .table-shell table){min-width:1350px}
 @media(max-width:1280px){.module-switch{flex-wrap:wrap}.module-switch p{flex-basis:100%;margin:2px 4px 0}}
-@media(max-width:760px){.detail-intro{align-items:stretch;flex-direction:column}.detail-count{display:none}.module-switch{align-items:stretch;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-inline:contain}.module-switch::-webkit-scrollbar{display:none}.module-switch button{flex:0 0 auto;min-height:42px}.module-switch p{display:none}}
+@media(max-width:760px){.detail-intro{align-items:stretch;flex-direction:column}.detail-count{display:none}.module-switch{align-items:stretch;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-inline:contain}.module-switch::-webkit-scrollbar{display:none}.module-switch button{flex:0 0 auto;min-height:40px}.module-switch p{display:none}}
 </style>

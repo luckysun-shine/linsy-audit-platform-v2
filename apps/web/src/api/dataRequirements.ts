@@ -35,6 +35,8 @@ export interface DataRequirement {
   completedDate: string
   progress: number
   version: number
+  projectId: string
+  projectName: string
   sql: string
   deliveryResult: string
   acceptanceNote: string
@@ -54,6 +56,8 @@ export interface RequirementSummary {
   overdue: number
   dueSoon: number
   urgent: number
+  deliveredThisMonth: number
+  averageDeliveryDays: number
 }
 
 interface Envelope<T> { code: string; message: string; data: T }
@@ -61,6 +65,7 @@ interface Envelope<T> { code: string; message: string; data: T }
 export const dataRequirementApi = {
   list: (params: { status?: string; priority?: string; keyword?: string } = {}) =>
     request.get<unknown, Envelope<DataRequirement[]>>('/v2/data-requirements', { params }),
+  get: (id: string) => request.get<unknown, Envelope<DataRequirement>>(`/v2/data-requirements/${id}`),
   summary: () => request.get<unknown, Envelope<RequirementSummary>>('/v2/data-requirements/summary'),
   create: (data: Partial<DataRequirement>) => request.post<unknown, Envelope<DataRequirement>>('/v2/data-requirements', data),
   update: (id: string, data: Partial<DataRequirement> & { version: number; changeNote?: string }) =>
@@ -69,6 +74,8 @@ export const dataRequirementApi = {
     request.post<unknown, Envelope<DataRequirement>>(`/v2/data-requirements/${id}/deliveries`, data),
   updateDelivery: (id: string, deliveryId: string, data: Partial<RequirementDelivery>) =>
     request.put<unknown, Envelope<DataRequirement>>(`/v2/data-requirements/${id}/deliveries/${deliveryId}`, data),
+  deleteDelivery: (id: string, deliveryId: string) =>
+    request.delete<unknown, Envelope<DataRequirement>>(`/v2/data-requirements/${id}/deliveries/${deliveryId}`),
   revisions: (id: string) => request.get<unknown, Envelope<Array<{
     id: string; revisionNo: number; action: string; changeNote: string; createdAt: string
   }>>>(`/v2/data-requirements/${id}/revisions`),

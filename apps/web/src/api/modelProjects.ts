@@ -19,6 +19,15 @@ export interface ModelRunRecord {
   sqlVersionId: string
 }
 
+export interface ModelSqlScript {
+  id: string
+  versionNo: number
+  title: string
+  sqlCode: string
+  changeNote: string
+  createdAt: string
+}
+
 export interface ModelDependency {
   id?: string
   sequenceNo: number
@@ -66,12 +75,47 @@ export interface ModelProject {
   dependencies: ModelDependency[]
   updatedAt: string
   runs: ModelRunRecord[]
+  ledgerCategory: string
+  monitorCycle: string
+  nextAction: string
+  progress: number
+  assistant: string
+  planPriority: string
+  plannedOnlineDate: string
+  actualOnlineDate: string
+  pendingSteps: number
+  needsAttention: boolean
+  cycleNote: string
+  planDetail: string
+  codeBackup: string
+  codeNote: string
+  sqlScripts: ModelSqlScript[]
+  steps: Array<{ id: string; title: string; detail: string; status: 'pending' | 'done'; sortOrder: number; doneAt: string }>
+  executions: Array<{ id: string; executedAt: string; result: string; summary: string; evidenceNote: string }>
+}
+
+export interface MonitorLedgerImportReport {
+  total: number
+  inserted?: number
+  updated?: number
+  skipped?: number
+  statuses?: Record<string, number>
+  categories?: Record<string, number>
+  sample?: Array<Record<string, unknown>>
 }
 
 interface Envelope<T> { code: string; message: string; data: T }
 
 export function listModelProjects(params: { status?: string; keyword?: string } = {}) {
   return request.get<unknown, Envelope<ModelProject[]>>('/v2/model-projects', { params })
+}
+
+export function importMonitorProjectLedger(file: File, options: { refresh?: boolean; preview?: boolean } = {}) {
+  const form = new FormData()
+  form.append('file', file)
+  if (options.refresh) form.append('refresh', 'true')
+  if (options.preview) form.append('preview', 'true')
+  return request.post<unknown, Envelope<MonitorLedgerImportReport>>('/v2/model-projects/import', form)
 }
 
 export function createModelProject(data: Partial<ModelProject>) {
@@ -92,4 +136,24 @@ export function listModelSqlVersions(id: string) {
 
 export function listModelProjectRevisions(id: string) {
   return request.get<unknown, Envelope<Array<{ id: string; revisionNo: number; snapshot: ModelProject; changeNote: string; createdAt: string }>>>(`/v2/model-projects/${id}/revisions`)
+}
+
+export function addModelProjectStep(id: string, data: { title: string; detail?: string }) {
+  return request.post<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/steps`, data)
+}
+
+export function updateModelProjectStep(id: string, stepId: string, data: { status?: 'pending' | 'done'; title?: string; detail?: string }) {
+  return request.put<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/steps/${stepId}`, data)
+}
+
+export function createModelSqlScript(id: string, data: { title: string; sqlCode?: string }) {
+  return request.post<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/sql-scripts`, data)
+}
+
+export function updateModelSqlScript(id: string, scriptId: string, data: { title: string; sqlCode: string }) {
+  return request.put<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/sql-scripts/${scriptId}`, data)
+}
+
+export function deleteModelSqlScript(id: string, scriptId: string) {
+  return request.delete<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/sql-scripts/${scriptId}`)
 }

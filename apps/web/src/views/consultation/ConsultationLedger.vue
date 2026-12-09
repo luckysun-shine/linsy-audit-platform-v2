@@ -8,8 +8,12 @@
       </div>
       <div class="intro-actions">
         <div class="period-control">
-          <label>年度<select v-model="activeYear"><option v-for="year in yearOptions" :key="year" :value="year">{{ year }}</option></select></label>
-          <label>月份<select v-model="activeMonth"><option v-for="month in 12" :key="month" :value="month">{{ month }}月</option></select></label>
+          <el-select v-model="activeYear" filterable class="year-select" aria-label="选择年度">
+            <el-option v-for="year in yearOptions" :key="year" :label="`${year}年`" :value="year" />
+          </el-select>
+          <el-select v-model="activeMonth" filterable class="month-select" aria-label="选择月份">
+            <el-option v-for="month in 12" :key="month" :label="`${month}月`" :value="month" />
+          </el-select>
         </div>
         <button type="button" @click="notify('字段口径：咨询人指业务发起人，经办人指审监内部处理人')"><el-icon><QuestionFilled /></el-icon>字段说明</button>
         <button type="button" @click="notify('操作记录功能将在后端接入后展示完整审计日志')"><el-icon><Clock /></el-icon>操作记录</button>
@@ -26,15 +30,16 @@
 
     <div class="source-tip"><el-icon><InfoFilled /></el-icon><span>当前版本：{{ periodLabel }}。切换业务期间后，统计和明细同步更新；新建记录自动归入当前月份。历史“完成/完结”统一显示为“已完结”。</span></div>
 
-    <ExcelImportWizard v-if="importOpen" class="import-panel" template-code="consultation-work-ledger" title="导入咨询类工作登记" description="支持原咨询登记表字段别名，预检通过后写入当前台账；每条明细仍保留原归属月份。" commit-text="确认导入咨询明细" :context="{period:currentPeriod}" @completed="handleImportCompleted" @rolled-back="handleImportCompleted" />
+    <ExcelImportWizard v-if="importOpen" class="import-panel" template-code="consultation-work-ledger" template-file-name="咨询类工作登记表导入模板.xlsx" title="导入咨询类工作登记" description="模板按 1月-12月 分表，字段与现用登记表一致（模块、咨询一级部门、咨询月份、咨询人、咨询内容、咨询类型、处理状态、备注）。也可直接上传整本登记表；导入会按月份覆盖同月旧数据。" commit-text="确认导入咨询明细" :context="{period:currentPeriod,year:activeYear}" @completed="handleImportCompleted" @rolled-back="handleImportCompleted" />
 
     <SmartLedger
       :key="currentPeriod"
       :title="`${periodLabel}咨询登记清单`"
-      subtitle="双击可编辑字段；点击右侧箭头查看咨询内容、处理结论与备注"
+      subtitle="双击可编辑字段；点击右侧「详情」查看咨询内容、处理结论与备注"
       :rows="currentRows"
       :columns="columns"
       :views="views"
+      :loading="loading"
       search-placeholder="搜索咨询部门、咨询人、内容或经办人"
       :page-size="10"
       @create="openCreate"
@@ -55,8 +60,6 @@
       @close="drawerOpen = false"
       @save="saveRecord"
     />
-
-    <Transition name="toast"><div v-if="toast" class="page-toast" role="status"><el-icon><CircleCheck /></el-icon>{{ toast }}</div></Transition>
   </div>
 </template>
 
@@ -67,6 +70,7 @@ import SmartLedger from '@/components/ledger/SmartLedger.vue'
 import RecordDrawer, { type DrawerField } from '@/components/ledger/RecordDrawer.vue'
 import ExcelImportWizard from '@/components/import/ExcelImportWizard.vue'
 import { managementRepository } from '@/api/management'
+import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '@/utils/feedback'
 import type { LedgerColumn, LedgerRow, LedgerView } from '@/types/ledger'
 
 const statusOptions = [
@@ -94,10 +98,8 @@ const activeMonth = ref(10)
 const yearOptions = ['2025','2026','2027']
 const drawerOpen = ref(false)
 const selectedRecord = ref<LedgerRow | null>(null)
-const toast = ref('')
 const importOpen=ref(false)
 const loading=ref(false)
-let toastTimer: number | undefined
 
 const columns: LedgerColumn[] = [
   { key: 'code', label: '登记编号', width: 125, sortable: true },
@@ -139,39 +141,53 @@ const views = computed<LedgerView[]>(() => [
   { label: '已完结', value: 'completed', count: completedCount.value }
 ])
 
-async function loadRows(){loading.value=true;try{const response=await managementRepository.consultations(currentPeriod.value);rows.value=response.data.items as LedgerRow[]}catch{notify('咨询台账加载失败，请稍后重试')}finally{loading.value=false}}
+async function loadRows(){loading.value=true;try{const response=await managementRepository.consultations(currentPeriod.value);rows.value=response.data.items as LedgerRow[]}catch{notifyError('咨询台账加载失败，请稍后重试')}finally{loading.value=false}}
 function openCreate() { selectedRecord.value = { id: '', consultMonth: currentPeriod.value }; drawerOpen.value = true }
 function openRecord(row: LedgerRow) { selectedRecord.value = row; drawerOpen.value = true }
 async function updateCell(row: LedgerRow, key: string, value: unknown) {
-  try{await managementRepository.updateConsultation(String(row.id),{version:row.version,[key]:value});await loadRows();notify('字段已保存并记录操作日志')}catch{notify('保存失败，记录可能已被他人更新')}
+  try{await managementRepository.updateConsultation(String(row.id),{version:row.version,[key]:value});await loadRows();notifySuccess('字段已保存并记录操作日志')}catch{notifyError('保存失败，记录可能已被他人更新')}
 }
 async function saveRecord(record: Record<string, unknown>, mode: 'draft' | 'submit') {
   record.consultMonth = currentPeriod.value
   const required = ['module', 'department', 'consultMonth', 'requester', 'content', 'category']
-  if (mode === 'submit' && required.some(key => !String(record[key] || '').trim())) { notify('请先补全所有必填项'); return }
-  try{if(record.id)await managementRepository.updateConsultation(String(record.id),{...record,status:mode==='draft'?'pending':record.status||'pending'});else await managementRepository.createConsultation({...record,status:mode==='draft'?'pending':record.status||'pending'});drawerOpen.value=false;await loadRows();notify(mode==='draft'?'草稿已保存':'咨询记录已保存')}catch{notify('保存失败，请检查必填项或刷新后重试')}
+  if (mode === 'submit' && required.some(key => !String(record[key] || '').trim())) { notifyWarning('请先补全所有必填项'); return }
+  try{if(record.id)await managementRepository.updateConsultation(String(record.id),{...record,status:mode==='draft'?'pending':record.status||'pending'});else await managementRepository.createConsultation({...record,status:mode==='draft'?'pending':record.status||'pending'});drawerOpen.value=false;await loadRows();notifySuccess(mode==='draft'?'草稿已保存':'咨询记录已保存')}catch{notifyError('保存失败，请检查必填项或刷新后重试')}
 }
-async function handleImportCompleted(){await loadRows();notify('导入结果已同步到当前月份台账')}
+async function handleImportCompleted(){await loadRows();notifySuccess('导入结果已同步到当前月份台账')}
 watch(currentPeriod,loadRows)
 onMounted(loadRows)
-function notify(message: string) { toast.value = message; window.clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { toast.value = '' }, 2600) }
+function notify(message: string) { notifyInfo(message) }
 </script>
 
 <style scoped>
-.consultation-page { max-width: 1680px; margin: 0 auto; padding: 28px 30px 42px; }
-.page-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
-.page-intro p { margin: 0 0 6px; color: var(--linsy-vitality-strong); font-size:11px; font-weight: 800; letter-spacing: .16em; }
-.page-intro h1 { margin: 0; color: var(--linsy-immersive-deep); font-size: 28px; letter-spacing: -.04em; }
-.page-intro span { display: block; max-width: 760px; margin-top: 7px; color: var(--color-text-secondary); font-size: 11px; line-height: 1.7; }
-.intro-actions { display: flex; gap: 8px; }.intro-actions button { display: flex; align-items: center; gap: 6px; padding: 8px 11px; border: 1px solid var(--color-border); border-radius: 10px; color: var(--color-text-secondary); font-size:12px; background: rgba(255,255,255,.8); cursor: pointer; }
-.period-control{display:flex;align-items:center;gap:7px;margin-right:3px}.period-control label{display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;border:1px solid var(--color-border);border-radius:10px;color:var(--color-text-secondary);font-size:13px;background:white}.period-control select{border:0;outline:0;color:var(--color-text);font:inherit;background:transparent;cursor:pointer}
-.summary-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-bottom: 14px; }.summary-grid article { display: flex; align-items: center; justify-content: space-between; min-width: 0; padding: 17px 18px; border: 1px solid rgba(0,88,109,.055); border-radius: var(--radius-md); background: white; box-shadow: var(--shadow-card); }.summary-grid span,.summary-grid strong,.summary-grid small { display: block; }.summary-grid span { color: var(--color-text-secondary); font-size:12px; }.summary-grid strong { margin: 5px 0 4px; font-size: 21px; }.summary-grid small { color: var(--color-text-tertiary); font-size:11px; }.summary-grid i { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 13px; }.summary-grid .blue i { color: var(--linsy-immersive); background: var(--linsy-immersive-soft); }.summary-grid .green i { color: #078d77; background: var(--linsy-vitality-soft); }.summary-grid .orange i { color: var(--color-warning); background: var(--color-warning-soft); }.summary-grid .purple i { color: var(--color-purple); background: var(--color-purple-soft); }
-.source-tip { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 13px; border: 1px solid #d7ece7; border-radius: 11px; color: var(--color-text-secondary); font-size:12px; background: rgba(231,252,247,.72); }
-.import-panel{margin-bottom:14px}.import-action{border-color:rgba(58,239,208,.5)!important;color:var(--linsy-immersive)!important}
+.consultation-page { max-width: 1680px; margin: 0 auto; padding: 24px 28px 40px; }
+.page-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.page-intro p { margin: 0 0 6px; color: var(--linsy-accent-text); font-size: 11px; font-weight: var(--weight-semibold); letter-spacing: .14em; }
+.page-intro h1 { margin: 0; color: var(--color-text); font-size: 26px; font-weight: var(--weight-semibold); letter-spacing: -.02em; }
+.page-intro span { display: block; max-width: 760px; margin-top: 6px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.65; }
+.intro-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.intro-actions button { height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 13px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); color: var(--color-text-secondary); font-size: 13px; background: var(--color-surface); cursor: pointer; transition: border-color var(--motion-fast), color var(--motion-fast); }
+.intro-actions button:hover { border-color: var(--linsy-immersive); color: var(--linsy-immersive); }
+.period-control { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
+.year-select { width: 108px; }
+.month-select { width: 92px; }
+.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.summary-grid article { display: flex; align-items: center; justify-content: space-between; min-width: 0; padding: 18px 20px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-card); }
+.summary-grid span, .summary-grid strong, .summary-grid small { display: block; }
+.summary-grid span { color: var(--color-text-secondary); font-size: 13px; }
+.summary-grid strong { margin: 6px 0 4px; color: var(--color-text); font-family: var(--font-mono); font-size: 26px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.summary-grid small { color: var(--color-text-tertiary); font-size: 12px; }
+.summary-grid i { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; font-size: 19px; }
+.summary-grid .blue i { color: var(--linsy-immersive); background: var(--linsy-immersive-soft); }
+.summary-grid .green i { color: var(--color-success); background: var(--color-success-soft); }
+.summary-grid .orange i { color: var(--color-warning); background: var(--color-warning-soft); }
+.summary-grid .purple i { color: var(--color-purple); background: var(--color-purple-soft); }
+.source-tip { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 11px 14px; border: 1px solid rgba(0, 88, 109, 0.14); border-radius: var(--radius-sm); color: var(--color-text-secondary); font-size: 13px; background: var(--linsy-immersive-soft); }
+.source-tip .el-icon { color: var(--linsy-immersive); flex-shrink: 0; }
+.import-panel { margin-bottom: 16px; }
+.import-action { border-color: rgba(0, 88, 109, 0.28) !important; color: var(--linsy-immersive) !important; background: var(--linsy-immersive-soft) !important; }
 :deep(.smart-ledger .table-shell table) { min-width: 2050px; }
-.page-toast { position: fixed; z-index: 300; right: 28px; bottom: 28px; display: flex; align-items: center; gap: 7px; padding: 12px 15px; border-radius: 11px; color: white; font-size: 11px; background: var(--linsy-immersive-deep); box-shadow: var(--shadow-float); }.toast-enter-active,.toast-leave-active { transition: var(--motion); }.toast-enter-from,.toast-leave-to { opacity: 0; transform: translateY(10px); }
-.page-intro p { font-size: 11px; }.page-intro h1 { font-size: 32px; }.page-intro span { font-size: 14px; }.intro-actions button { min-height: 40px; font-size: 13px; }.summary-grid span { font-size: 13px; }.summary-grid strong { font-size: 25px; }.summary-grid small { font-size: 12px; }.source-tip { padding: 12px 14px; font-size: 13px; }.page-toast { font-size: 13px; }
-@media (max-width: 980px) { .summary-grid { grid-template-columns: repeat(2,1fr); } }
-@media (max-width: 700px) { .consultation-page { padding: 20px 16px 32px; }.page-intro { align-items: flex-start; flex-direction: column; }.intro-actions{width:100%}.intro-actions>button{display:none}.period-control{width:100%;margin:0}.period-control label{flex:1;justify-content:space-between} }
-@media (max-width: 480px) { .summary-grid { gap: 9px; }.summary-grid article { padding: 13px; }.summary-grid i { display: none; } }
+@media (max-width: 980px) { .summary-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .consultation-page { padding: 18px 16px 32px; } .page-intro { align-items: flex-start; flex-direction: column; } .intro-actions { width: 100%; } .intro-actions > button { display: none; } .period-control { width: 100%; margin: 0; } .period-control label { flex: 1; justify-content: space-between; } }
+@media (max-width: 480px) { .summary-grid { gap: 10px; } .summary-grid article { padding: 14px; } .summary-grid i { display: none; } }
 </style>

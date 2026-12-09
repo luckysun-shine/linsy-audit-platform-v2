@@ -26,5 +26,11 @@ async function logout() {
   try { await authApi.logout() } finally { removeToken(); state.user = null; state.ready = true }
 }
 function can(code?: string) { return !code || Boolean(state.user?.permissions.includes('*') || state.user?.permissions.includes(code)) }
+function isPlatformAdmin() {
+  const user = state.user
+  if (!user) return false
+  if (user.permissions.includes('*') || user.permissions.includes('system:sync:read')) return true
+  return user.roles.some(role => ['platform_admin', 'admin', 'test_admin'].includes(role.code) || role.name.includes('管理员'))
+}
 
-export const authStore = { state: readonly(state), login, restore, logout, can }
+export const authStore = { state: readonly(state), login, restore, logout, can, isPlatformAdmin }

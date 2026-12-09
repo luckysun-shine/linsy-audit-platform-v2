@@ -12,14 +12,18 @@
       <article><span>{{ activeMonth }}月已填报</span><strong>{{ reportedCount }}/{{ filteredMetrics.length }}</strong><small>双击单元格补充工作说明</small></article>
     </section>
 
-    <ExcelImportWizard v-if="importOpen" class="import-panel" template-code="department-management-ledger" title="导入部门管理台账月度指标" description="每行对应一个指标的一个月份，支持年度目标、计划值、实际值、工作说明和数据依据。" commit-text="确认导入月度指标" :context="{year:activeYear,period:currentPeriod}" @completed="handleImportCompleted" @rolled-back="handleImportCompleted" />
+    <ExcelImportWizard v-if="importOpen" class="import-panel" template-code="department-management-ledger" template-file-name="部门管理台账矩阵导入模板.xlsx" title="导入部门管理台账" description="已整合监察、审计、数字化现用矩阵台账。可下载模板填写，也可直接上传现有“计划/实际 × 1-12月”Excel；汇总与达成率由系统计算。" commit-text="确认导入矩阵台账" :context="{year:activeYear}" @completed="handleImportCompleted" @rolled-back="handleImportCompleted" />
 
     <section class="matrix-card">
       <header class="matrix-head">
         <div><h2>2026 年度目标完成矩阵</h2><p>计划值和实际值均可直接编辑；百分比指标按月末值汇总，数量与金额指标按月累计。</p></div>
         <div class="matrix-controls">
-          <label>年度<select v-model="activeYear"><option>2026</option></select></label>
-          <label>填报月份<select v-model="activeMonth"><option v-for="month in 12" :key="month" :value="month">{{ month }}月</option></select></label>
+          <el-select v-model="activeYear" filterable style="width: 108px" aria-label="选择年度">
+            <el-option label="2026年" value="2026" />
+          </el-select>
+          <el-select v-model="activeMonth" filterable style="width: 104px" aria-label="选择填报月份">
+            <el-option v-for="month in 12" :key="month" :label="`${month}月`" :value="month" />
+          </el-select>
         </div>
       </header>
 

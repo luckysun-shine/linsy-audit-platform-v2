@@ -12,5 +12,5 @@ export const authApi = {
   login: (username: string, password: string) => request.post<any, { data: SessionPayload }>('/v2/auth/login', { username, password }),
   refresh: () => request.post<any, { data: SessionPayload }>('/v2/auth/refresh', undefined, { silentError: true } as any),
   me: () => request.get<any, { data: CurrentUser }>('/v2/auth/me'),
-  logout: () => request.post('/v2/auth/logout'),
+  logout: () => request.post('/v2/auth/logout', undefined, { silentError: true } as any),
 }

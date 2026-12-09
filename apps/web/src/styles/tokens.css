@@ -1,42 +1,63 @@
 :root {
   color-scheme: light;
+
+  /* ── Brand Palette: LINSY Vitality × Immersive ── */
   --linsy-vitality: #3aefd0;
-  --linsy-vitality-strong: #18cbb1;
-  --linsy-vitality-soft: #e7fcf7;
+  --linsy-vitality-strong: #14b89f;
+  --linsy-vitality-soft: #e8fbf6;
+  --linsy-accent-text: #0b7a6c; /* WCAG AA+ on light surfaces */
   --linsy-immersive: #00586d;
-  --linsy-immersive-deep: #003d4c;
-  --linsy-immersive-soft: #e7f1f3;
-  --color-bg: #f2f6f5;
+  --linsy-immersive-hover: #006c85;
+  --linsy-immersive-deep: #003a48;
+  --linsy-immersive-soft: #eaf3f5;
+
+  /* ── Surface & Neutral Ladder (Cool Slate-Teal Tint) ── */
+  --color-bg: #f3f6f6;
   --color-surface: #ffffff;
-  --color-surface-soft: #f7faf9;
-  --color-text: #15363d;
-  --color-text-secondary: #688087;
-  --color-text-tertiary: #9aacb0;
-  --color-border: #e3ecea;
-  --color-danger: #e45c64;
+  --color-surface-soft: #f7fafa;
+  --color-surface-muted: #edf2f2;
+  --color-text: #102a30;
+  --color-text-secondary: #4e6870;
+  --color-text-tertiary: #758e95;
+  --color-border: #e1eae8;
+  --color-border-strong: #cad8d5;
+  --color-border-subtle: rgba(0, 88, 109, 0.08);
+
+  /* ── Semantic Colors (WCAG AA Checked) ── */
+  --color-success: #0f8a74;
+  --color-success-soft: #e8f8f3;
+  --color-warning: #c87b16;
+  --color-warning-soft: #fff6e6;
+  --color-danger: #d44953;
   --color-danger-soft: #fff0f1;
-  --color-warning: #e99d39;
-  --color-warning-soft: #fff7e9;
-  --color-info: #4b8fd9;
-  --color-info-soft: #edf5ff;
-  --color-purple: #8174dc;
-  --color-purple-soft: #f1efff;
-  --color-success: #16a085;
-  --color-success-soft: #e9f8f4;
-  --color-neutral-soft: #eef3f2;
-  --shadow-card: 0 12px 35px rgba(0, 88, 109, 0.07);
-  --shadow-float: 0 18px 50px rgba(0, 61, 76, 0.14);
-  --shadow-subtle: 0 6px 22px rgba(0, 70, 82, 0.055);
-  --font-display: 32px;
-  --font-title: 20px;
+  --color-info: #2d74c4;
+  --color-info-soft: #edf4fd;
+  --color-purple: #6b5ed1;
+  --color-purple-soft: #f2f0fe;
+  --color-neutral-soft: #edf3f2;
+
+  /* ── Modern Soft Elevation ── */
+  --shadow-xs: 0 1px 2px rgba(16, 42, 48, 0.04);
+  --shadow-subtle: 0 1px 2px rgba(16, 42, 48, 0.04), 0 4px 14px rgba(0, 72, 88, 0.045);
+  --shadow-card: 0 1px 3px rgba(16, 42, 48, 0.04), 0 8px 24px rgba(0, 72, 88, 0.06);
+  --shadow-float: 0 8px 24px rgba(16, 42, 48, 0.08), 0 20px 48px rgba(0, 52, 66, 0.14);
+
+  /* ── Typography Scale (PingFang SC Primary + Modern Cross-Platform Stack) ── */
+  --font-sans: "PingFang SC", -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "MiSans", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: "DIN Alternate", "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  --font-display: 25px;
+  --font-title: 17px;
+  --font-subtitle: 15px;
   --font-body: 14px;
   --font-caption: 12px;
-  --font-chart: 11px;
-  --line-body: 1.65;
+  --font-chart: 12px;
+  --line-body: 1.6;
   --weight-regular: 400;
-  --weight-medium: 550;
-  --weight-semibold: 650;
-  --weight-bold: 750;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 600;
+
+  /* ── Spacing Scale (4px Grid) ── */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -46,26 +67,65 @@
   --space-8: 32px;
   --space-10: 40px;
   --space-12: 48px;
-  --control-height: 40px;
-  --control-height-sm: 36px;
-  --control-height-lg: 44px;
-  --page-inline: clamp(18px, 2.35vw, 36px);
-  --page-block: clamp(22px, 2.2vw, 34px);
-  --content-max: 1720px;
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
-  --sidebar-width: 252px;
+
+  /* ── Controls & Layout Geometry ── */
+  --control-height: 38px;
+  --control-height-sm: 34px;
+  --control-height-lg: 42px;
+  --topbar-height: 60px;
+  --page-inline: clamp(18px, 2.2vw, 32px);
+  --page-block: clamp(20px, 2vw, 28px);
+  --content-max: 1680px;
+  --sidebar-width: 248px;
   --aside-width: 292px;
-  --motion: 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* ── Modern Soft Border Radii ── */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  /* ── Motion ── */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion: 180ms cubic-bezier(0.16, 1, 0.3, 1);
   --motion-fast: 120ms ease-out;
-  --motion-slow: 280ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-slow: 260ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ── Z-Index Layers ── */
   --z-sticky: 20;
+  --z-sidebar: 30;
   --z-dropdown: 100;
   --z-drawer: 200;
+  --z-command: 260;
   --z-toast: 300;
+
+  /* ── Element Plus Deep Theme Harmonization ── */
   --el-color-primary: var(--linsy-immersive);
-  --el-color-success: var(--linsy-vitality-strong);
-  --el-border-radius-base: 10px;
-  --el-font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --el-color-primary-light-3: #3b8294;
+  --el-color-primary-light-5: #6ea5b3;
+  --el-color-primary-light-7: #a4c8d1;
+  --el-color-primary-light-8: #c3dce2;
+  --el-color-primary-light-9: #eaf3f5;
+  --el-color-primary-dark-2: var(--linsy-immersive-deep);
+  --el-color-success: var(--color-success);
+  --el-color-warning: var(--color-warning);
+  --el-color-danger: var(--color-danger);
+  --el-color-info: var(--color-info);
+  --el-text-color-primary: var(--color-text);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-tertiary);
+  --el-text-color-placeholder: #92a7ad;
+  --el-border-color: var(--color-border);
+  --el-border-color-light: #e8f0ee;
+  --el-border-color-lighter: #eff5f4;
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-page: var(--color-bg);
+  --el-fill-color-light: var(--color-surface-soft);
+  --el-fill-color-blank: var(--color-surface);
+  --el-border-radius-base: var(--radius-sm);
+  --el-border-radius-small: var(--radius-xs);
+  --el-box-shadow-light: var(--shadow-card);
+  --el-box-shadow: var(--shadow-float);
+  --el-font-family: var(--font-sans);
 }

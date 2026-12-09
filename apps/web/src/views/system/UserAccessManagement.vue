@@ -20,8 +20,13 @@
 
     <section v-if="tab==='users'" class="workspace">
       <div class="toolbar">
-        <label class="search"><el-icon><Search /></el-icon><input v-model="query.keyword" placeholder="搜索姓名或账号" @keyup.enter="loadUsers"></label>
-        <select v-model="query.status" @change="loadUsers"><option value="">全部状态</option><option value="active">正常</option><option value="pending">待激活</option><option value="disabled">已停用</option></select>
+        <el-input v-model="query.keyword" clearable :prefix-icon="Search" placeholder="搜索姓名或账号" style="flex: 1; min-width: 220px" @keyup.enter="loadUsers" />
+        <el-select v-model="query.status" filterable clearable value-on-clear="" placeholder="全部状态" style="width: 140px" @change="loadUsers">
+          <el-option value="" label="全部状态" />
+          <el-option value="active" label="正常" />
+          <el-option value="pending" label="待激活" />
+          <el-option value="disabled" label="已停用" />
+        </el-select>
         <button @click="loadUsers">查询</button><button class="ghost" @click="resetQuery">重置</button>
       </div>
       <div class="table-wrap" v-loading="loading">
@@ -55,13 +60,13 @@
     <div v-if="drawer" class="mask" @click.self="closeDrawer"><aside class="drawer">
       <header><div><small>{{ drawer==='scope'?'DATA SCOPE':drawer==='role'?'ROLE & PERMISSION':'USER PROFILE' }}</small><h2>{{ drawerTitle }}</h2><p>保存后将自动生成操作日志。</p></div><button @click="closeDrawer">×</button></header>
       <form v-if="drawer==='user'" @submit.prevent="saveUser">
-        <div class="form-grid"><label>姓名<input v-model.trim="userForm.name" required></label><label>登录账号<input v-model.trim="userForm.username" :disabled="Boolean(editingUser)" required></label><label>员工编号<input v-model.trim="userForm.employeeNo"></label><label>所属部门<input v-model.trim="userForm.departmentId" placeholder="如：审计监察部"></label><label>邮箱<input v-model.trim="userForm.email" type="email"></label><label>手机号<input v-model.trim="userForm.phone"></label><label>账号状态<select v-model="userForm.status"><option value="active">正常</option><option value="pending">待激活</option><option value="disabled">已停用</option></select></label><label>{{ editingUser?'新密码（不修改请留空）':'初始密码' }}<input v-model="userForm.password" type="password" :required="!editingUser" placeholder="至少 8 位"></label></div>
+        <div class="form-grid"><label>姓名<input v-model.trim="userForm.name" required></label><label>登录账号<input v-model.trim="userForm.username" :disabled="Boolean(editingUser)" required></label><label>员工编号<input v-model.trim="userForm.employeeNo"></label><label>所属部门<input v-model.trim="userForm.departmentId" placeholder="如：审计监察部"></label><label>邮箱<input v-model.trim="userForm.email" type="email"></label><label>手机号<input v-model.trim="userForm.phone"></label><label>账号状态<el-select v-model="userForm.status" filterable style="width:100%"><el-option label="正常" value="active" /><el-option label="待激活" value="pending" /><el-option label="已停用" value="disabled" /></el-select></label><label>{{ editingUser?'新密码（不修改请留空）':'初始密码' }}<input v-model="userForm.password" type="password" :required="!editingUser" placeholder="至少 8 位"></label></div>
         <fieldset><legend>分配角色</legend><label v-for="role in roles" :key="role.id" class="check"><input v-model="userForm.roleIds" type="checkbox" :value="role.id"><span><strong>{{ role.name }}</strong><small>{{ role.description }}</small></span></label></fieldset>
         <footer><button type="button" @click="closeDrawer">取消</button><button class="primary" :disabled="saving">{{ saving?'保存中…':'保存用户' }}</button></footer>
       </form>
       <form v-else-if="drawer==='scope'" @submit.prevent="saveScope">
         <div class="scope-user"><b>{{ editingUser?.name.slice(0,1) }}</b><span><strong>{{ editingUser?.name }}</strong><small>{{ editingUser?.username }} · {{ editingUser?.departmentId || '未设置部门' }}</small></span></div>
-        <label class="block">数据范围类型<select v-model="scopeForm.type"><option value="all">全公司数据</option><option value="department_and_children">本部门及下级部门</option><option value="department">本部门</option><option value="self">仅本人负责数据</option><option value="custom">自定义组织范围</option></select></label>
+        <label class="block">数据范围类型<el-select v-model="scopeForm.type" filterable style="width:100%"><el-option label="全公司数据" value="all" /><el-option label="本部门及下级部门" value="department_and_children" /><el-option label="本部门" value="department" /><el-option label="仅本人负责数据" value="self" /><el-option label="自定义组织范围" value="custom" /></el-select></label>
         <label v-if="scopeForm.type==='custom'||scopeForm.type==='department'" class="block">范围值<input v-model.trim="scopeForm.value" placeholder="填写部门编码，多个值用逗号分隔"></label>
         <div class="scope-tip"><el-icon><InfoFilled /></el-icon>数据范围最终将在业务查询层强制生效，前端筛选不能扩大该范围。</div>
         <footer><button type="button" @click="closeDrawer">取消</button><button class="primary" :disabled="saving">保存数据范围</button></footer>
