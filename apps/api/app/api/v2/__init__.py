@@ -17,6 +17,7 @@ from app.api.v2.risk_governance import risk_governance_bp
 from app.api.v2.intelligence_knowledge import intelligence_knowledge_bp
 from app.api.v2.report_tool_operations import report_tool_operations_bp
 from app.api.v2.release import release_bp
+from app.api.v2.travel_compliance import travel_compliance_bp
 
 
 api_v2 = Blueprint("api_v2", __name__)
@@ -36,4 +37,5 @@ api_v2.register_blueprint(supervision_bp, url_prefix="/supervision")
 api_v2.register_blueprint(risk_governance_bp, url_prefix="/risk-governance")
 api_v2.register_blueprint(intelligence_knowledge_bp, url_prefix="/intelligence")
 api_v2.register_blueprint(report_tool_operations_bp, url_prefix="/operations")
+api_v2.register_blueprint(travel_compliance_bp, url_prefix="/reports/travel-compliance")
 api_v2.register_blueprint(release_bp, url_prefix="/release")

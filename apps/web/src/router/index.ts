@@ -60,6 +60,8 @@ const children: RouteRecordRaw[] = [
 
   { path: 'tools', name: 'tool-center', component: () => import('@/views/tools/ToolCenter.vue'), meta: { title: '审监工具', module: '审监工具', permission: 'tools:catalog:read' } },
   { path: 'reports', name: 'reports', component: () => import('@/views/reports/ReportCenter.vue'), meta: { title: '审监报表', module: '审监报表', permission: 'reports:catalog:read' } },
+  { path: 'reports/travel-compliance', name: 'travel-compliance', component: () => import('@/views/reports/travel/TravelComplianceLedger.vue'), meta: { title: '全员差旅监管台账', module: '审监报表', permission: 'reports:run:execute' } },
+  { path: 'reports/travel-compliance/analysis', name: 'travel-compliance-analysis', component: () => import('@/views/reports/travel/TravelComplianceAnalysis.vue'), meta: { title: '差旅合规监管看板', module: '审监报表', permission: 'reports:run:execute' } },
   { path: 'reports/:reportId', name: 'report-runner', component: () => import('@/views/reports/ReportCenter.vue'), meta: { title: '审监报表详情', module: '审监报表', permission: 'reports:catalog:read' } },
   { path: 'tools/ip-query', name: 'ip-query', component: () => import('@/views/tools/MigratedToolView.vue'), props: { tool:'ip' }, meta: { title:'IP 地址归属地查询', module:'审监工具', permission:'tools:run:execute' } },
   { path: 'tools/ps-check', name: 'ps-check', component: () => import('@/views/tools/MigratedToolView.vue'), props: { tool:'ps' }, meta: { title:'图片 PS 篡改验证', module:'审监工具', permission:'tools:run:execute' } },
@@ -82,6 +84,8 @@ const children: RouteRecordRaw[] = [
   ,{ path: '/report/dealer-private-outlet', redirect: '/reports/dealer-private-outlet' }
   ,{ path: '/report/dealer-aftersale-transfer', redirect: '/reports/dealer-aftersale-transfer' }
   ,{ path: '/report/product-margin', redirect: '/reports/product-margin' }
+  ,{ path: '/report/travel-compliance', redirect: '/reports/travel-compliance' }
+  ,{ path: '/report/travel-compliance-analysis', redirect: '/reports/travel-compliance/analysis' }
 ]
 
 const router = createRouter({

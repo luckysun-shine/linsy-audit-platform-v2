@@ -18,12 +18,14 @@ REPORTS = [
     {"id": "employee-makeup-exception", "name": "员工补卡异常报表", "category": "人事考勤", "owner": "审计组", "batch": "RPT-B02", "priority": "P1", "status": "ready", "subscribed": False, "lastUsedAt": "2026-11-05 11:20", "accessCount": 51},
     {"id": "dealer-private-outlet", "name": "经销商私设网点及导单报表", "category": "渠道销售", "owner": "监察组", "batch": "RPT-B03", "priority": "P2", "status": "scheduled", "subscribed": False, "lastUsedAt": "2026-11-02 16:05", "accessCount": 42},
     {"id": "dealer-aftersale-transfer", "name": "经销商售后转移监管报表", "category": "渠道销售", "owner": "监察组", "batch": "RPT-B03", "priority": "P2", "status": "scheduled", "subscribed": False, "lastUsedAt": "2026-10-29 15:40", "accessCount": 38},
+    {"id": "travel-compliance", "name": "全员差旅监管台账", "category": "员工行为", "owner": "监察组", "batch": "RPT-B04", "priority": "P0", "status": "ready", "subscribed": True, "lastUsedAt": "2026-12-08 18:00", "accessCount": 12},
 ]
 
 REPORT_BATCHES = [
     {"code": "RPT-B01", "name": "首批高频监管报表", "scope": 4, "ready": 3, "status": "acceptance", "targetDate": "2026-11-14", "traffic": 72},
     {"code": "RPT-B02", "name": "人事与办公专题", "scope": 4, "ready": 3, "status": "reconciling", "targetDate": "2026-11-18", "traffic": 28},
     {"code": "RPT-B03", "name": "经销商专项监管", "scope": 2, "ready": 0, "status": "scheduled", "targetDate": "2026-11-22", "traffic": 0},
+    {"code": "RPT-B04", "name": "员工行为差旅专题", "scope": 1, "ready": 1, "status": "acceptance", "targetDate": "2026-12-09", "traffic": 40},
 ]
 
 REPORT_RUNS = [
