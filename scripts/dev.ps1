@@ -1,18 +1,11 @@
-$ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-$api = Join-Path $root 'apps\api'
-$web = Join-Path $root 'apps\web'
-$python = Join-Path $api '.venv\Scripts\python.exe'
+# 兼容旧入口：转发到一键启动脚本
+param(
+    [switch]$InstallDeps,
+    [string]$PythonPath = 'python',
+    [string]$PipIndexUrl = 'https://mirrors.aliyun.com/pypi/simple/',
+    [switch]$NoBrowser,
+    [int]$ApiPort = 5001,
+    [int]$WebPort = 8082
+)
 
-if (-not (Test-Path $python)) {
-    throw '后端虚拟环境不存在，请先按照 README 完成安装。'
-}
-if (-not (Test-Path (Join-Path $web 'node_modules'))) {
-    throw '前端依赖不存在，请先在 apps/web 执行 npm ci。'
-}
-
-Start-Process -FilePath $python -ArgumentList 'manage.py' -WorkingDirectory $api -WindowStyle Hidden
-Start-Process -FilePath 'npm.cmd' -ArgumentList 'run','dev' -WorkingDirectory $web -WindowStyle Hidden
-Write-Host '后端：http://127.0.0.1:5001'
-Write-Host '前端：http://127.0.0.1:8082'
-
+& "$PSScriptRoot\start.ps1" @PSBoundParameters

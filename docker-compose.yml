@@ -1,0 +1,84 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: linsy-v2-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-linsy_redis_change_me}
+    command:
+      [
+        "redis-server",
+        "--requirepass",
+        "${REDIS_PASSWORD:-linsy_redis_change_me}",
+        "--appendonly",
+        "yes",
+      ]
+    volumes:
+      - linsy_v2_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: linsy-v2-api
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: 5001
+      # Prefer DATABASE_URL from .env.docker (points at host MySQL).
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-linsy_redis_change_me}
+      UPLOAD_ROOT: /app/instance/uploads
+      RUN_DB_UPGRADE: ${RUN_DB_UPGRADE:-true}
+      RUN_INIT_V2_SYSTEM: ${RUN_INIT_V2_SYSTEM:-true}
+    extra_hosts:
+      # Lets containers reach MySQL on the host (Docker Desktop Mac/Windows + Linux).
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - linsy_v2_uploads:/app/instance/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/api/v2/health/live', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    ports:
+      - "${API_HOST_PORT:-5001}:5001"
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: linsy-v2-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_HOST_PORT:-8082}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  linsy_v2_redis_data:
+  linsy_v2_uploads:

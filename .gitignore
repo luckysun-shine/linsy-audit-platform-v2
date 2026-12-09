@@ -2,11 +2,14 @@
 .env
 .env.*
 !.env.example
+!.env.docker.example
 
 # Python
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest_tmp/
+.pytest-tmp/
 .coverage
 htmlcov/
 .venv/
@@ -28,4 +31,9 @@ Thumbs.db
 *.log
 uploads/
 tmp/
+
+# Docker local data dumps (never commit business SQL)
+docker/data/*
+!docker/data/.gitkeep
+*.sql
 

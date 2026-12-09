@@ -27,5 +27,5 @@ try {
 }
 
 Write-Host '项目依赖初始化完成。'
-Write-Host '执行 scripts\dev.ps1 可启动前后端。'
+Write-Host '执行 start.cmd 或 scripts\start.ps1 可启动前后端。'
 

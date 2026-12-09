@@ -7,10 +7,13 @@
 ```text
 linsy-audit-platform-v2/
 ├─ apps/
-│  ├─ web/                 Vue 3 + TypeScript + Vite 前端
-│  └─ api/                 Flask V2 API
+│  ├─ web/                 Vue 3 + TypeScript + Vite 前端（含 Docker/Nginx）
+│  └─ api/                 Flask V2 API（含 Docker/Gunicorn）
+├─ docker/data/            本地 MySQL dump（不入库，仅迁移用）
 ├─ docs/                   产品、设计、开发与计划文档
-├─ scripts/                本地开发辅助脚本
+├─ scripts/                本地开发与 Docker 数据导入导出脚本
+├─ docker-compose.yml      跨平台一键部署（web + api + redis；MySQL 用本机）
+├─ .env.docker.example     Docker 环境变量模板（含本机 DATABASE_URL）
 └─ .github/workflows/      持续集成
 ```
 
@@ -45,9 +48,91 @@ Sprint 2 系统管理联调（第二批）当前已完成：
 - 系统管理路由、侧边菜单和页面按钮按权限编码控制。
 - 导航显示真实登录用户并支持安全退出；认证关闭时使用明确标识的预览模式。
 
-V2 当前使用独立 MySQL 数据库 `10.20.2.73:3306/linsy_audit_platform`。所有新表统一使用 `v2_` 前缀；旧项目数据库保持只读来源，不在迁移过程中修改旧表。
+V2 使用独立 MySQL 数据库 `linsy_audit_platform`（本机或内网实例均可）。**Docker 只跑 web / api / redis，不部署 MySQL**；通过 `.env.docker` 的 `DATABASE_URL` 指定本机库。所有新表统一使用 `v2_` 前缀；旧项目数据库保持只读来源，不在迁移过程中修改旧表。
 
-## 本地启动
+## Docker 一键部署（推荐，Mac / Windows 通用）
+
+Mac 与 Windows 的 Docker Desktop 都运行 **Linux 容器**，用同一套 `docker-compose.yml` 即可避开本机 Python / Node 环境差异。MySQL 始终使用各机器自己安装的本地实例。
+
+### 1. 准备本机 MySQL
+
+确保本机已安装并启动 MySQL，且存在库 `linsy_audit_platform`（或允许 API 启动时自动迁移建表）。
+
+容器通过 `host.docker.internal` 访问宿主机 MySQL。若连接被拒，在本机 MySQL 中为应用账号开放远程来源（示例）：
+
+```sql
+CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY '你的密码';
+GRANT ALL PRIVILEGES ON linsy_audit_platform.* TO 'root'@'%';
+FLUSH PRIVILEGES;
+```
+
+也可新建专用账号，不必用 root。
+
+### 2. 准备环境变量
+
+```bash
+cp .env.docker.example .env.docker
+# 编辑 .env.docker：
+# - DATABASE_URL 指向本机 MySQL（主机名保持 host.docker.internal）
+# - 修改 SECRET_KEY / JWT_* / Redis 密码 / 管理员密码
+```
+
+Windows 示例：
+
+```env
+DATABASE_URL=mysql+pymysql://root:你的密码@host.docker.internal:3306/linsy_audit_platform?charset=utf8mb4
+```
+
+### 3. 启动
+
+```bash
+docker compose --env-file .env.docker up -d --build
+```
+
+访问：
+
+- 前端：`http://127.0.0.1:8082`
+- API 健康检查：`http://127.0.0.1:5001/api/v2/health/live`
+- 就绪检查：`http://127.0.0.1:5001/api/v2/health/ready`
+
+首次启动会自动执行 `flask db upgrade`，并按 `.env.docker` 中的 `V2_BOOTSTRAP_ADMIN_*` 初始化权限目录与管理员（可关闭 `RUN_INIT_V2_SYSTEM`）。
+
+### 4. Windows Docker Desktop
+
+1. 安装并启动本机 MySQL，以及 [Docker Desktop for Windows](https://www.docker.com/products/docker-desktop/)（Linux 容器模式）。
+2. `git clone` 本仓库。
+3. 复制 `.env.docker.example` 为 `.env.docker`，把 `DATABASE_URL` 改成你的 Windows 本机账号密码。
+4. 执行：
+
+```powershell
+docker compose --env-file .env.docker up -d --build
+```
+
+浏览器打开 `http://127.0.0.1:8082`。
+
+### 5. 迁移已有业务数据
+
+不要把 SQL dump 提交到 Git。在有数据的机器上导出，拷到目标机后导入**本机 MySQL**：
+
+```bash
+# 导出
+./scripts/docker-export-mysql.sh
+
+# 导入到本机 MySQL（脚本会读 .env.docker 中的账号，主机自动用 127.0.0.1）
+./scripts/docker-import-mysql.sh docker/data/linsy_audit_platform_latest.sql
+```
+
+Windows 也可直接用本机 `mysql` 客户端导入 dump。
+
+常用命令：
+
+```bash
+docker compose --env-file .env.docker ps
+docker compose --env-file .env.docker logs -f api
+docker compose --env-file .env.docker down
+```
+
+## 本地启动（非 Docker）
 
 也可以在项目根目录执行初始化脚本：
 
@@ -88,7 +173,7 @@ npm run dev
 
 默认地址：`http://127.0.0.1:8082`，开发服务器将 `/api` 代理到后端 `5001` 端口。
 
-完成后端联调后，在 `apps/web/.env` 设置 `VITE_AUTH_ENABLED=true` 启用登录拦截；默认 `false` 便于当前 UI 原型验收。
+默认进入登录页。仅在界面预览时，于 `apps/web/.env` 设置 `VITE_AUTH_ENABLED=false`。
 
 ## 质量检查
 
@@ -110,32 +195,25 @@ python -m pytest
 
 ## 文档
 
-- [V2 产品说明书](docs/林氏智鉴审监平台V2产品说明书.md)
+### 产品与设计
+
+- [V2 产品说明书](docs/林氏智鉴审监平台V2产品说明书.md)（当前产品基线）
+- [产品需求说明书](docs/审监平台产品需求说明书.md)（初始需求基线，仅供追溯）
+- [UI 设计系统](docs/审监平台UI设计系统V1.0.md)
+
+### 开发与迁移
+
 - [V2 开发说明书](docs/审监平台V2开发说明书.md)
 - [V2 开发计划](docs/审监平台V2开发计划.md)
-- [UI 设计系统](docs/审监平台UI设计系统V1.0.md)
-- [Sprint 2 平台底座与系统管理交付说明](docs/Sprint2平台底座交付说明.md)
-- [旧身份数据迁移演练指南](docs/旧身份数据迁移演练指南.md)
-- [Sprint 3 系统配置底座交付说明](docs/Sprint3系统配置底座交付说明.md)
-- [Sprint 3 岗位风险配置版本化交付说明](docs/Sprint3岗位风险配置版本化交付说明.md)
-- [Sprint 4 管理台账线上化第一阶段交付说明](docs/Sprint4管理台账线上化第一阶段交付说明.md)
-- [Sprint 4 月度计划线上化交付说明](docs/Sprint4月度计划线上化交付说明.md)
-- [Sprint 5 部门周报 V2 正式化第一阶段交付说明](docs/Sprint5部门周报V2正式化第一阶段交付说明.md)
-- [Sprint 5 模型项目台账正式化交付说明](docs/Sprint5模型项目台账正式化交付说明.md)
-- [Sprint 5 数据需求台账正式化交付说明](docs/Sprint5数据需求台账正式化交付说明.md)
-- [Sprint 5 角色化管理看板正式化交付说明](docs/Sprint5角色化管理看板正式化交付说明.md)
-- [Sprint 6 审计业务基础闭环第一批交付说明](docs/Sprint6审计业务基础闭环第一批交付说明.md)
-- [Sprint 6 审计业务基础闭环第二批交付说明](docs/Sprint6审计业务基础闭环第二批交付说明.md)
-- [Sprint 6 审计业务基础闭环第三批交付说明](docs/Sprint6审计业务基础闭环第三批交付说明.md)
-- [Sprint 6 审计业务基础闭环第四批交付说明](docs/Sprint6审计业务基础闭环第四批交付说明.md)
-- [Sprint 6 审计业务基础闭环完整交付说明](docs/Sprint6审计业务基础闭环完整交付说明.md)
-- [Sprint 7 监察、线索与审监看板完整交付说明](docs/Sprint7监察线索与审监看板完整交付说明.md)
-- [Sprint 8 风险配置与覆盖率完整交付说明](docs/Sprint8风险配置与覆盖率完整交付说明.md)
-- [Sprint 9 员工/合作商画像与知识库完整交付说明](docs/Sprint9画像与知识库完整交付说明.md)
-- [Sprint 10 报表与工具迁移完整交付说明](docs/Sprint10报表与工具迁移完整交付说明.md)
-- [Sprint 11 全量测试与上线演练交付说明](docs/Sprint11全量测试与上线演练交付说明.md)
-- [上线演练与回滚运行手册](docs/上线演练与回滚运行手册.md)
-- [Sprint 11 UAT 验收脚本](docs/Sprint11_UAT验收脚本.md)
-- [Sprint 12 UAT、试运行与切换准备交付说明](docs/Sprint12_UAT试运行与切换准备交付说明.md)
 - [审计监察 Excel 导入与新数据库迁移说明](docs/审计监察Excel导入与新数据库迁移说明.md)
+- [旧身份数据迁移演练指南](docs/旧身份数据迁移演练指南.md)
+
+### 上线与切换
+
+- [UAT 验收脚本](docs/Sprint11_UAT验收脚本.md)
+- [上线演练与回滚运行手册](docs/上线演练与回滚运行手册.md)
 - [正式切换检查清单](docs/正式切换检查清单.md)
+
+### 交付记录（归档）
+
+Sprint 2–12 与阶段 13–17 的历史交付说明统一归档在 [docs/交付记录](docs/交付记录/)，仅用于追溯，不作为当前功能口径。
