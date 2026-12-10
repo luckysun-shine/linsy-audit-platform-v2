@@ -9,6 +9,7 @@
       <div class="intro-actions">
         <div class="permission"><el-icon><Lock /></el-icon><span>管理者可查看<strong>管理员可编辑</strong></span></div>
         <input ref="importInput" class="file-input" type="file" accept=".xlsx" @change="onImportFile" />
+        <button class="secondary" type="button" :disabled="downloadingTemplate" @click="downloadTemplate">{{ downloadingTemplate ? '下载中…' : '下载导入模板' }}</button>
         <button v-if="canEdit" class="secondary" type="button" :disabled="importing" @click="importInput?.click()">{{ importing ? '导入中…' : '导入项目' }}</button>
         <button v-if="canEdit" class="primary" type="button" @click="openCreate"><el-icon><Plus /></el-icon>新建项目</button>
       </div>
@@ -238,7 +239,7 @@ import { CircleCheck, EditPen, Lock, Plus, Search, VideoPlay } from '@element-pl
 import RecordDrawer, { type DrawerField } from '@/components/ledger/RecordDrawer.vue'
 import { authStore } from '@/stores/auth'
 import {
-  createModelProject, createModelSqlScript, deleteModelSqlScript, executeModelProject, importMonitorProjectLedger, listModelProjectRevisions, listModelProjects, updateModelProject, updateModelSqlScript, addModelProjectStep, updateModelProjectStep,
+  createModelProject, createModelSqlScript, deleteModelSqlScript, downloadModelProjectImportTemplate, executeModelProject, importMonitorProjectLedger, listModelProjectRevisions, listModelProjects, updateModelProject, updateModelSqlScript, addModelProjectStep, updateModelProjectStep,
   type ModelProject, type ModelSqlScript, type ProjectStatus, type RunStatus,
 } from '@/api/modelProjects'
 
@@ -268,6 +269,7 @@ const detailTab=ref('overview')
 const editing=ref(false)
 const createOpen=ref(false)
 const importing=ref(false)
+const downloadingTemplate=ref(false)
 const importInput=ref<HTMLInputElement|null>(null)
 const toast=ref('')
 let toastTimer:number|undefined
@@ -320,6 +322,23 @@ async function createProject(record:Record<string,unknown>,mode:'draft'|'submit'
 }
 async function toggleStep(step:{id:string;status:string}){if(!selectedProject.value)return;const response=await updateModelProjectStep(selectedProject.value.id,step.id,{status:step.status==='done'?'pending':'done'});replaceProject(response.data)}
 async function addStep(){if(!selectedProject.value||!stepTitle.value.trim())return;const response=await addModelProjectStep(selectedProject.value.id,{title:stepTitle.value.trim()});stepTitle.value='';replaceProject(response.data);notify('更新步骤已添加')}
+async function downloadTemplate(){
+  downloadingTemplate.value=true
+  try{
+    const blob=await downloadModelProjectImportTemplate() as unknown as Blob
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url
+    link.download='审监监测项目总台账导入模板.xlsx'
+    link.click()
+    URL.revokeObjectURL(url)
+    notify('导入模板已下载')
+  }catch{
+    notify('导入模板下载失败')
+  }finally{
+    downloadingTemplate.value=false
+  }
+}
 async function onImportFile(event:Event){
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
@@ -332,7 +351,7 @@ async function onImportFile(event:Event){
     const report=response.data
     notify(`已导入台账：新增 ${report.inserted||0}，更新 ${report.updated||0}，跳过 ${report.skipped||0}`)
   }catch{
-    notify('台账导入失败，请确认文件为《审监监测项目总台账》格式')
+    notify('台账导入失败，请先下载导入模板并按表头填写')
   }finally{
     importing.value=false
   }

@@ -110,6 +110,10 @@ export function listModelProjects(params: { status?: string; keyword?: string } 
   return request.get<unknown, Envelope<ModelProject[]>>('/v2/model-projects', { params })
 }
 
+export function downloadModelProjectImportTemplate() {
+  return request.get<unknown, Blob>('/v2/model-projects/import-template', { responseType: 'blob' } as any)
+}
+
 export function importMonitorProjectLedger(file: File, options: { refresh?: boolean; preview?: boolean } = {}) {
   const form = new FormData()
   form.append('file', file)

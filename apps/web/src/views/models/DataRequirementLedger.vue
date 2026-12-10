@@ -2,7 +2,13 @@
   <div class="requirement-page">
     <header class="page-head">
       <div><p>DATA DEMAND DELIVERY</p><h1>数据需求台账</h1><span>统一受理数据分析需求，跟踪口径确认、SQL 开发、交付验收和历史版本。</span></div>
-      <div class="head-actions"><span class="permission"><el-icon><Lock /></el-icon>SQL 按权限查看与维护</span><button v-if="canEdit" class="primary" @click="createOpen=true"><el-icon><Plus /></el-icon>登记需求</button></div>
+      <div class="head-actions">
+        <span class="permission"><el-icon><Lock /></el-icon>SQL 按权限查看与维护</span>
+        <input ref="importInput" class="file-input" type="file" accept=".xlsx" @change="onImportFile" />
+        <button class="secondary" type="button" :disabled="downloadingTemplate" @click="downloadTemplate">{{ downloadingTemplate ? '下载中…' : '下载导入模板' }}</button>
+        <button v-if="canEdit" class="secondary" type="button" :disabled="importing" @click="importInput?.click()">{{ importing ? '导入中…' : '导入需求' }}</button>
+        <button v-if="canEdit" class="primary" @click="createOpen=true"><el-icon><Plus /></el-icon>登记需求</button>
+      </div>
     </header>
 
     <section class="summary-grid">
@@ -115,7 +121,8 @@ import { listModelProjects, type ModelProject } from '@/api/modelProjects'
 const statusOptions:{label:string;value:RequirementStatus}[]=[{label:'待确认',value:'pending'},{label:'处理中',value:'processing'},{label:'待验收',value:'acceptance'},{label:'已完成',value:'completed'},{label:'已取消',value:'cancelled'}]
 const priorityOptions:{label:string;value:RequirementPriority}[]=[{label:'低',value:'low'},{label:'普通',value:'normal'},{label:'高',value:'high'},{label:'紧急',value:'urgent'}]
 const transitionMap:Record<RequirementStatus,RequirementStatus[]>={pending:['pending','processing','cancelled'],processing:['processing','acceptance','cancelled'],acceptance:['acceptance','processing','completed','cancelled'],completed:['completed'],cancelled:['cancelled','pending']}
-const rows=ref<DataRequirement[]>([]),projects=ref<ModelProject[]>([]),selectedId=ref(''),keyword=ref(''),priorityFilter=ref(''),activeTab=ref('overview'),createOpen=ref(false),toast=ref(''),loadError=ref(''),detailReady=ref(false)
+const rows=ref<DataRequirement[]>([]),projects=ref<ModelProject[]>([]),selectedId=ref(''),keyword=ref(''),priorityFilter=ref(''),activeTab=ref('overview'),createOpen=ref(false),toast=ref(''),loadError=ref(''),detailReady=ref(false),importing=ref(false),downloadingTemplate=ref(false)
+const importInput=ref<HTMLInputElement|null>(null)
 const summary=reactive({total:0,active:0,pending:0,processing:0,acceptance:0,completed:0,completionRate:0,overdue:0,dueSoon:0,urgent:0,deliveredThisMonth:0,averageDeliveryDays:0})
 const revisions=ref<Array<{id:string;revisionNo:number;action:string;changeNote:string;createdAt:string}>>([])
 const previewMode=import.meta.env.VITE_AUTH_ENABLED!=='true',canEdit=computed(()=>previewMode||authStore.can('models:requirement:write'))
@@ -148,6 +155,40 @@ function replace(item:DataRequirement){const index=rows.value.findIndex(row=>row
 async function save(){if(!selected.value||!detailReady.value)return;const {sql: _sql,deliveries: _deliveries,...fields}=selected.value;const result=await dataRequirementApi.update(selected.value.id,{...fields,version:selected.value.version,changeNote:'页面保存'});replace(result.data);detailReady.value=true;bindSql(result.data);await refreshSummary();notify('需求已保存')}
 async function refreshSummary(){Object.assign(summary,(await dataRequirementApi.summary()).data)}
 async function create(){const result=await dataRequirementApi.create({...createDraft});replace(result.data);selectedId.value=result.data.id;detailReady.value=true;activeSqlId.value='';bindSql(result.data);createOpen.value=false;Object.assign(createDraft,blankCreate());await refreshSummary();notify('数据需求已登记')}
+async function downloadTemplate(){
+  downloadingTemplate.value=true
+  try{
+    const blob=await dataRequirementApi.downloadImportTemplate() as unknown as Blob
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url
+    link.download='数据需求台账导入模板.xlsx'
+    link.click()
+    URL.revokeObjectURL(url)
+    notify('导入模板已下载')
+  }catch{
+    notify('导入模板下载失败')
+  }finally{
+    downloadingTemplate.value=false
+  }
+}
+async function onImportFile(event:Event){
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file)return
+  importing.value=true
+  try{
+    const response=await dataRequirementApi.importLedger(file)
+    await load()
+    const report=response.data
+    notify(`已导入需求：新增 ${report.inserted||0}，更新 ${report.updated||0}，跳过 ${report.skipped||0}`)
+  }catch{
+    notify('需求导入失败，请先下载导入模板并按表头填写')
+  }finally{
+    importing.value=false
+  }
+}
 async function changeTab(value:string){activeTab.value=value;if(value==='history'&&selected.value)revisions.value=(await dataRequirementApi.revisions(selected.value.id)).data}
 async function addDelivery(){if(!selected.value||!deliveryDraft.title.trim()){notify('请填写交付节点名称');return}const result=await dataRequirementApi.addDelivery(selected.value.id,{...deliveryDraft,status:'pending'});replace(result.data);Object.assign(deliveryDraft,{title:'',type:'analysis',plannedAt:''});notify('交付节点已添加')}
 async function completeDelivery(row:RequirementDelivery){if(!selected.value)return;const result=await dataRequirementApi.updateDelivery(selected.value.id,row.id,{status:'completed',resultNote:row.resultNote||'节点已完成'});replace(result.data);notify('交付节点已完成')}
@@ -160,7 +201,7 @@ onUnmounted(()=>window.removeEventListener('keydown',onKeydown))
 </script>
 
 <style scoped>
-.requirement-page{max-width:1800px;margin:0 auto;padding:28px 30px 50px;color:var(--color-text)}button,input,select,textarea{font:inherit}.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:20px}.page-head p{margin:0 0 6px;color:var(--linsy-vitality-strong);font-size:12px;font-weight:800;letter-spacing:.15em}.page-head h1{margin:0;color:var(--linsy-immersive-deep);font-size:34px}.page-head>div>span{display:block;margin-top:7px;color:var(--color-text-secondary);font-size:15px}.head-actions{display:flex;align-items:center;gap:10px}.permission{display:flex!important;align-items:center;gap:6px!important;margin:0!important;padding:9px 12px;border:1px solid #cce9e3;border-radius:10px;color:var(--linsy-immersive);font-size:12px!important;background:var(--linsy-vitality-soft)}button{cursor:pointer}.primary{display:inline-flex;align-items:center;gap:6px;padding:11px 16px;border:0;border-radius:10px;color:white;background:var(--linsy-immersive)}
+.requirement-page{max-width:1800px;margin:0 auto;padding:28px 30px 50px;color:var(--color-text)}button,input,select,textarea{font:inherit}.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:20px}.page-head p{margin:0 0 6px;color:var(--linsy-vitality-strong);font-size:12px;font-weight:800;letter-spacing:.15em}.page-head h1{margin:0;color:var(--linsy-immersive-deep);font-size:34px}.page-head>div>span{display:block;margin-top:7px;color:var(--color-text-secondary);font-size:15px}.head-actions{display:flex;align-items:center;gap:10px}.permission{display:flex!important;align-items:center;gap:6px!important;margin:0!important;padding:9px 12px;border:1px solid #cce9e3;border-radius:10px;color:var(--linsy-immersive);font-size:12px!important;background:var(--linsy-vitality-soft)}button{cursor:pointer}.file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}.secondary,.primary{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 15px;border-radius:10px}.secondary{border:1px solid var(--color-border);color:var(--linsy-immersive);background:white}.primary{border:0;color:white;background:var(--linsy-immersive)}
 .summary-grid{display:grid;grid-template-columns:1.25fr repeat(4,1fr);gap:16px;margin-bottom:16px}.summary-grid article{min-height:112px;padding:20px;border:1px solid var(--color-border);border-radius:16px;background:white;box-shadow:var(--shadow-card)}.summary-grid span,.summary-grid strong,.summary-grid small{display:block}.summary-grid span{color:var(--color-text-secondary);font-size:13px;font-weight:650}.summary-grid strong{margin:8px 0 6px;font-size:32px;font-variant-numeric:tabular-nums;letter-spacing:-.04em;line-height:1}.summary-grid small{color:var(--color-text-tertiary);font-size:12px;line-height:1.5}.summary-grid .total{display:flex;align-items:center;justify-content:space-between;color:white;background:linear-gradient(145deg,#00485a,#006d7e)}.summary-grid .total span,.summary-grid .total small{color:rgba(255,255,255,.78)}.summary-grid .total i{width:64px;height:64px;display:grid;place-items:center;border:6px solid rgba(58,239,208,.72);border-radius:50%;font-size:13px;font-style:normal;font-weight:800}.summary-grid .warning strong{color:#b94a4a}
 .workspace-toolbar{display:flex;align-items:center;gap:9px;margin-bottom:14px;padding:10px;border:1px solid var(--color-border);border-radius:13px;background:white}.search{display:flex;flex:1;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--color-border);border-radius:9px}.search input{width:100%;border:0;outline:0}.workspace-toolbar select,.refresh{padding:8px 11px;border:1px solid var(--color-border);border-radius:9px;background:white}.refresh{display:flex;align-items:center;gap:5px;color:var(--linsy-immersive)}
 .load-error{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:14px;padding:13px 15px;border:1px solid #f0c8a1;border-radius:12px;color:#754b24;background:#fff8ec}.load-error strong,.load-error span{display:block}.load-error strong{font-size:13px}.load-error span{margin-top:3px;font-size:12px}.load-error button{flex:0 0 auto;padding:7px 11px;border:1px solid #dfb27f;border-radius:8px;color:#754b24;background:white}

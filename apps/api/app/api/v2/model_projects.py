@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.audit import write_operation
 from app.common.errors import AppError
@@ -14,7 +14,9 @@ from app.models import (
     ModelProjectStep, ModelRunRecord, ModelSqlVersion,
 )
 from app.models.system import utcnow
-from app.services.monitor_project_ledger_import import import_monitor_project_ledger, preview_monitor_project_ledger
+from app.services.monitor_project_ledger_import import (
+    build_monitor_project_ledger_template, import_monitor_project_ledger, preview_monitor_project_ledger,
+)
 
 
 model_projects_bp = Blueprint("model_projects", __name__)
@@ -175,6 +177,16 @@ def list_projects():
         statement.order_by(ModelProject.sort_order.asc(), ModelProject.code.asc(), ModelProject.updated_at.desc())
     ).unique().all()
     return success([item.to_dict() for item in items])
+
+
+@model_projects_bp.get("/import-template")
+@permission_required("models:project:read")
+def download_import_template():
+    buffer, download_name = build_monitor_project_ledger_template()
+    return send_file(
+        buffer, as_attachment=True, download_name=download_name,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @model_projects_bp.post("/import")

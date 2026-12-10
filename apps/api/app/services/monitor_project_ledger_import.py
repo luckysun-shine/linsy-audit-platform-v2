@@ -5,12 +5,24 @@ from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from app.common.errors import AppError
 from app.extensions import db
 from app.models import ModelProject, ModelProjectRevision, ModelSqlVersion
 from app.models.system import utcnow
+
+TEMPLATE_HEADERS = [
+    "项目编号", "监管类别", "项目名称", "项目状态", "负责人", "协助人",
+    "建议监管周期", "实际监管周期", "数据来源", "项目规划详情", "监管逻辑",
+    "计划上线日期", "实际上线日期", "最近执行日期", "规划优先级", "备注",
+]
+
+TEMPLATE_SAMPLE = [
+    "MX-001", "经销商", "经销商返利异常监测", "开发中", "阿元", "小林",
+    "月", "月", "返利明细/政策表", "覆盖经销商返利异常识别", "比对政策与实发返利差异",
+    "2026-12-31", "", "", "P1", "示例行，导入前请删除或覆盖",
+]
 
 
 STATUS_MAP = {
@@ -67,6 +79,39 @@ _RAW_HEADER_ALIASES = {
     "规划优先级": "planPriority",
     "备注": "remark",
 }
+
+
+def build_monitor_project_ledger_template() -> tuple[BytesIO, str]:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "项目总台账"
+    sheet.append(TEMPLATE_HEADERS)
+    sheet.append(TEMPLATE_SAMPLE)
+    guide = workbook.create_sheet("填写说明")
+    guide.append(["字段", "是否必填", "填写说明"])
+    guide_rows = [
+        ("项目编号", "是", "建议格式如 MX-001；已存在编号将更新对应项目"),
+        ("项目名称", "是", "模型/监测项目名称"),
+        ("监管类别", "否", "如经销商、供应链、费用等"),
+        ("项目状态", "否", "已上线/试运行/开发中/规划中/未启动/待维护/已停用"),
+        ("负责人", "否", "未填时导入为“未登记”"),
+        ("协助人", "否", "可填写多人，用顿号或逗号分隔"),
+        ("建议监管周期 / 实际监管周期", "否", "日/周/月/季/半年/年/按需"),
+        ("数据来源", "否", "输入数据范围或底表说明"),
+        ("项目规划详情", "否", "项目说明或规划摘要"),
+        ("监管逻辑", "否", "模型逻辑摘要"),
+        ("计划/实际/最近执行日期", "否", "日期格式 YYYY-MM-DD"),
+        ("规划优先级", "否", "如 P0 / P1 / P2"),
+        ("备注", "否", "补充说明"),
+    ]
+    for row in guide_rows:
+        guide.append(list(row))
+    guide.append([])
+    guide.append(["使用说明", "", "请保留“项目总台账”表头，删除或覆盖示例行后填写，再在模型项目台账页上传导入。"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    return buffer, "审监监测项目总台账导入模板.xlsx"
 
 
 def preview_monitor_project_ledger(source) -> dict:

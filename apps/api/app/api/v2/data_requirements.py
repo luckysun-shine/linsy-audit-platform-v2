@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.audit import write_operation
 from app.common.errors import AppError
@@ -11,6 +11,7 @@ from app.common.security import current_user, permission_required
 from app.extensions import db
 from app.models import DataRequirement, DataRequirementDelivery, DataRequirementRevision
 from app.models.system import utcnow
+from app.services.data_requirement_excel import build_data_requirement_template, import_data_requirements
 
 
 data_requirements_bp = Blueprint("data_requirements", __name__)
@@ -176,6 +177,29 @@ def summary():
         "deliveredThisMonth": sum(bool(item.completed_date and item.completed_date >= month_start) for item in completed_rows),
         "averageDeliveryDays": round(sum(durations) / len(durations)) if durations else 0,
     })
+
+
+@data_requirements_bp.get("/import-template")
+@permission_required("models:requirement:read")
+def download_import_template():
+    buffer, download_name = build_data_requirement_template()
+    return send_file(
+        buffer, as_attachment=True, download_name=download_name,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@data_requirements_bp.post("/import")
+@permission_required("models:requirement:write")
+def import_requirements():
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        raise AppError("VALIDATION_ERROR", "请选择数据需求台账 Excel 文件", 422)
+    user = current_user()
+    report = import_data_requirements(upload.stream, user.id)
+    write_operation(user.id, "import", "data_requirement", None, report)
+    db.session.commit()
+    return success(report, "数据需求台账已导入")
 
 
 @data_requirements_bp.post("")
