@@ -26,6 +26,7 @@ class ModelProject(TimestampMixin, db.Model):
     alert_owners = db.Column(db.String(500), nullable=False, default="")
     last_run_at = db.Column(db.DateTime)
     next_run_at = db.Column(db.DateTime)
+    sync_pipeline_id = db.Column(db.Integer, index=True)
     health_note = db.Column(db.String(500), nullable=False, default="待完善逻辑与调度")
 
     model_logic = db.Column(db.Text, nullable=False, default="")
@@ -79,6 +80,7 @@ class ModelProject(TimestampMixin, db.Model):
             "retryCount": self.retry_count, "timeoutMinutes": self.timeout_minutes,
             "alertOwners": self.alert_owners, "lastRunDate": self.last_run_at.isoformat(sep=" ", timespec="minutes") if self.last_run_at else "",
             "nextRunDate": self.next_run_at.isoformat(sep=" ", timespec="minutes") if self.next_run_at else "",
+            "syncPipelineId": self.sync_pipeline_id,
             "healthNote": self.health_note, "updatedAt": self.updated_at.isoformat(),
             "runCount": len(rows), "latestRunStatus": rows[0].status if rows else "",
             "ledgerCategory": self.ledger_category or "", "monitorCycle": self.monitor_cycle or "",
@@ -167,6 +169,7 @@ class ModelRunRecord(TimestampMixin, db.Model):
     operator_name = db.Column(db.String(128), nullable=False, default="")
     message = db.Column(db.String(1000), nullable=False, default="")
     log_text = db.Column(db.Text, nullable=False, default="")
+    sync_run_id = db.Column(db.Integer, index=True)
     project = db.relationship("ModelProject", back_populates="runs")
 
     def to_dict(self) -> dict:
@@ -177,7 +180,8 @@ class ModelRunRecord(TimestampMixin, db.Model):
                 "finishedAt": self.finished_at.isoformat(sep=" ", timespec="seconds") if self.finished_at else "",
                 "trigger": self.trigger_type, "status": self.status, "duration": duration,
                 "durationSeconds": seconds, "rows": self.processed_rows, "operator": self.operator_name,
-                "message": self.message, "log": self.log_text, "sqlVersionId": self.sql_version_id or ""}
+                "message": self.message, "log": self.log_text, "sqlVersionId": self.sql_version_id or "",
+                "syncRunId": self.sync_run_id}
 
 
 class ModelProjectRevision(TimestampMixin, db.Model):

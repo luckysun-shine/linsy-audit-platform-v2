@@ -17,6 +17,7 @@ from app.models.system import utcnow
 from app.services.monitor_project_ledger_import import (
     build_monitor_project_ledger_template, import_monitor_project_ledger, preview_monitor_project_ledger,
 )
+from app.services import sync_bridge
 
 
 model_projects_bp = Blueprint("model_projects", __name__)
@@ -139,6 +140,15 @@ def _apply(item: ModelProject, data: dict, user_id: str) -> None:
         if not 0 <= progress <= 100:
             raise AppError("VALIDATION_ERROR", "项目进度必须在0到100之间", 422)
         item.progress = progress
+    if "syncPipelineId" in data:
+        raw = data.get("syncPipelineId")
+        if raw in (None, "", 0, "0"):
+            item.sync_pipeline_id = None
+        else:
+            pipeline_id = int(raw)
+            if pipeline_id <= 0:
+                raise AppError("VALIDATION_ERROR", "关联流水线无效", 422)
+            item.sync_pipeline_id = pipeline_id
     if "sortOrder" in data:
         item.sort_order = max(0, int(data.get("sortOrder") or 0))
     if "lastRunDate" in data:
@@ -204,6 +214,30 @@ def import_projects():
     write_operation(user.id, "import", "model_project", None, report)
     db.session.commit()
     return success(report, "审监监测台账已导入")
+
+
+@model_projects_bp.get("/sync-pipelines")
+@permission_required("models:project:read")
+def list_sync_pipelines():
+    pipelines = sync_bridge.list_pipelines()
+    return success([
+        {
+            "id": row.get("id"),
+            "name": row.get("name") or "",
+            "description": row.get("description") or "",
+            "enabled": bool(row.get("enabled")),
+            "scheduleLabel": row.get("schedule_label") or "",
+            "stepCount": row.get("step_count") or len(row.get("steps") or []),
+            "lastStatus": row.get("last_status") or "",
+        }
+        for row in pipelines
+    ])
+
+
+@model_projects_bp.get("/sync-runs/<int:sync_run_id>")
+@permission_required("models:project:read")
+def get_sync_run(sync_run_id: int):
+    return success(sync_bridge.get_run(sync_run_id))
 
 
 @model_projects_bp.post("")
@@ -281,16 +315,115 @@ def create_run(project_id: str):
     user, item = current_user(), _project(project_id)
     data = request.get_json(silent=True) or {}
     now = utcnow()
+    pipeline_id = item.sync_pipeline_id
+    if data.get("syncPipelineId") not in (None, "", 0, "0"):
+        pipeline_id = int(data["syncPipelineId"])
+    biz_date = _text(data, "bizDate")
+    sync_run_id = None
+    message = "执行请求已登记，等待任务执行器处理"
+    status = "queued"
+    log_text = ""
+    if pipeline_id:
+        pipeline = sync_bridge.get_pipeline(pipeline_id)
+        if not biz_date:
+            from datetime import date, timedelta
+            biz_date = (date.today() - timedelta(days=1)).isoformat()
+        sync_run_id = sync_bridge.run_pipeline(pipeline_id, biz_date)
+        status = "running"
+        message = f"已触发数据同步流水线「{pipeline.get('name') or pipeline_id}」，业务日期 {biz_date}"
+        log_text = f"syncPipelineId={pipeline_id}\nsyncRunId={sync_run_id}\nbizDate={biz_date}"
+        item.sync_pipeline_id = pipeline_id
+        item.last_run_at = now
+        item.health_note = "流水线执行中"
     row = ModelRunRecord(
         project=item, run_code=f"RUN-{now:%Y%m%d%H%M%S}-{item.code[-3:]}",
         sql_version_id=item.latest_sql.id if item.latest_sql else None, started_at=now,
-        trigger_type=_text(data, "trigger", "手动执行"), status="queued",
-        operator_name=user.name, message="执行请求已登记，等待任务执行器处理",
+        trigger_type=_text(data, "trigger", "手动执行"), status=status,
+        operator_name=user.name, message=message, log_text=log_text, sync_run_id=sync_run_id,
     )
     db.session.add(row)
-    write_operation(user.id, "execute", "model_project", item.id, {"runCode": row.run_code})
+    write_operation(user.id, "execute", "model_project", item.id, {
+        "runCode": row.run_code, "syncPipelineId": pipeline_id, "syncRunId": sync_run_id,
+    })
     db.session.commit()
-    return success(row.to_dict(), "执行请求已登记", 202)
+    payload = row.to_dict()
+    payload["bizDate"] = biz_date
+    return success(payload, "流水线已触发" if sync_run_id else "执行请求已登记", 202)
+
+
+def _map_sync_status(status: str) -> str:
+    mapping = {
+        "排队中": "queued",
+        "执行中": "running",
+        "成功": "success",
+        "沿用上次成功": "success",
+        "失败": "failed",
+        "已取消": "cancelled",
+        "未执行": "cancelled",
+    }
+    return mapping.get(status, "running")
+
+
+def _apply_sync_run(item: ModelProject, row: ModelRunRecord, sync_run: dict) -> None:
+    status = _map_sync_status(str(sync_run.get("status") or ""))
+    row.status = status
+    row.message = str(sync_run.get("error") or sync_run.get("name_snapshot") or row.message)[:1000]
+    steps = sync_run.get("steps") or []
+    lines = [
+        f"同步运行 #{sync_run.get('id')} · {sync_run.get('status')} · 业务日期 {sync_run.get('biz_date') or '—'}",
+        f"触发：{sync_run.get('trigger_mode') or '—'} · 耗时 {sync_run.get('duration') or '—'}",
+    ]
+    if sync_run.get("error"):
+        lines.append(f"错误：{sync_run['error']}")
+    for step in steps:
+        lines.append(f"[{step.get('status')}] {step.get('name_snapshot') or step.get('step_type')}")
+        if step.get("error"):
+            lines.append(f"  └ {step['error']}")
+        detail = step.get("detail") or {}
+        if detail.get("procedure"):
+            lines.append(f"  └ 存储过程 {detail.get('db')}.{detail.get('procedure')} 参数 {detail.get('args') or []}")
+        for table in detail.get("tables") or []:
+            read_count = table.get("read")
+            written_count = table.get("written")
+            lines.append(
+                f"  └ {table.get('source')} → {table.get('target')} "
+                f"读 {read_count if read_count is not None else '—'} / "
+                f"写 {written_count if written_count is not None else '—'} · {table.get('status')}"
+            )
+    row.log_text = "\n".join(lines)
+    duration = str(sync_run.get("duration") or "")
+    if "分" in duration or "秒" in duration:
+        minutes = 0
+        seconds = 0
+        if "分" in duration:
+            left, _, right = duration.partition("分")
+            minutes = int("".join(ch for ch in left if ch.isdigit()) or 0)
+            seconds = int("".join(ch for ch in right if ch.isdigit()) or 0)
+        else:
+            seconds = int("".join(ch for ch in duration if ch.isdigit()) or 0)
+        row.duration_seconds = minutes * 60 + seconds
+    if status in {"success", "failed", "cancelled"}:
+        row.finished_at = row.finished_at or utcnow()
+        item.last_run_at = row.finished_at
+        item.health_note = "运行正常" if status == "success" else f"最近同步状态：{sync_run.get('status')}"
+
+
+@model_projects_bp.get("/<project_id>/runs/<run_id>/sync")
+@permission_required("models:project:read")
+def get_run_sync(project_id: str, run_id: str):
+    item = _project(project_id)
+    row = db.session.get(ModelRunRecord, run_id)
+    if not row or row.project_id != item.id:
+        raise AppError("NOT_FOUND", "运行记录不存在", 404)
+    if not row.sync_run_id:
+        raise AppError("VALIDATION_ERROR", "该执行未关联数据同步流水线", 422)
+    sync_run = sync_bridge.get_run(row.sync_run_id)
+    if row.status in {"queued", "running"}:
+        _apply_sync_run(item, row, sync_run)
+        db.session.commit()
+    payload = row.to_dict()
+    payload["syncRun"] = sync_run
+    return success(payload)
 
 
 @model_projects_bp.put("/<project_id>/runs/<run_id>")
@@ -351,8 +484,22 @@ def update_step(project_id: str, step_id: str):
     if "status" in data:
         row.status = "done" if data.get("status") == "done" else "pending"
         row.done_at = utcnow() if row.status == "done" else None
+    if "sortOrder" in data:
+        row.sort_order = max(0, int(data.get("sortOrder") or 0))
     db.session.commit()
     return success(item.to_dict(), "更新步骤已保存")
+
+
+@model_projects_bp.delete("/<project_id>/steps/<step_id>")
+@permission_required("models:project:write")
+def delete_step(project_id: str, step_id: str):
+    item = _project(project_id)
+    row = db.session.get(ModelProjectStep, step_id)
+    if not row or row.project_id != item.id:
+        raise AppError("NOT_FOUND", "更新步骤不存在", 404)
+    db.session.delete(row)
+    db.session.commit()
+    return success(item.to_dict(), "更新步骤已删除")
 
 
 @model_projects_bp.post("/<project_id>/executions")

@@ -8,7 +8,7 @@ from openpyxl import Workbook, load_workbook
 
 from app.common.errors import AppError
 from app.extensions import db
-from app.models import DataRequirement, DataRequirementRevision
+from app.models import DataRequirement, DataRequirementDelivery, DataRequirementRevision
 from app.models.system import utcnow
 
 MAX_ROWS = 5_000
@@ -75,16 +75,25 @@ _RAW_HEADER_ALIASES = {
     "进度": "progress",
     "阻塞原因": "blockReason",
     "协调事项": "blockReason",
+    "SQL代码": "sql",
+    "SQL 代码": "sql",
+    "SQL": "sql",
+    "逻辑SQL": "sql",
+    "sql代码": "sql",
+    "SQL名称": "sqlTitle",
+    "SQL 名称": "sqlTitle",
 }
 
 TEMPLATE_HEADERS = [
     "需求编号", "需求内容", "数据范围", "申请人", "申请部门", "经办人",
     "优先级", "需求日期", "期望日期", "需求说明", "状态", "进度", "阻塞原因",
+    "SQL名称", "SQL代码",
 ]
 
 TEMPLATE_SAMPLE = [
     "", "经销商返利异常数据提取", "2026年经销商返利及政策数据", "何静", "审计监察部", "阿元",
     "高", "2026-12-01", "2026-12-15", "核对政策额度与实际返利差异", "待确认", 0, "",
+    "返利差异提取", "SELECT dealer_id, policy_amt, actual_amt\nFROM ads_dealer_rebate\nWHERE biz_date >= '2026-01-01';",
 ]
 
 
@@ -110,6 +119,8 @@ def build_data_requirement_template() -> tuple[BytesIO, str]:
         ("状态", "否", "待确认 / 处理中 / 待验收 / 已完成 / 已取消；新建默认待确认"),
         ("进度", "否", "0-100 整数"),
         ("阻塞原因", "否", "当前阻塞或需协调事项"),
+        ("SQL名称", "否", "可选；有 SQL 代码时建议填写，便于在台账中区分多条 SQL"),
+        ("SQL代码", "否", "可直接粘贴完整 SQL；导入后写入该需求的当前 SQL 并生成一条 SQL 记录"),
     ):
         guide.append(list(row))
     guide.append([])
@@ -239,6 +250,8 @@ def parse_data_requirements(source) -> list[dict]:
             "status": status or "pending",
             "progress": progress,
             "blockReason": _text(raw.get("blockReason")),
+            "sqlTitle": _text(raw.get("sqlTitle"))[:500],
+            "sql": str(raw.get("sql") or "").strip(),
         })
     if not parsed:
         raise AppError("VALIDATION_ERROR", "台账中没有可导入的需求行", 422)
@@ -269,8 +282,24 @@ def _apply_row(item: DataRequirement, row: dict, actor_id: str, creating: bool) 
             item.progress = max(item.progress or 0, 10)
         elif item.status == "pending":
             item.progress = item.progress or 0
+    _apply_sql(item, row.get("sql") or "", row.get("sqlTitle") or "", actor_id)
     item.updated_by = actor_id
     item.updated_at = utcnow()
+
+
+def _apply_sql(item: DataRequirement, sql_code: str, sql_title: str, actor_id: str) -> None:
+    sql_code = str(sql_code or "")
+    if not sql_code or sql_code == item.current_sql:
+        return
+    sql_version = max((row.sql_version for row in item.deliveries), default=0) + 1
+    sequence = max((row.sequence_no for row in item.deliveries), default=0) + 1
+    title = (sql_title or "").strip() or f"导入 SQL V{sql_version}"
+    item.current_sql = sql_code
+    item.deliveries.append(DataRequirementDelivery(
+        sequence_no=sequence, delivery_type="sql", title=title[:500], status="completed",
+        completed_at=utcnow(), sql_version=sql_version, sql_code=sql_code,
+        result_note="Excel 导入 SQL", created_by=actor_id,
+    ))
 
 
 def _add_revision(item: DataRequirement, user_id: str, action: str, note: str) -> None:

@@ -68,13 +68,60 @@ def test_ledger_category_steps_and_attention(client, auth_headers):
     }).get_json()["data"]
     assert created["ledgerCategory"] == "经销商监管类" and created["needsAttention"] is False
     step = client.post(f"/api/v2/model-projects/{created['id']}/steps", headers=auth_headers,
-                       json={"title": "核对授权区域"}).get_json()["data"]
+                       json={"title": "核对授权区域", "detail": "先找业务确认"}).get_json()["data"]
     assert step["pendingSteps"] == 1 and step["needsAttention"] is True
+    assert step["steps"][0]["detail"] == "先找业务确认"
+    edited = client.put(
+        f"/api/v2/model-projects/{created['id']}/steps/{step['steps'][0]['id']}",
+        headers=auth_headers,
+        json={"title": "核对授权区域并留痕", "detail": "已电话确认口径"},
+    ).get_json()["data"]
+    assert edited["steps"][0]["title"] == "核对授权区域并留痕"
+    assert edited["steps"][0]["detail"] == "已电话确认口径"
     listed = client.get("/api/v2/model-projects?category=经销商监管类", headers=auth_headers).get_json()["data"]
     assert [row["id"] for row in listed] == [created["id"]]
     done = client.put(f"/api/v2/model-projects/{created['id']}/steps/{step['steps'][0]['id']}", headers=auth_headers,
                       json={"status": "done"}).get_json()["data"]
     assert done["pendingSteps"] == 0 and done["needsAttention"] is False
+    removed = client.delete(
+        f"/api/v2/model-projects/{created['id']}/steps/{step['steps'][0]['id']}",
+        headers=auth_headers,
+    ).get_json()["data"]
+    assert removed["steps"] == []
+
+
+def test_model_run_can_trigger_linked_sync_pipeline(client, auth_headers, monkeypatch):
+    created = client.post("/api/v2/model-projects", headers=auth_headers, json=_payload()).get_json()["data"]
+    linked = client.put(f"/api/v2/model-projects/{created['id']}", headers=auth_headers, json={
+        "lockVersion": created["lockVersion"], "syncPipelineId": 18, "runCycle": "每日", "cycleNote": "T+1 手动触发",
+    }).get_json()["data"]
+    assert linked["syncPipelineId"] == 18 and linked["cycleNote"] == "T+1 手动触发"
+
+    monkeypatch.setattr("app.api.v2.model_projects.sync_bridge.list_pipelines", lambda: [
+        {"id": 18, "name": "经销商监测链", "enabled": 1, "schedule_label": "手动", "step_count": 2, "last_status": ""},
+    ])
+    monkeypatch.setattr("app.api.v2.model_projects.sync_bridge.get_pipeline", lambda pipeline_id: {
+        "id": pipeline_id, "name": "经销商监测链", "steps": [],
+    })
+    monkeypatch.setattr("app.api.v2.model_projects.sync_bridge.run_pipeline", lambda pipeline_id, biz_date: 88)
+    monkeypatch.setattr("app.api.v2.model_projects.sync_bridge.get_run", lambda run_id: {
+        "id": run_id, "name_snapshot": "经销商监测链", "status": "执行中", "trigger_mode": "手动",
+        "biz_date": "2026-05-01", "duration": "", "error": None, "steps": [
+            {"seq": 1, "step_type": "procedure", "name_snapshot": "sp_monitor", "status": "执行中",
+             "detail": {"db": "audit", "procedure": "sp_monitor", "args": ["2026-05-01"]}, "error": None},
+        ],
+    })
+
+    pipelines = client.get("/api/v2/model-projects/sync-pipelines", headers=auth_headers).get_json()["data"]
+    assert pipelines[0]["id"] == 18
+    run = client.post(f"/api/v2/model-projects/{linked['id']}/runs", headers=auth_headers, json={
+        "bizDate": "2026-05-01", "trigger": "手动触发流水线",
+    }).get_json()["data"]
+    assert run["status"] == "running" and run["syncRunId"] == 88
+    assert "经销商监测链" in run["message"]
+    synced = client.get(f"/api/v2/model-projects/{linked['id']}/runs/{run['id']}/sync", headers=auth_headers).get_json()["data"]
+    assert synced["syncRun"]["status"] == "执行中"
+    assert synced["syncRun"]["steps"][0]["detail"]["procedure"] == "sp_monitor"
 
 
 def test_personal_ledger_imports_into_mysql_tables(app, tmp_path):

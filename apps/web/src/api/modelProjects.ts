@@ -17,6 +17,49 @@ export interface ModelRunRecord {
   message: string
   log: string
   sqlVersionId: string
+  syncRunId?: number | null
+  bizDate?: string
+  syncRun?: SyncPipelineRun
+}
+
+export interface SyncPipelineOption {
+  id: number
+  name: string
+  description: string
+  enabled: boolean
+  scheduleLabel: string
+  stepCount: number
+  lastStatus: string
+}
+
+export interface SyncPipelineRunStep {
+  seq: number
+  step_type: string
+  name_snapshot: string
+  status: string
+  error?: string | null
+  detail?: {
+    tables?: Array<Record<string, unknown>>
+    procedure?: string
+    db?: string
+    args?: unknown[]
+  } | null
+}
+
+export interface SyncPipelineRun {
+  id: number
+  name_snapshot: string
+  source_type: string
+  source_id: number
+  trigger_mode: string
+  biz_date?: string
+  status: string
+  duration?: string
+  error?: string | null
+  failed_step?: string
+  started_at?: string
+  created_at?: string
+  steps?: SyncPipelineRunStep[]
 }
 
 export interface ModelSqlScript {
@@ -58,6 +101,7 @@ export interface ModelProject {
   alertOwners: string
   lastRunDate: string
   nextRunDate: string
+  syncPipelineId: number | null
   healthNote: string
   modelLogic: string
   inputScope: string
@@ -130,8 +174,20 @@ export function updateModelProject(id: string, data: Partial<ModelProject> & { l
   return request.put<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}`, data)
 }
 
-export function executeModelProject(id: string) {
-  return request.post<unknown, Envelope<ModelRunRecord>>(`/v2/model-projects/${id}/runs`, {})
+export function executeModelProject(id: string, data: { bizDate?: string; syncPipelineId?: number | null; trigger?: string } = {}) {
+  return request.post<unknown, Envelope<ModelRunRecord>>(`/v2/model-projects/${id}/runs`, data)
+}
+
+export function listModelSyncPipelines() {
+  return request.get<unknown, Envelope<SyncPipelineOption[]>>('/v2/model-projects/sync-pipelines')
+}
+
+export function getModelSyncRun(syncRunId: number) {
+  return request.get<unknown, Envelope<SyncPipelineRun>>(`/v2/model-projects/sync-runs/${syncRunId}`)
+}
+
+export function refreshModelRunSync(projectId: string, runId: string) {
+  return request.get<unknown, Envelope<ModelRunRecord>>(`/v2/model-projects/${projectId}/runs/${runId}/sync`)
 }
 
 export function listModelSqlVersions(id: string) {
@@ -142,12 +198,16 @@ export function listModelProjectRevisions(id: string) {
   return request.get<unknown, Envelope<Array<{ id: string; revisionNo: number; snapshot: ModelProject; changeNote: string; createdAt: string }>>>(`/v2/model-projects/${id}/revisions`)
 }
 
-export function addModelProjectStep(id: string, data: { title: string; detail?: string }) {
+export function addModelProjectStep(id: string, data: { title: string; detail?: string; status?: 'pending' | 'done' }) {
   return request.post<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/steps`, data)
 }
 
-export function updateModelProjectStep(id: string, stepId: string, data: { status?: 'pending' | 'done'; title?: string; detail?: string }) {
+export function updateModelProjectStep(id: string, stepId: string, data: { status?: 'pending' | 'done'; title?: string; detail?: string; sortOrder?: number }) {
   return request.put<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/steps/${stepId}`, data)
+}
+
+export function deleteModelProjectStep(id: string, stepId: string) {
+  return request.delete<unknown, Envelope<ModelProject>>(`/v2/model-projects/${id}/steps/${stepId}`)
 }
 
 export function createModelSqlScript(id: string, data: { title: string; sqlCode?: string }) {

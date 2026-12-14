@@ -15,14 +15,17 @@ def test_data_requirement_template_download_and_import(client, auth_headers, app
     sheet = workbook["数据需求台账"]
     headers = [cell.value for cell in next(sheet.iter_rows(min_row=1, max_row=1))]
     assert headers[:5] == ["需求编号", "需求内容", "数据范围", "申请人", "申请部门"]
+    assert "SQL代码" in headers and "SQL名称" in headers
     sheet.delete_rows(2)
     sheet.append([
         "", "模板导入需求A", "2026年订单明细", "王敏", "财经中心", "阿元",
         "紧急", "2026-12-01", "2026-12-20", "核对订单口径", "待确认", 10, "",
+        "订单口径提取", "SELECT order_id FROM ads_order WHERE biz_year = 2026",
     ])
     sheet.append([
         "DR-IMPORT-1", "模板导入需求B", "费用报销明细", "李华", "审计监察部", "小林",
         "高", "2026-12-02", "2026-12-18", "", "处理中", 40, "",
+        "", "",
     ])
     payload = BytesIO()
     workbook.save(payload)
@@ -43,6 +46,11 @@ def test_data_requirement_template_download_and_import(client, auth_headers, app
     assert by_title["模板导入需求A"]["priority"] == "urgent"
     assert by_title["模板导入需求B"]["code"] == "DR-IMPORT-1"
     assert by_title["模板导入需求B"]["status"] == "processing"
+    detail_a = client.get(
+        f"/api/v2/data-requirements/{by_title['模板导入需求A']['id']}", headers=auth_headers,
+    ).get_json()["data"]
+    assert "ads_order" in detail_a["sql"]
+    assert any(row["type"] == "sql" and row["title"] == "订单口径提取" for row in detail_a["deliveries"])
 
     update_book = load_workbook(BytesIO(build_data_requirement_template()[0].getvalue()))
     update_sheet = update_book["数据需求台账"]
@@ -50,6 +58,7 @@ def test_data_requirement_template_download_and_import(client, auth_headers, app
     update_sheet.append([
         "DR-IMPORT-1", "模板导入需求B-已更新", "费用报销明细-更新", "李华", "审计监察部", "小林",
         "普通", "2026-12-02", "2026-12-25", "补充说明", "处理中", 55, "等待业务确认",
+        "费用报销提取", "SELECT expense_id FROM ads_expense",
     ])
     update_payload = BytesIO()
     update_book.save(update_payload)
@@ -68,6 +77,8 @@ def test_data_requirement_template_download_and_import(client, auth_headers, app
     assert detail["title"] == "模板导入需求B-已更新"
     assert detail["progress"] == 55
     assert detail["blockReason"] == "等待业务确认"
+    assert "ads_expense" in detail["sql"]
+    assert any(row["type"] == "sql" and "费用报销提取" in row["title"] for row in detail["deliveries"])
 
 
 def test_model_project_import_template_download(client, auth_headers):
