@@ -128,12 +128,12 @@ def test_document_draft_validation(client, auth_headers):
     assert response.get_json()['data']['record']['status']=='draft'
 
 
-def test_document_workflow_validates_state_and_note(client, auth_headers):
+def test_document_workflow_validates_state_and_note(client, auth_headers, sample_policies):
     submitted=client.post('/api/v2/intelligence/knowledge/documents/DOC-005/transition',headers=auth_headers,json={'action':'submit','currentStatus':'draft'})
     assert submitted.status_code==200 and submitted.get_json()['data']['record']['status']=='review'
     missing_note=client.post('/api/v2/intelligence/knowledge/documents/DOC-002/transition',headers=auth_headers,json={'action':'publish','currentStatus':'review'})
     assert missing_note.status_code==422
     published=client.post('/api/v2/intelligence/knowledge/documents/DOC-002/transition',headers=auth_headers,json={'action':'publish','currentStatus':'review','note':'业务负责人审核通过'})
     assert published.status_code==200 and published.get_json()['data']['record']['status']=='published'
-    invalid=client.post('/api/v2/intelligence/knowledge/documents/aefc03afb2ef40bcb9f3b81e2fa393f3/transition',headers=auth_headers,json={'action':'submit','currentStatus':'published'})
+    invalid=client.post('/api/v2/intelligence/knowledge/documents/demo-policy-1/transition',headers=auth_headers,json={'action':'submit','currentStatus':'published'})
     assert invalid.status_code==409

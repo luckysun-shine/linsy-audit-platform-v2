@@ -103,3 +103,43 @@ def test_cancel_during_extract_is_recorded_as_cancelled(tmp_path):
     store, engine, _target, run_id = _engine(tmp_path, fetch)
     engine.execute(run_id)
     assert store.get_run(run_id)["status"] == "已取消"
+
+
+def test_sync_api_serves_requests(tmp_path):
+    import json
+    import socket
+    import threading
+    import time
+    import urllib.request as http_client
+
+    import uvicorn
+
+    from sj_sync.app import create_app
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(tmp_path, start_scheduler=False), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.time() + 10
+        while not server.started and time.time() < deadline:
+            time.sleep(0.05)
+        base = f"http://127.0.0.1:{port}"
+        with http_client.urlopen(f"{base}/api/overview", timeout=5) as response:
+            assert json.load(response)["program_count"] == 0
+        with http_client.urlopen(f"{base}/api/settings", timeout=5) as response:
+            settings = json.load(response)
+        settings["batch_size"] = 500
+        update = http_client.Request(f"{base}/api/settings", data=json.dumps(settings).encode(), method="PUT",
+                                     headers={"Content-Type": "application/json"})
+        with http_client.urlopen(update, timeout=5) as response:
+            assert response.status == 200
+        with http_client.urlopen(f"{base}/api/settings", timeout=5) as response:
+            assert int(json.load(response)["batch_size"]) == 500
+        with http_client.urlopen(f"{base}/", timeout=5) as response:
+            assert response.status == 200
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

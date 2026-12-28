@@ -390,7 +390,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, QuestionFilled, Refresh, Search } from '@element-plus/icons-vue'
-import * as echarts from 'echarts'
+import { echarts } from '@/components/charts/echarts'
 import {
   getTravelComplianceAnalysis,
   getTravelComplianceFindings,

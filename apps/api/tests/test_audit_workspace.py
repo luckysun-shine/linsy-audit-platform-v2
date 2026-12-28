@@ -1,9 +1,14 @@
 import io
+from datetime import date, timedelta
 
 from openpyxl import Workbook
 
 from app.extensions import db
 from app.models import AuditIssue, AuditProject, AuditRecovery, AuditRectification, AuditRectificationProgress, BizAttachment, SysPermission, SysRole, SysUser
+
+
+def _future(days: int = 30) -> str:
+    return (date.today() + timedelta(days=days)).isoformat()
 
 
 def test_admin_can_read_audit_contract_preview(client, auth_headers):
@@ -77,7 +82,7 @@ def test_online_audit_chain_is_persisted(app, client, auth_headers):
         "auditor": "测试管理员", "riskL1": "运营管理", "riskL2": "流程执行", "department": "测试部门", "detail": "测试详情",
     })
     task_response = client.post(f"/api/v2/audit/contracts/issues/{issue_code}/rectification", headers=auth_headers, json={
-        "title": "完成测试整改", "owner": "测试部门", "auditor": "测试管理员", "dueDate": "2026-12-20", "rectificationType": "流程整改",
+        "title": "完成测试整改", "owner": "测试部门", "auditor": "测试管理员", "dueDate": _future(), "rectificationType": "流程整改",
     })
     task_code = task_response.get_json()["data"]["record"]["code"]
     progress_response = client.post("/api/v2/audit/contracts/rectifications/progress", headers=auth_headers, json={
@@ -143,7 +148,7 @@ def test_issue_confirmation_rectification_and_transition_contracts(client, auth_
 
     generated = client.post("/api/v2/audit/contracts/issues/SJ2026-1501/rectification", headers=auth_headers, json={
         "title": "统一结算字段口径", "owner": "财经中心", "auditor": "测试管理员",
-        "dueDate": "2026-12-15", "rectificationType": "流程整改",
+        "dueDate": _future(), "rectificationType": "流程整改",
     })
     assert generated.status_code == 200
     assert generated.get_json()["data"]["record"]["issueCodes"] == ["SJ2026-1501"]
@@ -168,10 +173,10 @@ def test_rectification_can_be_updated(client, auth_headers):
     }).get_json()["data"]["record"]
     task = client.post("/api/v2/audit/contracts/rectifications/validate", headers=auth_headers, json={
         "projectCode": project["code"], "title": "初版整改任务", "owner": "财经中心", "auditor": "测试管理员",
-        "dueDate": "2026-12-20", "rectificationType": "流程整改", "expectedDirectRecovery": 1000,
+        "dueDate": _future(), "rectificationType": "流程整改", "expectedDirectRecovery": 1000,
     }).get_json()["data"]["record"]
     updated = client.post(f"/api/v2/audit/contracts/rectifications/{task['code']}/update", headers=auth_headers, json={
-        "title": "调整后的整改任务", "owner": "结算组", "auditor": "测试管理员", "dueDate": "2026-12-28",
+        "title": "调整后的整改任务", "owner": "结算组", "auditor": "测试管理员", "dueDate": _future(40),
         "rectificationType": "制度完善", "departmentL1": "财经中心", "urgency": "紧急", "risk": "H",
         "expectedDirectRecovery": 8000, "expectedCostRecovery": 2000,
         "actualDirectRecovery": 5000, "actualCostRecovery": 1000, "recoveryPeriod": "2026-11",
@@ -206,7 +211,7 @@ def test_complete_issue_and_standalone_rectification(client, auth_headers):
 
     task = client.post("/api/v2/audit/contracts/rectifications/validate", headers=auth_headers, json={
         "projectCode": project["code"], "title": "独立整改任务", "owner": "财经中心", "auditor": "测试管理员",
-        "dueDate": "2026-12-25", "rectificationType": "流程整改", "departmentL1": "财经中心",
+        "dueDate": _future(), "rectificationType": "流程整改", "departmentL1": "财经中心",
         "urgency": "重要", "expectedDirectRecovery": 5000, "issueCodes": issue["record"]["code"],
     })
     assert task.status_code == 200
