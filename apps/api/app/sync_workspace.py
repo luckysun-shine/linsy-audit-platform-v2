@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import sys
 import threading
+import time
 from pathlib import Path
 
 import requests
@@ -30,9 +33,34 @@ def register_sync_workspace(app) -> None:
     app.register_blueprint(sync_proxy, url_prefix="/api/sync")
     if app.config.get("TESTING"):
         return
-    if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+    if not _should_serve(app):
         return
     _start_sync_server(app)
+
+
+def _should_serve(app) -> bool:
+    launcher = Path(sys.argv[0] if sys.argv else "").name.lower()
+    if launcher.startswith("gunicorn"):
+        return True
+    if launcher.startswith("flask") or (sys.argv and sys.argv[0].endswith(os.path.join("flask", "__main__.py"))):
+        return "run" in sys.argv[1:] and (not app.debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true")
+    if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        return False
+    return True
+
+
+def _try_lock(handle) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
 
 
 def _start_sync_server(app) -> None:
@@ -41,11 +69,21 @@ def _start_sync_server(app) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
 
     def serve() -> None:
-        import uvicorn
-        from sj_sync.app import create_app as create_sync_app
+        # Only one worker hosts the sync server; the others stand by to take over.
+        handle = open(data_dir / "server.lock", "a+")
+        while not _try_lock(handle):
+            time.sleep(5)
+        while True:
+            try:
+                import uvicorn
+                from sj_sync.app import create_app as create_sync_app
 
-        sync_app = create_sync_app(data_dir, start_scheduler=True)
-        uvicorn.run(sync_app, host="127.0.0.1", port=8766, log_level="warning")
+                sync_app = create_sync_app(data_dir, start_scheduler=True)
+                config = uvicorn.Config(sync_app, host="127.0.0.1", port=8766, log_level="warning")
+                uvicorn.Server(config).run()
+            except BaseException:  # noqa: BLE001 - uvicorn exits with SystemExit on bind failure
+                logging.getLogger(__name__).exception("Data sync server stopped")
+            time.sleep(5)
 
     threading.Thread(target=serve, name="sj-sync", daemon=True).start()
 
@@ -86,14 +124,22 @@ def proxy_sync(path: str):
     if request.headers.get("Accept"):
         headers["Accept"] = request.headers.get("Accept")
     try:
-        upstream_response = requests.request(
-            request.method,
-            upstream,
-            data=request.get_data(),
-            headers=headers,
-            timeout=180,
-            allow_redirects=False,
-        )
+        payload = request.get_data()
+        for attempt in range(8):
+            try:
+                upstream_response = requests.request(
+                    request.method,
+                    upstream,
+                    data=payload,
+                    headers=headers,
+                    timeout=110,
+                    allow_redirects=False,
+                )
+                break
+            except requests.ConnectionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.5)
     except requests.RequestException:
         current_app.logger.exception("Data sync workspace is unavailable")
         raise AppError("SYNC_UNAVAILABLE", "数据同步服务暂时不可用", 503) from None

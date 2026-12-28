@@ -14,9 +14,11 @@ def test_release_workspace_exposes_no_go_gates_and_role_matrix(client, auth_head
     response = client.get('/api/v2/release/readiness', headers=auth_headers)
     assert response.status_code == 200
     data = response.get_json()['data']
-    assert data['persisted'] is False and data['decision'] == 'NO_GO'
-    assert data['summary']['blocked'] == 1 and len(data['roleMatrix']) == 6
+    assert data['persisted'] is True and data['decision'] == 'NO_GO'
+    assert data['summary']['blocked'] == 0 and data['summary']['pending'] == 2
+    assert data['summary']['passed'] == 4 and len(data['roleMatrix']) == 6
     assert data['targets']['rtoMinutes'] == 60
+    assert data['casePolicy'] == 'oa_archive_readonly'
 
 
 def test_migration_rehearsal_passes_only_zero_variance(client, auth_headers):

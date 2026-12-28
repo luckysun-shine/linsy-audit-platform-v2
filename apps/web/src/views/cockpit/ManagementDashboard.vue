@@ -1125,7 +1125,7 @@ onMounted(loadDashboard)
 /* ── KPI Metric Grid ── */
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 14px;
   margin-bottom: 16px;
 }
@@ -1266,14 +1266,14 @@ onMounted(loadDashboard)
 .primary-grid,
 .secondary-grid {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 16px;
   margin-bottom: 16px;
 }
 
 .bottom-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 16px;
 }
 
@@ -1775,7 +1775,7 @@ i.success {
   white-space: nowrap;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1180px) {
   .identity-strip {
     grid-template-columns: auto 1fr;
   }
@@ -1783,13 +1783,9 @@ i.success {
   .data-state {
     display: none;
   }
-
-  .metric-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 860px) {
   .dashboard-head {
     flex-direction: column;
     align-items: flex-start;

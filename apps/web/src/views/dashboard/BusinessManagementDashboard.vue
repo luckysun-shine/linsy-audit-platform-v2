@@ -1096,7 +1096,7 @@ onMounted(async () => {
 /* ── Metrics ── */
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 14px;
   margin-bottom: 16px;
 }
@@ -1647,17 +1647,13 @@ i.info { background: var(--color-info); }
   font-weight: var(--weight-medium);
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1180px) {
   .filter-bar {
     grid-template-columns: repeat(2, 1fr);
   }
 
   .data-state {
     display: none;
-  }
-
-  .metric-grid {
-    grid-template-columns: repeat(2, 1fr);
   }
 
   .management-grid,
@@ -1667,7 +1663,7 @@ i.info { background: var(--color-info); }
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   .business-dashboard {
     padding: 18px 16px 36px;
   }

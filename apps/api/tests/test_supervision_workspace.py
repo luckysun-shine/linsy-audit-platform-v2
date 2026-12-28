@@ -45,7 +45,8 @@ from datetime import date
 
 from app.extensions import db
 from app.models import (
-    BizAttachment, SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
+    AuditIssue, AuditProject, AuditRectification, BizAttachment,
+    SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
     SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
     SysPermission, SysRole, SysUser,
 )
@@ -250,10 +251,50 @@ def test_inspection_dashboard_has_management_drilldowns(client, auth_headers):
     assert data["drilldowns"]["clues"] == "/supervision/clues"
 
 
-def test_audit_dashboard_contract_is_available(client, auth_headers):
+def test_audit_dashboard_aggregates_workspace_metrics(client, auth_headers):
+    workspace = client.get("/api/v2/audit/workspace", headers=auth_headers).get_json()["data"]
     response = client.get("/api/v2/supervision/dashboard/audit", headers=auth_headers)
     assert response.status_code == 200
-    assert response.get_json()["data"]["metrics"]["projectCount"] == 8
+    data = response.get_json()["data"]
+    assert data["persisted"] is False
+    assert data["source"] == "contract_preview"
+    assert data["metrics"]["projectCount"] == workspace["summary"]["projectCount"]
+    assert data["metrics"]["highRiskIssues"] == workspace["summary"]["highRiskIssueCount"]
+    assert data["metrics"]["overdueTasks"] == workspace["summary"]["overdueTaskCount"]
+    assert data["funnel"][0]["label"] == "在审项目"
+    assert {item["label"] for item in data["ageBuckets"]} == {"30天内", "31-60天", "60天以上"}
+
+
+def test_audit_dashboard_uses_persisted_audit_ledger(app, client, auth_headers):
+    with app.app_context():
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "admin"))
+        project = AuditProject(
+            code="SJ2026-DASH", name="看板聚合项目", status="进行中", owner="测试管理员", members="",
+            project_type="专项审计", level="A", source="测试", departments="测试部",
+            start_date=date(2026, 11, 1), planned_end_date=date(2026, 12, 31), summary="看板测试",
+            direct_recovery=0, cost_recovery=0, raw_json={}, created_by=actor.id,
+        )
+        db.session.add(project)
+        db.session.flush()
+        db.session.add(AuditIssue(
+            code="SJ2026-DASH01", project_id=project.id, project_code="SJ2026-DASH", project_name="看板聚合项目",
+            auditor="测试管理员", summary="高风险问题", risk_level="H", found_at=date(2026, 11, 2),
+            loss_amount=0, recoverable_amount=0, created_by=actor.id, raw_json={"status": "confirmed"},
+        ))
+        db.session.add(AuditRectification(
+            code="SJ2026-DASHZG01", project_id=project.id, project_code="SJ2026-DASH", project_name="看板聚合项目",
+            title="逾期整改", owner="测试部", auditor="测试管理员", due_date=date(2026, 11, 1),
+            status="已逾期", risk_level="H", issue_codes_json=["SJ2026-DASH01"], raw_json={}, created_by=actor.id,
+        ))
+        db.session.commit()
+    response = client.get("/api/v2/supervision/dashboard/audit", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["persisted"] is True
+    assert data["source"] == "database"
+    assert data["metrics"]["projectCount"] >= 1
+    assert data["metrics"]["highRiskIssues"] >= 1
+    assert data["metrics"]["overdueTasks"] >= 1
 
 
 def test_import_and_security_contracts(client, auth_headers):

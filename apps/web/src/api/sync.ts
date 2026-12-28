@@ -14,6 +14,8 @@ export interface SyncConnection {
   password_set?: boolean
   status?: string
   last_test_message?: string
+  last_test_at?: string
+  last_test_ok?: number | null
 }
 
 export interface SyncColumn {
@@ -50,6 +52,7 @@ export interface SyncProgram {
   mode_label?: string
   used_by?: string[]
   last_run?: string
+  last_status?: string
   tables?: SyncTable[]
 }
 
@@ -101,6 +104,8 @@ export interface SyncRun {
   failed_step?: string
   started_at?: string
   created_at?: string
+  ended_at?: string
+  cancel_requested?: number
   steps?: SyncRunStep[]
 }
 
@@ -113,6 +118,17 @@ export interface SyncOverview {
   upcoming: SyncPipeline | null
   program_count: number
   pipeline_count: number
+}
+
+export interface SyncRuntime {
+  container: boolean
+  timezone: string
+  driver: string | null
+  driver_path: string | null
+  driver_source: string | null
+  driver_fallback: boolean
+  java_home: string | null
+  error: string | null
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -128,7 +144,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
-    const detail = data.detail || data.message || '请求没有完成'
+    const detail = data.detail || data.message || (response.status >= 500 ? '数据同步服务处理失败，请稍后重试' : '请求没有完成')
     throw new Error(typeof detail === 'string' ? detail : '请求没有完成')
   }
   return data as T
@@ -136,6 +152,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const syncApi = {
   overview: () => request<SyncOverview>('/api/overview'),
+  runtime: (clientLib?: string) => request<SyncRuntime>(clientLib === undefined ? '/api/runtime' : `/api/runtime?client_lib=${encodeURIComponent(clientLib)}`),
+  databases: () => request<{ databases: string[] }>('/api/mysql/databases'),
   connections: () => request<{ oracle: SyncConnection | null; mysql: SyncConnection | null }>('/api/connections'),
   saveConnection: (kind: 'oracle' | 'mysql', body: Record<string, unknown>) => request<SyncConnection>(`/api/connections/${kind}`, { method: 'POST', body: JSON.stringify(body) }),
   testConnection: (kind: 'oracle' | 'mysql', body: Record<string, unknown>) => request<{ ok: boolean; message: string }>(`/api/connections/${kind}/test`, { method: 'POST', body: JSON.stringify(body) }),
@@ -147,7 +165,10 @@ export const syncApi = {
   deleteProgram: (id: number) => request(`/api/programs/${id}`, { method: 'DELETE' }),
   runProgram: (id: number, bizDate: string) => request<{ id: number }>(`/api/programs/${id}/run`, { method: 'POST', body: JSON.stringify({ biz_date: bizDate }) }),
   schemas: () => request<{ schemas: string[] }>('/api/oracle/schemas'),
-  tables: (schema: string) => request<{ tables: string[] }>(`/api/oracle/tables?schema=${encodeURIComponent(schema)}`),
+  tables: async (schema: string) => {
+    const data = await request<{ tables: Array<string | { name: string }> }>(`/api/oracle/tables?schema=${encodeURIComponent(schema)}`)
+    return { tables: data.tables.map(item => typeof item === 'string' ? item : item.name) }
+  },
   columns: (schema: string, table: string) => request<{ primary_key: string[]; columns: SyncColumn[] }>(`/api/oracle/columns?schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}`),
   pipelines: () => request<{ pipelines: SyncPipeline[] }>('/api/pipelines'),
   pipeline: (id: number) => request<SyncPipeline>(`/api/pipelines/${id}`),
@@ -168,11 +189,22 @@ export const syncApi = {
 export function syncStatusTone(status?: string) {
   if (!status) return ''
   if (['有效', '连通', '成功', '沿用上次成功'].includes(status)) return 'ui-status--success'
-  if (['即将过期', '执行中', '排队中'].includes(status)) return 'ui-status--warning'
+  if (['即将过期', '执行中', '排队中', '跳过'].includes(status)) return 'ui-status--warning'
   if (['已过期', '失败', '未通过测试'].includes(status)) return 'ui-status--danger'
   if (['未执行', '已取消'].includes(status)) return 'ui-status--info'
   return ''
 }
+
+export function syncTime(value?: string | null) {
+  return value ? value.slice(5, 16).replace('T', ' ') : '—'
+}
+
+export function syncError(err: unknown, fallback: string) {
+  return err instanceof Error && err.message ? err.message : fallback
+}
+
+export const SYNC_IDENT = /^[A-Za-z][A-Za-z0-9_$#]{0,127}$/
+export const SYNC_MYSQL_TYPE = /^(BIGINT|DOUBLE|TEXT|LONGTEXT|DATETIME|DATETIME\(6\)|VARCHAR\(\d{1,4}\)|VARBINARY\(\d{1,3}\)|DECIMAL\(\d{1,2},\d{1,2}\))$/
 
 export function yesterday() {
   const date = new Date()

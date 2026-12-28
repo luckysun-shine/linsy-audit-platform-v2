@@ -104,7 +104,9 @@ class Engine:
                 raise RuntimeError("抽取程序已停用")
             return self._extract_program(run["id"], step["seq"], program, source, target, settings)
         pipeline = self.store.get_pipeline(run["source_id"])
-        spec = next(item for item in pipeline["steps"] if item["seq"] == step["seq"])
+        spec = next((item for item in (pipeline or {}).get("steps", []) if item["seq"] == step["seq"]), None)
+        if not spec or spec["step_type"] != "procedure":
+            raise RuntimeError("流水线步骤已被修改或删除")
         args = None
         if spec["param_mode"] == "biz_date":
             args = [run["biz_date"]]
@@ -122,6 +124,10 @@ class Engine:
             self.store.update_step_detail(run_id, seq, {"tables": tables})
             try:
                 read_count, written, wm_from, wm_to = self._sync_table(run_id, program["id"], table, source, target, settings)
+            except Cancelled:
+                detail["status"] = "已取消"
+                self.store.update_step_detail(run_id, seq, {"tables": tables})
+                raise
             except Exception as exc:
                 detail["status"] = "失败"
                 self.store.update_step_detail(run_id, seq, {"tables": tables})
@@ -148,33 +154,43 @@ class Engine:
         watermark = self.store.watermark(program_id, table["source_schema"], table["source_table"]) if table["mode"] == "incremental" else None
         wm_column = table["watermark_column"]
         wm_meta = next((column for column in selected if column["name"] == wm_column), None)
-        if table["mode"] == "full":
-            target.truncate(table["target_db"], table["target_table"])
         read_count = 0
         written = 0
         max_mark = None
         mark_type = None
-        for batch in source.fetch(
+        batches = iter(source.fetch(
             table["source_schema"], table["source_table"], names,
             wm_column if watermark else None, watermark, wm_meta, settings["batch_size"],
-        ):
-            self._raise_if_cancelled(run_id)
-            if datetime.now() > deadline:
-                raise RuntimeError("单表抽取超时")
-            read_count += len(batch)
-            if table["mode"] == "incremental":
-                for row in batch:
-                    if row.get(wm_column) is None:
-                        raise RuntimeError("存在水位为空的行")
-                    if any(row.get(column) is None for column in table["pk_columns"]):
-                        raise RuntimeError("主键为空的源行")
-                    current, stored, mark_type = compare_mark(row.get(wm_column), wm_meta)
-                    if max_mark is None or current > max_mark[0]:
-                        max_mark = (current, stored, mark_type)
-                target.upsert(table["target_db"], table["target_table"], names, table["pk_columns"], batch)
-            else:
-                target.insert(table["target_db"], table["target_table"], names, batch)
-            written += len(batch)
+        ))
+        try:
+            # Read the first batch before clearing the target so a failed source keeps old data.
+            first = next(batches, None)
+            if table["mode"] == "full":
+                target.truncate(table["target_db"], table["target_table"])
+            batch = first
+            while batch is not None:
+                self._raise_if_cancelled(run_id)
+                if datetime.now() > deadline:
+                    raise RuntimeError("单表抽取超时")
+                read_count += len(batch)
+                if table["mode"] == "incremental":
+                    for row in batch:
+                        if row.get(wm_column) is None:
+                            raise RuntimeError("存在水位为空的行")
+                        if any(row.get(column) is None for column in table["pk_columns"]):
+                            raise RuntimeError("主键为空的源行")
+                        current, stored, mark_type = compare_mark(row.get(wm_column), wm_meta)
+                        if max_mark is None or current > max_mark[0]:
+                            max_mark = (current, stored, mark_type)
+                    target.upsert(table["target_db"], table["target_table"], names, table["pk_columns"], batch)
+                else:
+                    target.insert(table["target_db"], table["target_table"], names, batch)
+                written += len(batch)
+                batch = next(batches, None)
+        finally:
+            close = getattr(batches, "close", None)
+            if close:
+                close()
         if table["mode"] == "incremental" and max_mark is not None:
             self.store.set_watermark(program_id, table["source_schema"], table["source_table"], max_mark[1], max_mark[2])
         previous = watermark[0] if watermark else None

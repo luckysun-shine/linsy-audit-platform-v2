@@ -1,17 +1,19 @@
 import os
 import sys
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from sj_sync.catalog import CatalogError, normalize_pipeline, normalize_program
 from sj_sync.engine import Engine, default_biz_date
 from sj_sync.mysql_tgt import MySQLTarget
+from sj_sync.jdbc_runtime import runtime_status
 from sj_sync.oracle_src import OracleSource
 from sj_sync.scheduler import Scheduler
 from sj_sync.security import public_error
@@ -163,6 +165,12 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
     def connections_api():
         return {"oracle": store.connection_public("oracle"), "mysql": store.connection_public("mysql")}
 
+    @app.get("/api/runtime")
+    def runtime_api(client_lib: str | None = None):
+        if client_lib is None:
+            client_lib = (store.connection_public("oracle") or {}).get("client_lib") or ""
+        return runtime_status(client_lib)
+
     @app.get("/api/programs")
     def programs_api():
         return {"programs": store.list_programs()}
@@ -213,11 +221,17 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         }
         if not fields["host"] or not fields["port"] or not fields["username"]:
             raise HTTPException(400, "主机、端口和用户名都要填写")
+        fields["port"] = _port(fields["port"])
         if kind == "oracle":
             if not fields["service_name"] or not fields["expire_at"]:
                 raise HTTPException(400, "服务名和失效时间都要填写")
-            if datetime.fromisoformat(fields["expire_at"]) <= datetime.now():
+            try:
+                expires = datetime.fromisoformat(fields["expire_at"]).replace(tzinfo=None)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(400, "失效时间格式不正确") from exc
+            if expires <= datetime.now():
                 raise HTTPException(400, "失效时间需要晚于当前时间")
+            fields["expire_at"] = expires.isoformat(timespec="minutes")
         try:
             store.save_connection(kind, fields, password)
         except ValueError as exc:
@@ -226,27 +240,42 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
 
     @app.post("/api/connections/{kind}/test")
     async def test_connection(kind: str, request: Request):
+        if kind not in {"oracle", "mysql"}:
+            raise HTTPException(404)
         body = await request.json()
         saved = store.connection_secret(kind)
         password = body.get("password") or (saved or {}).get("password")
+        host = (body.get("host") or "").strip()
+        username = (body.get("username") or "").strip()
+        service_name = (body.get("service_name") or "").strip()
+        if not host or not username:
+            raise HTTPException(400, "主机和用户名都要填写")
+        if kind == "oracle" and not service_name:
+            raise HTTPException(400, "请填写服务名或 SID")
         if not password:
             raise HTTPException(400, "请先填写密码")
+        client_lib = body["client_lib"] if "client_lib" in body else (saved or {}).get("client_lib")
         cfg = {
-            "host": body.get("host"),
-            "port": body.get("port"),
-            "username": body.get("username"),
+            "host": host,
+            "port": _port(body.get("port")),
+            "username": username,
             "password": password,
-            "service_name": body.get("service_name"),
+            "service_name": service_name,
             "ident_type": body.get("ident_type") or "service",
-            "client_lib": (body.get("client_lib") or (saved or {}).get("client_lib") or "").strip(),
+            "client_lib": (client_lib or "").strip(),
         }
+        probe = OracleSource(cfg).test if kind == "oracle" else MySQLTarget(cfg).test
         try:
-            message = OracleSource(cfg).test() if kind == "oracle" else MySQLTarget(cfg).test()
+            message = await run_in_threadpool(probe)
             ok = True
         except Exception as exc:
             message = public_error(exc, password)
             ok = False
-        if saved:
+        same = saved and all(
+            str(saved.get(key) or "") == str(cfg[key] or "")
+            for key in ("host", "port", "username", "password", "service_name")
+        )
+        if same:
             store.mark_test(kind, ok, message)
         return {"ok": ok, "message": message}
 
@@ -314,6 +343,8 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
     @app.post("/api/programs/{program_id}/enabled")
     async def enable_program(program_id: int, request: Request):
         body = await request.json()
+        if not store.get_program(program_id):
+            raise HTTPException(404, "抽取程序不存在")
         store.set_program_enabled(program_id, bool(body.get("enabled")))
         return {"ok": True}
 
@@ -333,7 +364,7 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         if not program["enabled"]:
             raise HTTPException(400, "抽取程序已停用")
         body = await request.json()
-        biz_date = body.get("biz_date") or default_biz_date().isoformat()
+        biz_date = _biz_date(body.get("biz_date"))
         return {"id": engine.launch_program(program, biz_date)}
 
     @app.post("/api/pipelines")
@@ -372,6 +403,8 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
     @app.post("/api/pipelines/{pipeline_id}/enabled")
     async def enable_pipeline(pipeline_id: int, request: Request):
         body = await request.json()
+        if not store.get_pipeline(pipeline_id):
+            raise HTTPException(404, "流水线不存在")
         store.set_pipeline_enabled(pipeline_id, bool(body.get("enabled")))
         return {"ok": True}
 
@@ -386,7 +419,7 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         if not pipeline:
             raise HTTPException(404, "流水线不存在")
         body = await request.json()
-        biz_date = body.get("biz_date") or default_biz_date().isoformat()
+        biz_date = _biz_date(body.get("biz_date"))
         return {"id": engine.launch_pipeline(pipeline, biz_date)}
 
     @app.get("/api/runs/{run_id}")
@@ -407,11 +440,17 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         if not run:
             raise HTTPException(404, "运行记录不存在")
         body = await request.json()
-        biz_date = body.get("biz_date") or run["biz_date"] or default_biz_date().isoformat()
+        biz_date = _biz_date(body.get("biz_date") or run["biz_date"])
         if run["source_type"] == "program":
             program = store.get_program(run["source_id"])
+            if not program:
+                raise HTTPException(404, "原抽取程序已删除，无法重新执行")
+            if not program["enabled"]:
+                raise HTTPException(400, "抽取程序已停用")
             return {"id": engine.launch_program(program, biz_date)}
         pipeline = store.get_pipeline(run["source_id"])
+        if not pipeline:
+            raise HTTPException(404, "原流水线已删除，无法重新执行")
         start = 1
         if body.get("mode") == "failed":
             failed = next((step for step in run["steps"] if step["status"] == "失败"), None)
@@ -426,7 +465,10 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         limits = {"table_timeout": (5, 240), "proc_timeout": (5, 480), "batch_size": (100, 5000), "grace_minutes": (0, 120)}
         values = {}
         for key, (low, high) in limits.items():
-            value = int(body.get(key))
+            try:
+                value = int(body.get(key))
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(400, f"{key} 需要填写整数") from exc
             if value < low or value > high:
                 raise HTTPException(400, f"{key} 需要在 {low} 到 {high} 之间")
             values[key] = value
@@ -459,7 +501,7 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
             data = normalize_pipeline(payload, store.pipeline_names(), store.program_refs(), _current_name(store.get_pipeline(pipeline_id)), store.count_pipelines())
         except CatalogError as exc:
             raise HTTPException(400, str(exc)) from exc
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
         return store.save_pipeline(pipeline_id, data, reset_anchor)
 
@@ -467,6 +509,25 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         return current["schedule_mode"] != body.get("schedule_mode") or current["schedule"] != (body.get("schedule") or {})
 
     return app
+
+
+def _port(value):
+    try:
+        port = int(value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "端口需要是 1 到 65535 的整数") from exc
+    if not 1 <= port <= 65535:
+        raise HTTPException(400, "端口需要是 1 到 65535 的整数")
+    return port
+
+
+def _biz_date(value):
+    if not value:
+        return default_biz_date().isoformat()
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError as exc:
+        raise HTTPException(400, "业务日期格式不正确") from exc
 
 
 def _current_name(item):

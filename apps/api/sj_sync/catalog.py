@@ -161,7 +161,10 @@ def normalize_pipeline(payload, names, programs, current=None, pipeline_count=0)
     for index, step in enumerate(steps, start=1):
         kind = step.get("step_type")
         if kind == "extract":
-            program_id = int(step.get("program_id"))
+            try:
+                program_id = int(step.get("program_id"))
+            except (TypeError, ValueError) as exc:
+                raise CatalogError("请选择抽取程序") from exc
             if program_id not in known_ids:
                 raise CatalogError("引用的抽取程序不存在")
             if program_id not in enabled_ids:
@@ -207,7 +210,7 @@ def normalize_pipeline(payload, names, programs, current=None, pipeline_count=0)
     if mode == "daily":
         schedule = {"hour": _clock(cfg, "hour"), "minute": _clock(cfg, "minute")}
     elif mode == "weekly":
-        days = [int(day) for day in cfg.get("weekdays") or []]
+        days = sorted({int(day) for day in cfg.get("weekdays") or []})
         if not days or any(day < 0 or day > 6 for day in days):
             raise CatalogError("每周调度至少选择一个星期")
         schedule = {"weekdays": days, "hour": _clock(cfg, "hour"), "minute": _clock(cfg, "minute")}
@@ -235,7 +238,10 @@ def normalize_pipeline(payload, names, programs, current=None, pipeline_count=0)
 
 
 def _clock(cfg, key):
-    value = int(cfg.get(key))
+    try:
+        value = int(cfg.get(key))
+    except (TypeError, ValueError) as exc:
+        raise CatalogError("时刻不正确") from exc
     limit = 23 if key == "hour" else 59
     if value < 0 or value > limit:
         raise CatalogError("时刻不正确")
@@ -243,8 +249,12 @@ def _clock(cfg, key):
 
 
 def _hhmm(value):
-    hour, minute = value.split(":")
-    if not (0 <= int(hour) <= 23 and 0 <= int(minute) <= 59):
+    try:
+        hour, minute = value.split(":")
+        valid = 0 <= int(hour) <= 23 and 0 <= int(minute) <= 59
+    except (AttributeError, ValueError):
+        valid = False
+    if not valid:
         raise CatalogError("时段不正确")
 
 

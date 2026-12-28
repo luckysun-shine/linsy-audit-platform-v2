@@ -32,18 +32,41 @@ services:
     environment:
       APP_HOST: 0.0.0.0
       APP_PORT: 5001
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+      ORACLE_JDBC_TIMEZONE: ${ORACLE_JDBC_TIMEZONE:-${APP_TIMEZONE:-Asia/Shanghai}}
+      ORACLE_JDBC_TIMEZONE_AS_REGION: ${ORACLE_JDBC_TIMEZONE_AS_REGION:-false}
       # Prefer DATABASE_URL from .env.docker (points at host MySQL).
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-linsy_redis_change_me}
       UPLOAD_ROOT: /app/instance/uploads
+      OPS_EXECUTOR_ENABLED: ${OPS_EXECUTOR_ENABLED:-true}
+      OPS_EXECUTOR_INTERVAL_SECONDS: ${OPS_EXECUTOR_INTERVAL_SECONDS:-8}
+      REPORT_SOURCES_ENABLED: ${REPORT_SOURCES_ENABLED:-true}
+      POLICY_FILE_ROOT: /app/policy_files
+      SKILL_PACK_DIR: /app/skill_pack
       RUN_DB_UPGRADE: ${RUN_DB_UPGRADE:-true}
       RUN_INIT_V2_SYSTEM: ${RUN_INIT_V2_SYSTEM:-true}
+      NEO4J_URI: ${NEO4J_URI:-bolt://neo4j:7687}
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+      NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
     extra_hosts:
       # Lets containers reach MySQL on the host (Docker Desktop Mac/Windows + Linux).
       - "host.docker.internal:host-gateway"
     volumes:
       - linsy_v2_uploads:/app/instance/uploads
+      - linsy_v2_sync_data:/app/instance/sj_sync
+      # Host DBeaver drivers: %APPDATA% on Windows, ~/Library on macOS.
+      - type: bind
+        source: ${DBEAVER_DRIVERS_DIR:-${APPDATA:-${HOME}/Library}/DBeaverData/drivers}
+        target: /opt/dbeaver-drivers
+        read_only: true
+        bind:
+          create_host_path: true
+      - ./docker/jdbc:/opt/jdbc:ro
+      - ./docs/active_institutions_pdf:/app/policy_files:ro
+      - ./docs/audit-supervision-skill-pack:/app/skill_pack:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -79,6 +102,30 @@ services:
       timeout: 3s
       retries: 10
 
+  # Optional local graph DB for联调. Production should set NEO4J_URI to the existing cluster.
+  neo4j:
+    image: neo4j:5-community
+    profiles: ["neo4j"]
+    container_name: linsy-v2-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-linsy_neo4j_change_me}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - linsy_v2_neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
 volumes:
   linsy_v2_redis_data:
   linsy_v2_uploads:
+  linsy_v2_sync_data:
+  linsy_v2_neo4j_data:

@@ -89,9 +89,21 @@ def retry_assessment(task_code: str): return success(RiskGovernanceService(curre
 def coverage(): return success(RiskGovernanceService(current_user()).coverage())
 
 
+@risk_governance_bp.get("/coverage/snapshots")
+@permission_required("risk:governance:read")
+def list_snapshots():
+    limit = request.args.get("limit", 20)
+    try:
+        limit_value = int(limit)
+    except (TypeError, ValueError):
+        limit_value = 20
+    return success(RiskGovernanceService(current_user()).list_snapshots(limit_value))
+
+
 @risk_governance_bp.post("/coverage/snapshots")
 @permission_required("risk:governance:write")
-def create_snapshot(): return success(RiskGovernanceService(current_user()).create_snapshot(payload()), "覆盖率快照已生成预览")
+def create_snapshot():
+    return success(RiskGovernanceService(current_user()).create_snapshot(payload()), "覆盖率快照已保存")
 
 
 @risk_governance_bp.get("/coverage/drilldown")

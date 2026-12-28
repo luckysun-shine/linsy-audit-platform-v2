@@ -338,6 +338,60 @@ def test_attachment_versions_are_saved(client, auth_headers):
     assert second["version"] == 2 and second["parentVersion"] == 1
 
 
+def test_attachment_preview_and_download_are_authorized(app, client, auth_headers):
+    with app.app_context():
+        admin = db.session.scalar(db.select(SysUser).where(SysUser.username == "admin"))
+        db.session.add(AuditProject(
+            code="SJ-ATT-001", name="附件鉴权项目", status="进行中", owner="鲁大师", members="行歌",
+            raw_json={}, source_import_batch_id="batch-att", source_import_row_id="row-att", created_by=admin.id,
+        ))
+        db.session.commit()
+    uploaded = client.post("/api/v2/audit/contracts/attachments/preview", headers=auth_headers, data={
+        "file": (io.BytesIO(b"%PDF-1.4 authorized draft"), "审计底稿.pdf"),
+        "objectType": "project", "objectCode": "SJ-ATT-001", "category": "审计底稿", "currentVersion": "0",
+    }, content_type="multipart/form-data")
+    assert uploaded.status_code == 200
+    attachment_id = uploaded.get_json()["data"]["record"]["id"]
+    preview = client.get(f"/api/v2/attachments/{attachment_id}/preview", headers=auth_headers)
+    assert preview.status_code == 200
+    assert preview.headers.get("Content-Disposition", "").startswith("inline")
+    assert preview.data.startswith(b"%PDF-1.4")
+    download = client.get(f"/api/v2/attachments/{attachment_id}/download", headers=auth_headers)
+    assert download.status_code == 200
+    assert "attachment" in download.headers.get("Content-Disposition", "")
+
+
+def test_attachment_download_requires_object_membership(app, client, auth_headers):
+    with app.app_context():
+        admin = db.session.scalar(db.select(SysUser).where(SysUser.username == "admin"))
+        db.session.add(AuditProject(
+            code="SJ-ATT-002", name="受限附件项目", status="进行中", owner="鲁大师", members="行歌",
+            raw_json={}, source_import_batch_id="batch-att-2", source_import_row_id="row-att-2", created_by=admin.id,
+        ))
+        read = SysPermission(code="audit:workspace:read", name="查看审计", module="审计")
+        write = SysPermission(code="audit:workspace:write", name="维护审计", module="审计")
+        role = SysRole(code="limited_auditor", name="受限审计员", permissions=[read, write])
+        outsider = SysUser(username="outsider", name="局外人", password_hash="", status="active", roles=[role])
+        outsider.set_password("Outsider123!")
+        db.session.add_all([outsider])
+        db.session.commit()
+    uploaded = client.post("/api/v2/audit/contracts/attachments/preview", headers=auth_headers, data={
+        "file": (io.BytesIO(b"%PDF-1.4 secret"), "受限报告.pdf"),
+        "objectType": "project", "objectCode": "SJ-ATT-002", "category": "审计报告", "currentVersion": "0",
+    }, content_type="multipart/form-data")
+    attachment_id = uploaded.get_json()["data"]["record"]["id"]
+    login = client.post("/api/v2/auth/login", json={"username": "outsider", "password": "Outsider123!"})
+    headers = {"Authorization": f"Bearer {login.get_json()['data']['accessToken']}"}
+    denied = client.get(f"/api/v2/attachments/{attachment_id}/download", headers=headers)
+    assert denied.status_code == 403
+    assert denied.get_json()["code"] == "PERMISSION_DENIED"
+    upload_denied = client.post("/api/v2/audit/contracts/attachments/preview", headers=headers, data={
+        "file": (io.BytesIO(b"%PDF-1.4 hack"), "越权上传.pdf"),
+        "objectType": "project", "objectCode": "SJ-ATT-002", "category": "审计报告", "currentVersion": "1",
+    }, content_type="multipart/form-data")
+    assert upload_denied.status_code == 403
+
+
 def test_import_confirmation_only_generates_migration_ticket(client, auth_headers):
     response = client.post("/api/v2/audit/contracts/import-confirm", headers=auth_headers, json={
         "originalName": "审计项目管理系统.xlsx", "totalCount": 128, "sheetCount": 3, "errorCount": 0,

@@ -5,8 +5,9 @@ from datetime import date, datetime
 
 from app.extensions import db
 from app.models import (
+    AuditIssue, AuditProject, AuditRecovery, AuditRectification,
     DataRequirement, ManagementConsultation, ManagementMonthlyPlan, ManagementWorkDetail,
-    ModelProject, ModelRunRecord, WeeklyReport,
+    ModelProject, ModelRunRecord, SupervisionCase, WeeklyReport,
 )
 
 
@@ -189,27 +190,131 @@ class ManagementDashboardService:
                 _metric("warnings", "运行与交付预警", str(failed_runs + overdue), "失败任务与逾期需求合计", "/models/projects", "red"),
             ]
         if self.role_key in {"auditLead", "auditor"}:
-            amount = sum(float(row.amount or 0) for row in work_details)
+            audit = self._audit_ledger_metrics()
+            amount = audit["confirmedRecovery"]
+            if amount <= 0:
+                amount = sum(float(row.amount or 0) for row in work_details)
+            recovery_note = (
+                f"台账确认 {audit['confirmedCount']} 笔"
+                if audit["projectCount"]
+                else f"部门台账 {len(work_details)} 笔记录"
+            )
             return [
-                _metric("plans", "审计任务", str(len(plans)), f"已完成 {plan_done} 项", "/management/monthly-plan", "blue"),
-                _metric("progress", "计划完成率", f"{_percent(plan_done, len(plans))}%", f"{overdue} 项逾期", "/management/monthly-plan", "green"),
-                _metric("focus", "待处理事项", str(total - done), f"周报风险 {risk_reports} 项", "/management/weekly-overview", "orange"),
-                _metric("recovery", "登记挽损", f"{amount / 10000:.1f}万", f"共 {len(work_details)} 笔记录", "/audit/recoveries", "purple"),
+                _metric(
+                    "projects",
+                    "在审项目",
+                    str(audit["activeProjects"] or len(plans)),
+                    f"台账项目 {audit['projectCount']} · 计划 {len(plans)} 项" if audit["projectCount"] else f"已完成计划 {plan_done} 项",
+                    "/audit/projects",
+                    "blue",
+                ),
+                _metric(
+                    "issues",
+                    "高风险问题",
+                    str(audit["highRiskIssues"]),
+                    f"逾期整改 {audit['overdueTasks']} 项",
+                    "/audit/issues",
+                    "red",
+                ),
+                _metric("focus", "待处理事项", str(total - done + audit["overdueTasks"]), f"周报风险 {risk_reports} 项", "/management/weekly-overview", "orange"),
+                _metric("recovery", "确认挽损", f"{amount / 10000:.1f}万", recovery_note, "/audit/recoveries", "purple"),
             ]
         if self.role_key in {"inspectionLead", "inspector"}:
+            inspection = self._inspection_ledger_metrics()
             active_details = sum(row.status not in {"completed", "closed", "cancelled"} for row in work_details)
+            active_cases = inspection["activeCases"] if inspection["caseCount"] else active_details
             return [
-                _metric("cases", "监察在办事项", str(active_details), f"共登记 {len(work_details)} 项", "/inspection/cases", "red"),
+                _metric(
+                    "cases",
+                    "监察在办案件",
+                    str(active_cases),
+                    f"台账案件 {inspection['caseCount']} 件" if inspection["caseCount"] else f"部门台账 {len(work_details)} 项",
+                    "/inspection/cases",
+                    "red",
+                ),
                 _metric("plans", "本期监察计划", str(len(plans)), f"完成率 {_percent(plan_done, len(plans))}%", "/management/monthly-plan", "blue"),
                 _metric("risks", "周报风险关注", str(risk_reports), f"共同步 {len(reports)} 份周报", "/management/weekly-overview", "orange"),
-                _metric("overdue", "逾期协调事项", str(overdue), "计划和需求统一口径", "/management/department-ledger", "purple"),
+                _metric("overdue", "逾期协调事项", str(overdue + inspection["overdueCases"]), "计划与案件统一口径", "/management/department-ledger", "purple"),
             ]
+        audit = self._audit_ledger_metrics()
+        inspection = self._inspection_ledger_metrics()
+        business_active = audit["activeProjects"] + inspection["activeCases"]
         return [
-            _metric("active", "在办审监事项", str(total - done), f"本期共 {total} 项", "/management/department-ledger", "blue"),
+            _metric(
+                "active",
+                "在办审监事项",
+                str(total - done + business_active),
+                f"计划/咨询/需求 {total - done} · 项目/案件 {business_active}",
+                "/management/department-ledger",
+                "blue",
+            ),
             _metric("closure", "审监任务闭环率", f"{_percent(done, total)}%", f"已闭环 {done} 项", "/management/department-ledger", "green"),
-            _metric("risks", "风险与协调关注", str(risk_reports + overdue), f"其中逾期 {overdue} 项", "/management/weekly-overview", "red"),
+            _metric("risks", "风险与协调关注", str(risk_reports + overdue + audit["overdueTasks"] + inspection["overdueCases"]), f"其中逾期 {overdue} 项", "/management/weekly-overview", "red"),
             _metric("digital", "模型与数据需求", f"{len(projects)} / {len(requirements)}", f"失败运行 {failed_runs} 次", "/models/projects", "purple"),
         ]
+
+    def _audit_ledger_metrics(self) -> dict:
+        projects = db.session.scalars(db.select(AuditProject)).all()
+        if self.person_only:
+            name = self.user.name
+            projects = [row for row in projects if name in f"{row.owner or ''}、{row.members or ''}"]
+        project_codes = {row.code for row in projects}
+        issues = db.session.scalars(db.select(AuditIssue)).all()
+        tasks = db.session.scalars(db.select(AuditRectification)).all()
+        recoveries = db.session.scalars(db.select(AuditRecovery)).all()
+        if project_codes:
+            issues = [row for row in issues if row.project_code in project_codes]
+            tasks = [row for row in tasks if row.project_code in project_codes]
+            recoveries = [row for row in recoveries if row.project_code in project_codes]
+        elif self.person_only:
+            issues, tasks, recoveries = [], [], []
+        active_statuses = {"进行中", "结项中", "active", "closing"}
+        closed_statuses = {"结项", "已结项", "已取消", "closed", "cancelled"}
+        active_projects = sum(row.status in active_statuses or row.status not in closed_statuses for row in projects)
+        # Prefer explicit active labels when present.
+        labeled_active = sum(row.status in {"进行中", "结项中", "active", "closing"} for row in projects)
+        if labeled_active or any(row.status in closed_statuses for row in projects):
+            active_projects = labeled_active
+        overdue_tasks = 0
+        for row in tasks:
+            status = row.status or ""
+            if status in {"整改闭环", "已完成", "整改中止", "已取消"}:
+                continue
+            if status in {"已逾期"} or (row.due_date and row.due_date < self.today):
+                overdue_tasks += 1
+        confirmed = [
+            row for row in recoveries
+            if (row.status or "") in {"已确认", "confirmed"} or getattr(row, "confirmed_at", None)
+        ]
+        return {
+            "projectCount": len(projects),
+            "activeProjects": active_projects,
+            "highRiskIssues": sum((row.risk_level or "") == "H" for row in issues),
+            "overdueTasks": overdue_tasks,
+            "confirmedRecovery": sum(float(row.amount or 0) for row in confirmed),
+            "confirmedCount": len(confirmed),
+        }
+
+    def _inspection_ledger_metrics(self) -> dict:
+        cases = db.session.scalars(db.select(SupervisionCase)).all()
+        if self.person_only:
+            name = self.user.name
+            cases = [
+                row for row in cases
+                if name in f"{row.lead or ''}、{row.assistants or ''}"
+                or name in ((row.raw_header_json or {}).get("accessList") or [])
+                or name in ((row.raw_header_json or {}).get("members") or [])
+            ]
+        closed = {"已结案", "closed", "结案"}
+        active_cases = sum((row.status or "") not in closed for row in cases)
+        overdue_cases = 0
+        for row in cases:
+            if (row.status or "") in closed:
+                continue
+            accepted = row.accepted_at
+            if accepted and (self.today - accepted).days > 60:
+                overdue_cases += 1
+        return {"caseCount": len(cases), "activeCases": active_cases, "overdueCases": overdue_cases}
 
     def _trend(self, plans, requirements, reports):
         if self.role_key == "digitalLead":

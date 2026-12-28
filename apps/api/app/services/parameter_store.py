@@ -74,3 +74,20 @@ def serialize_parameter(parameter, reveal_secret: bool = False) -> dict:
         "description": parameter.description, "updatedBy": parameter.updated_by,
         "updatedAt": parameter.updated_at.isoformat(),
     }
+
+
+def get_parameter(key: str, default=None, *, reveal_secret: bool = True):
+    """Read a persisted system parameter by key; return default when missing/unavailable."""
+    from app.extensions import db
+    from app.models import SysParameter
+
+    row = db.session.scalar(db.select(SysParameter).where(SysParameter.key == key))
+    if not row:
+        return default
+    try:
+        value = decode_value(row.value_payload, row.encrypted)
+    except Exception:  # noqa: BLE001
+        return default
+    if row.encrypted and not reveal_secret:
+        return MASKED_VALUE if value not in (None, "") else default
+    return default if value is None else value

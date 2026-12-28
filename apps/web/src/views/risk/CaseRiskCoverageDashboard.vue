@@ -74,6 +74,7 @@
       <div class="snapshot-meta">
         <span>{{ apiCoverage ? `口径 ${apiCoverage.snapshot.formulaVersion}` : '案例库数据更新时间' }}</span>
         <strong class="tabular-nums">{{ apiCoverage?.snapshot.asOf || '今天 09:30' }}</strong>
+        <small v-if="apiCoverage?.snapshot.lastSavedAt">最近快照 {{ apiCoverage.snapshot.lastSavedAt }} · {{ apiCoverage.snapshot.lastSavedBy || '系统' }}</small>
       </div>
     </section>
 
@@ -109,7 +110,7 @@
         <header class="panel-head">
           <div>
             <h2>风险部门分布</h2>
-            <p>按一级部门展示审计、内控与监察风险发现数量，点击柱状可下钻明细</p>
+            <p>一级部门汇总，点击条形可下钻</p>
           </div>
           <div class="legend">
             <span><i class="audit"></i>审计项目</span>
@@ -117,8 +118,18 @@
             <span><i class="supervision"></i>监察案件</span>
           </div>
         </header>
-        <div class="chart-wrap">
-          <AppEChart :option="deptChartOption" :height="268" @chart-click="handleDeptChartClick" />
+        <div v-if="departmentDistribution.length" class="chart-wrap">
+          <AppEChart
+            :option="deptChartOption"
+            :height="deptChartHeight"
+            role="img"
+            aria-label="一级部门风险发现横向堆叠条形图"
+            @chart-click="handleDeptChartClick"
+          />
+        </div>
+        <div v-else class="chart-empty">
+          <strong>暂无部门分布数据</strong>
+          <span>调整来源或月份后重新查询。</span>
         </div>
       </article>
 
@@ -126,36 +137,22 @@
         <header class="panel-head">
           <div>
             <h2>风险类型分布</h2>
-            <p>一级风险类型的案例结构，点击扇区或标签可下钻</p>
+            <p>一级风险占比，点击扇区可下钻</p>
           </div>
           <button class="head-link" type="button" @click="activeTab = 'department-issue'">查看明细</button>
         </header>
-        <div class="donut-layout">
-          <div class="donut-box">
-            <AppEChart :option="riskChartOption" :height="196" @chart-click="handleRiskChartClick" />
-            <div class="donut-center">
-              <strong class="tabular-nums">{{ filteredIssues.length }}</strong>
-              <small>风险事项</small>
-            </div>
-          </div>
-          <div class="marker-summary">
-            <button
-              v-for="(item, index) in riskDistribution"
-              :key="item.name"
-              type="button"
-              @click="drillRisk(item.name)"
-            >
-              <div class="marker-row">
-                <i :style="{ background: chartColors[index % chartColors.length] }"></i>
-                <strong>{{ item.name }}</strong>
-                <em class="tabular-nums">{{ item.percentage }}%</em>
-              </div>
-              <div class="marker-bar">
-                <span :style="{ width: `${item.percentage}%`, background: chartColors[index % chartColors.length] }"></span>
-              </div>
-              <small class="tabular-nums">{{ item.value }} 项</small>
-            </button>
-          </div>
+        <div v-if="riskDistribution.length" class="distribution-body">
+          <AppEChart
+            :option="riskChartOption"
+              :height="328"
+              role="img"
+              aria-label="一级风险类型环图"
+            @chart-click="handleRiskChartClick"
+          />
+        </div>
+        <div v-else class="chart-empty">
+          <strong>暂无风险类型数据</strong>
+          <span>当前筛选条件下没有可统计的风险事项。</span>
         </div>
       </article>
 
@@ -163,36 +160,22 @@
         <header class="panel-head">
           <div>
             <h2>整改类型分布</h2>
-            <p>整改任务的分类结构，点击扇区或标签可下钻</p>
+            <p>整改任务占比，点击扇区可下钻</p>
           </div>
           <button class="head-link" type="button" @click="activeTab = 'department-rectification'">查看明细</button>
         </header>
-        <div class="donut-layout">
-          <div class="donut-box">
-            <AppEChart :option="rectificationChartOption" :height="196" @chart-click="handleRectChartClick" />
-            <div class="donut-center">
-              <strong class="tabular-nums">{{ filteredRectifications.length }}</strong>
-              <small>整改任务</small>
-            </div>
-          </div>
-          <div class="marker-summary">
-            <button
-              v-for="(item, index) in rectificationDistribution"
-              :key="item.name"
-              type="button"
-              @click="drillRectification(item.name)"
-            >
-              <div class="marker-row">
-                <i :style="{ background: chartColors[index % chartColors.length] }"></i>
-                <strong>{{ item.name }}</strong>
-                <em class="tabular-nums">{{ item.percentage }}%</em>
-              </div>
-              <div class="marker-bar">
-                <span :style="{ width: `${item.percentage}%`, background: chartColors[index % chartColors.length] }"></span>
-              </div>
-              <small class="tabular-nums">{{ item.value }} 项</small>
-            </button>
-          </div>
+        <div v-if="rectificationDistribution.length" class="distribution-body">
+          <AppEChart
+            :option="rectificationChartOption"
+            :height="328"
+            role="img"
+            aria-label="整改类型环图"
+            @chart-click="handleRectChartClick"
+          />
+        </div>
+        <div v-else class="chart-empty">
+          <strong>暂无整改类型数据</strong>
+          <span>当前筛选条件下没有可统计的整改任务。</span>
         </div>
       </article>
     </section>
@@ -446,7 +429,7 @@ interface RectificationRecord {
   owner: string
 }
 
-const issues: IssueRecord[] = [
+const sampleIssues: IssueRecord[] = [
   { id: 1, description: '经销商业绩跨区域转移，影响区域经营数据真实性', date: '2026-10-18', source: '监察案件', level1: '经营管理风险', level2: '渠道管理', level3: '业绩归属不真实', department: '大家居新零售事业部', status: '跟进中', detail: '通过调整客户和订单归属实现跨区域业绩转移，影响区域经营考核及补贴计算。' },
   { id: 2, description: '采购项目询比价资料不完整，供应商选择依据不足', date: '2026-10-12', source: '审计项目', level1: '经营管理风险', level2: '采购管理', level3: '询比价过程不充分', department: '产品中心', status: '已关闭', detail: '抽查项目缺少有效比价记录，定标依据未形成完整审批链路。' },
   { id: 3, description: '员工使用个人网盘传输敏感经营报表', date: '2026-09-28', source: '监察案件', level1: '信息安全风险', level2: '数据安全', level3: '敏感数据违规外传', department: '数字化中心', status: '已关闭', detail: '敏感经营数据经个人网盘对外传输，未履行数据审批和脱敏流程。' },
@@ -461,7 +444,7 @@ const issues: IssueRecord[] = [
   { id: 12, description: '员工隐瞒与经销商的投资关系', date: '2026-08-08', source: '监察案件', level1: '廉洁风险', level2: '利益冲突', level3: '对外投资未申报', department: '大家居新零售事业部', status: '已关闭', detail: '员工持有合作经销商权益，未按照制度履行申报与回避程序。' },
 ]
 
-const rectifications: RectificationRecord[] = [
+const sampleRectifications: RectificationRecord[] = [
   { id: 1, suggestion: '完善订单业绩归属校验规则', reportDate: '2026-10-20', source: '监察案件', category: '流程优化', department: '大家居新零售事业部', dueDate: '2026-11-30', status: '跟进中', owner: '林智远' },
   { id: 2, suggestion: '补齐采购询比价与定标审批资料', reportDate: '2026-10-15', source: '审计项目', category: '制度完善', department: '产品中心', dueDate: '2026-10-31', status: '已关闭', owner: '何静' },
   { id: 3, suggestion: '上线敏感数据外发审批与水印策略', reportDate: '2026-10-01', source: '监察案件', category: '系统控制', department: '数字化中心', dueDate: '2026-10-30', status: '已关闭', owner: '阿元' },
@@ -472,6 +455,9 @@ const rectifications: RectificationRecord[] = [
   { id: 8, suggestion: '完善服务商履约影像与验收机制', reportDate: '2026-10-08', source: '监察案件', category: '流程优化', department: '用户服务中心', dueDate: '2026-12-01', status: '跟进中', owner: '林智远' },
   { id: 9, suggestion: '对营销活动建立发布前置校验', reportDate: '2026-09-14', source: '审计项目', category: '系统控制', department: '品牌市场中心', dueDate: '2026-11-30', status: '不纳入闭环统计', owner: '何静' },
 ]
+
+const issues = ref<IssueRecord[]>(sampleIssues)
+const rectifications = ref<RectificationRecord[]>(sampleRectifications)
 
 const detailSectionRef = ref<HTMLElement | null>(null)
 const filters = reactive({ source: '', startMonth: '2026-06', endMonth: '2026-11' })
@@ -485,6 +471,26 @@ const selectedIssue = ref<IssueRecord | null>(null)
 const apiCoverage = ref<CoverageWorkspace | null>(null)
 
 const chartColors = ['#00586D', '#14B89F', '#3A7CA5', '#D9822B', '#6F5CC3', '#D44953']
+const sourceColors = { audit: '#3A7CA5', control: '#D9822B', supervision: '#14B89F' }
+const chartTooltip = {
+  backgroundColor: '#0F262E',
+  borderColor: 'rgba(58, 239, 208, 0.2)',
+  borderWidth: 1,
+  padding: [10, 12] as [number, number],
+  textStyle: { color: '#FFFFFF', fontSize: 12 },
+}
+
+function primaryDepartment(name: string) {
+  const text = String(name || '').trim()
+  if (!text) return '未归口部门'
+  const head = text.split(/[、,，;；|/]/)[0]?.trim() || text
+  return head.split('-')[0]?.trim() || '未归口部门'
+}
+
+function departmentMatches(itemDepartment: string, selected: string) {
+  if (!selected) return true
+  return itemDepartment === selected || primaryDepartment(itemDepartment) === selected
+}
 
 const tabs = shallowRef([
   { label: '部门问题发现详情', value: 'department-issue' as DetailTab, icon: Grid },
@@ -499,16 +505,18 @@ const inPeriod = (date: string) =>
   (!applied.endMonth || date.slice(0, 7) <= applied.endMonth)
 
 const filteredIssues = computed(() =>
-  issues.filter(item => (!applied.source || item.source === applied.source) && inPeriod(item.date)),
+  issues.value.filter(item => (!applied.source || item.source === applied.source) && inPeriod(item.date)),
 )
 const filteredRectifications = computed(() =>
-  rectifications.filter(item => (!applied.source || item.source === applied.source) && inPeriod(item.reportDate)),
+  rectifications.value.filter(item => (!applied.source || item.source === applied.source) && inPeriod(item.reportDate)),
 )
 const riskNames = computed(() => [...new Set(filteredIssues.value.map(item => item.level1))])
-const departmentNames = computed(() => [...new Set(filteredIssues.value.map(item => item.department))])
+const departmentNames = computed(() => [...new Set(filteredIssues.value.map(item => primaryDepartment(item.department)))])
+const riskTotal = computed(() => Number(apiCoverage.value?.summary?.riskTotal || 4))
+const departmentBase = computed(() => Number(apiCoverage.value?.summary?.departmentBase || 10))
 
-const coverageRate = computed(() => Math.round((riskNames.value.length / 4) * 100))
-const departmentCoverage = computed(() => Math.round((departmentNames.value.length / 10) * 100))
+const coverageRate = computed(() => Math.round((riskNames.value.length / Math.max(riskTotal.value, 1)) * 100))
+const departmentCoverage = computed(() => Math.round((departmentNames.value.length / Math.max(departmentBase.value, 1)) * 100))
 const closedCount = computed(() => filteredRectifications.value.filter(item => item.status === '已关闭').length)
 const dueCount = computed(
   () => filteredRectifications.value.filter(item => item.dueDate <= '2026-11-03' && item.status !== '不纳入闭环统计').length,
@@ -518,32 +526,34 @@ const monthlyClosure = computed(() => {
   return denom ? Math.round((closedCount.value / denom) * 100) : 0
 })
 const historicalClosure = computed(() =>
-  Math.round((issues.filter(item => item.status === '已关闭').length / issues.length) * 100),
+  Math.round((issues.value.filter(item => item.status === '已关闭').length / Math.max(issues.value.length, 1)) * 100),
 )
 
 const kpis = computed(() => [
-  { key: 'issues', label: '风险发生数量', value: filteredIssues.value.length, note: '案例库风险事项', tone: 'red' },
+  { key: 'issues', label: '风险发生数量', value: filteredIssues.value.length, note: apiCoverage.value?.persisted ? '台账风险事项' : '案例库风险事项', tone: 'red' },
   { key: 'rectifications', label: '整改任务数量', value: filteredRectifications.value.length, note: '已形成整改建议', tone: 'blue' },
   { key: 'due', label: '应整改任务数量', value: dueCount.value, note: '截至当前应完成', tone: 'orange' },
   { key: 'closed', label: '整改关闭任务数', value: closedCount.value, note: '已验证关闭', tone: 'green' },
   { key: 'monthly', label: '月度风险关闭率', value: monthlyClosure.value, unit: '%', note: '当前筛选期间', tone: 'cyan' },
-  { key: 'riskCoverage', label: '一级风险覆盖率', value: coverageRate.value, unit: '%', note: `覆盖 ${riskNames.value.length}/4 类`, tone: 'purple' },
-  { key: 'deptCoverage', label: '一级部门覆盖率', value: departmentCoverage.value, unit: '%', note: `覆盖 ${departmentNames.value.length}/10 个部门`, tone: 'yellow' },
-  { key: 'history', label: '历史风险关闭率', value: historicalClosure.value, unit: '%', note: '案例库全量口径', tone: 'teal' },
+  { key: 'riskCoverage', label: '一级风险覆盖率', value: coverageRate.value, unit: '%', note: `覆盖 ${riskNames.value.length}/${riskTotal.value} 类`, tone: 'purple' },
+  { key: 'deptCoverage', label: '一级部门覆盖率', value: departmentCoverage.value, unit: '%', note: `覆盖 ${departmentNames.value.length}/${departmentBase.value} 个部门`, tone: 'yellow' },
+  { key: 'history', label: '历史风险关闭率', value: historicalClosure.value, unit: '%', note: apiCoverage.value?.persisted ? '台账全量口径' : '案例库全量口径', tone: 'teal' },
 ])
 
 const departmentDistribution = computed(() =>
   departmentNames.value
     .map(name => {
-      const rows = filteredIssues.value.filter(item => item.department === name)
+      const rows = filteredIssues.value.filter(item => primaryDepartment(item.department) === name)
       const audit = rows.filter(item => item.source === '审计项目').length
       const supervision = rows.filter(item => item.source === '监察案件').length
       const control = rows.filter(item => item.source === '内控项目').length
       return { name, audit, supervision, control, total: rows.length }
     })
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 7),
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'zh-CN'))
+    .slice(0, 8),
 )
+
+const deptChartHeight = computed(() => Math.max(248, departmentDistribution.value.length * 34 + 20))
 
 const riskDistribution = computed(() =>
   riskNames.value
@@ -568,34 +578,30 @@ const deptChartOption = computed<EChartsCoreOption>(() => {
   const makeStackedData = (key: 'audit' | 'control' | 'supervision') =>
     depts.map(d => {
       const value = d[key]
-      if (!value) return null
-      const isTop =
+      const isEnd =
         key === 'supervision' ||
         (key === 'control' && d.supervision === 0) ||
         (key === 'audit' && d.control === 0 && d.supervision === 0)
       return {
         value,
         itemStyle: {
-          borderRadius: isTop ? [7, 7, 0, 0] : [0, 0, 0, 0],
-          borderColor: '#FFFFFF',
-          borderWidth: 1,
+          borderRadius: isEnd ? [0, 6, 6, 0] : [0, 0, 0, 0],
         },
+        label: isEnd
+          ? { show: true, position: 'right', color: '#4E6870', fontSize: 11, formatter: `${d.total}` }
+          : { show: false },
       }
     })
 
   return {
-    color: ['#3A7CA5', '#D9822B', '#14B89F'],
+    color: [sourceColors.audit, sourceColors.control, sourceColors.supervision],
     tooltip: {
+      ...chartTooltip,
       trigger: 'axis',
       axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(0, 88, 109, 0.05)' } },
-      backgroundColor: '#0F262E',
-      borderColor: 'rgba(58, 239, 208, 0.2)',
-      borderWidth: 1,
-      padding: [10, 12],
-      textStyle: { color: '#FFFFFF', fontSize: 12 },
       formatter: (params: any) => {
         const list = Array.isArray(params) ? params : [params]
-        const title = list[0]?.axisValueLabel?.replace(/\n/g, '') || ''
+        const title = list[0]?.axisValueLabel || list[0]?.name || ''
         const active = list.filter((p: any) => Number(p.value) > 0)
         const total = active.reduce((sum: number, p: any) => sum + Number(p.value || 0), 0)
         const rows = active
@@ -609,77 +615,130 @@ const deptChartOption = computed<EChartsCoreOption>(() => {
         return `<div style="font-weight:600;margin-bottom:4px">${title} <span style="color:#3AEFD0;margin-left:6px">共 ${total} 项</span></div>${rows}`
       },
     },
-    grid: { top: 22, right: 16, bottom: 48, left: 36 },
+    grid: { top: 8, right: 36, bottom: 8, left: 8, containLabel: true },
     xAxis: {
-      type: 'category',
-      data: depts.map(d => d.name),
-      axisLine: { lineStyle: { color: '#DCE5E6' } },
-      axisTick: { show: false },
-      axisLabel: {
-        color: '#5A7178',
-        fontSize: 11.5,
-        lineHeight: 15,
-        interval: 0,
-        formatter: (val: string) => (val.length > 6 ? `${val.slice(0, 5)}\n${val.slice(5)}` : val),
-      },
-    },
-    yAxis: {
       type: 'value',
       minInterval: 1,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: '#83989E', fontSize: 11.5 },
+      axisLabel: { color: '#83989E', fontSize: 11 },
       splitLine: { lineStyle: { color: '#EDF2F2', type: 'dashed' } },
     },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: depts.map(d => d.name),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        color: '#4E6870',
+        fontSize: 12,
+        width: 118,
+        overflow: 'truncate',
+      },
+    },
     series: [
-      { name: '审计项目', type: 'bar', stack: 'total', barMaxWidth: 28, emphasis: { focus: 'series' }, data: makeStackedData('audit') },
-      { name: '内控项目', type: 'bar', stack: 'total', barMaxWidth: 28, emphasis: { focus: 'series' }, data: makeStackedData('control') },
-      { name: '监察案件', type: 'bar', stack: 'total', barMaxWidth: 28, emphasis: { focus: 'series' }, data: makeStackedData('supervision') },
+      { name: '审计项目', type: 'bar', stack: 'total', barMaxWidth: 18, emphasis: { focus: 'series' }, data: makeStackedData('audit') },
+      { name: '内控项目', type: 'bar', stack: 'total', barMaxWidth: 18, emphasis: { focus: 'series' }, data: makeStackedData('control') },
+      { name: '监察案件', type: 'bar', stack: 'total', barMaxWidth: 18, emphasis: { focus: 'series' }, data: makeStackedData('supervision') },
     ],
   }
 })
 
-function buildDonutOption(data: { name: string; value: number }[]): EChartsCoreOption {
-  const hasData = data.length > 0 && data.some(d => d.value > 0)
+function buildDonutOption(data: { name: string; value: number }[], total: number, subtitle: string): EChartsCoreOption {
+  const slices = data
+  const hasData = slices.length > 0 && slices.some(d => d.value > 0)
   return {
     color: chartColors,
     tooltip: {
+      ...chartTooltip,
       trigger: 'item',
-      backgroundColor: '#0F262E',
-      borderColor: 'rgba(58, 239, 208, 0.2)',
-      borderWidth: 1,
-      padding: [9, 12],
-      textStyle: { color: '#FFFFFF', fontSize: 12 },
       formatter: (p: any) =>
         p.name === '暂无数据'
           ? '暂无数据'
           : `<div style="display:flex;align-items:center;gap:7px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color}"></i><strong>${p.name}</strong></div>` +
             `<div style="margin-top:4px;color:rgba(255,255,255,0.85);font-variant-numeric:tabular-nums">数量：<b>${p.value} 项</b> &nbsp;·&nbsp; 占比：<b style="color:#3AEFD0">${p.percent}%</b></div>`,
     },
+    graphic: [
+      {
+        type: 'text',
+        left: 'center',
+        top: '42%',
+        style: {
+          text: String(total),
+          fill: '#102A30',
+          fontSize: 26,
+          fontWeight: 600,
+          fontFamily: 'DIN Alternate, SFMono-Regular, ui-monospace, Menlo, monospace',
+          align: 'center',
+        },
+      },
+      {
+        type: 'text',
+        left: 'center',
+        top: '58%',
+        style: {
+          text: subtitle,
+          fill: '#758E95',
+          fontSize: 12,
+          align: 'center',
+        },
+      },
+    ],
     series: [
       {
         type: 'pie',
-        radius: ['58%', '84%'],
-        center: ['50%', '50%'],
-        padAngle: hasData && data.length > 1 ? 3 : 0,
-        itemStyle: { borderRadius: 6 },
-        label: { show: false },
+        radius: ['40%', '60%'],
+        center: ['50%', '52%'],
+        padAngle: hasData && slices.length > 1 ? 2 : 0,
+        minShowLabelAngle: 0,
+        avoidLabelOverlap: true,
+        percentPrecision: 0,
+        itemStyle: { borderRadius: 6, borderColor: '#FFFFFF', borderWidth: 2 },
+        label: {
+          show: hasData,
+          alignTo: 'edge',
+          edgeDistance: 10,
+          bleedMargin: 4,
+          formatter: (p: { name: string; percent: number }) => `${p.name}: ${Math.round(p.percent)}%`,
+          color: '#4E6870',
+          fontSize: 11,
+          lineHeight: 16,
+        },
+        labelLine: {
+          show: hasData,
+          length: 14,
+          length2: 8,
+          smooth: false,
+          lineStyle: { color: '#C5D4D2', width: 1 },
+        },
+        labelLayout: {
+          moveOverlap: 'shiftY',
+          hideOverlap: false,
+        },
         emphasis: {
           scale: true,
-          scaleSize: 6,
+          scaleSize: 5,
           itemStyle: {
-            shadowBlur: 14,
-            shadowColor: 'rgba(0, 88, 109, 0.18)',
+            shadowBlur: 12,
+            shadowColor: 'rgba(0, 88, 109, 0.16)',
           },
         },
-        data: hasData ? data : [{ name: '暂无数据', value: 1, itemStyle: { color: '#E8EFEF' } }],
+        data: hasData
+          ? slices.map((item, index) => ({
+              ...item,
+              itemStyle: { color: item.name === '其他' ? '#8AA0A6' : chartColors[index % chartColors.length] },
+            }))
+          : [{ name: '暂无数据', value: 1, itemStyle: { color: '#E8EFEF' } }],
       },
     ],
   }
 }
 
-const riskChartOption = computed(() => buildDonutOption(riskDistribution.value))
-const rectificationChartOption = computed(() => buildDonutOption(rectificationDistribution.value))
+const riskChartOption = computed(() => buildDonutOption(riskDistribution.value, filteredIssues.value.length, '风险事项'))
+const rectificationChartOption = computed(() =>
+  buildDonutOption(rectificationDistribution.value, filteredRectifications.value.length, '整改任务'),
+)
 
 const topRiskNames = computed(() => riskDistribution.value.slice(0, 2).map(item => item.name).join('、') || '暂无数据')
 const topDepartmentNames = computed(
@@ -696,7 +755,7 @@ const detailIssues = computed(() =>
   filteredIssues.value.filter(
     item =>
       (!detailRisk.value || item.level1 === detailRisk.value) &&
-      (!detailDepartment.value || item.department === detailDepartment.value) &&
+      departmentMatches(item.department, detailDepartment.value) &&
       (!detailKeyword.value ||
         [item.description, item.level1, item.level2, item.level3, item.department].some(value =>
           value.includes(detailKeyword.value),
@@ -707,7 +766,7 @@ const visibleIssues = computed(() => detailIssues.value)
 const visibleRectifications = computed(() =>
   filteredRectifications.value.filter(
     item =>
-      (!detailDepartment.value || item.department === detailDepartment.value) &&
+      departmentMatches(item.department, detailDepartment.value) &&
       (!detailKeyword.value ||
         [item.suggestion, item.category, item.department, item.owner].some(value =>
           value.includes(detailKeyword.value),
@@ -757,14 +816,38 @@ const currentVisibleCount = computed(() =>
 )
 const currentTableEmpty = computed(() => currentVisibleCount.value === 0)
 
+function chartItemName(params: ECElementEvent) {
+  const data = params.data as { name?: string } | string | number | undefined
+  if (params.name) return String(params.name)
+  if (data && typeof data === 'object' && data.name) return String(data.name)
+  return ''
+}
+
 function handleDeptChartClick(params: ECElementEvent) {
-  if (params.name) drillDepartment(params.name)
+  const name = chartItemName(params)
+  if (name) drillDepartment(name)
 }
 function handleRiskChartClick(params: ECElementEvent) {
-  if (params.name && params.name !== '暂无数据') drillRisk(params.name)
+  const name = chartItemName(params)
+  if (!name || name === '暂无数据') return
+  if (name === '其他') {
+    activeTab.value = 'department-issue'
+    detailSectionRef.value?.scrollIntoView({ behavior: 'smooth' })
+    notifyInfo('其余风险类型已在下方排行和明细中列出')
+    return
+  }
+  drillRisk(name)
 }
 function handleRectChartClick(params: ECElementEvent) {
-  if (params.name && params.name !== '暂无数据') drillRectification(params.name)
+  const name = chartItemName(params)
+  if (!name || name === '暂无数据') return
+  if (name === '其他') {
+    activeTab.value = 'department-rectification'
+    detailSectionRef.value?.scrollIntoView({ behavior: 'smooth' })
+    notifyInfo('其余整改类型已在下方排行和明细中列出')
+    return
+  }
+  drillRectification(name)
 }
 
 function jumpToIssues() {
@@ -798,11 +881,12 @@ async function drillDepartment(name: string) {
   detailDepartment.value = name
   activeTab.value = 'issue-detail'
   detailSectionRef.value?.scrollIntoView({ behavior: 'smooth' })
+  const localCount = filteredIssues.value.filter(item => departmentMatches(item.department, name)).length
   try {
-    const result = await riskGovernanceRepository.drilldown('department', name)
-    notifyInfo(`已按部门「${name}」下钻：返回 ${result.data.count} 条记录`)
+    await riskGovernanceRepository.drilldown('department', name)
+    notifyInfo(`已按一级部门「${name}」下钻：当前 ${localCount} 条记录`)
   } catch {
-    notifyInfo(`已按部门「${name}」筛选当前页面明细`)
+    notifyInfo(`已按一级部门「${name}」筛选当前页面明细`)
   }
 }
 
@@ -863,17 +947,58 @@ async function createCoverageSnapshot() {
       period: `${filters.startMonth}~${filters.endMonth}`,
       formulaVersion: apiCoverage.value?.snapshot.formulaVersion || 'COV-2.1',
     })
-    if (apiCoverage.value) apiCoverage.value.snapshot = result.data.snapshot
-    notifySuccess('覆盖率口径快照已生成')
+    if (apiCoverage.value) {
+      apiCoverage.value.snapshot = {
+        ...apiCoverage.value.snapshot,
+        ...result.data.snapshot,
+        lastSavedCode: result.data.snapshot.code,
+        lastSavedPeriod: result.data.snapshot.period,
+        lastSavedFormulaVersion: result.data.snapshot.formulaVersion,
+        lastSavedAt: result.data.snapshot.asOf,
+        lastSavedBy: result.data.record?.createdBy || result.data.snapshot.lastSavedBy,
+      }
+      apiCoverage.value.latestSnapshot = result.data.record
+      apiCoverage.value.snapshotPersisted = true
+    }
+    notifySuccess(result.data.persisted ? '覆盖率口径快照已保存' : '覆盖率口径快照已生成预览')
   } catch (error: any) {
     notifyError(error?.response?.data?.message || '快照生成失败')
   }
 }
 
+function bindCoverage(data: CoverageWorkspace) {
+  apiCoverage.value = data
+  const nextIssues = (data.cases || []).map((item, index) => ({
+    id: Number(item.id || index + 1),
+    description: String(item.description || ''),
+    date: String(item.date || ''),
+    source: String(item.source || ''),
+    level1: String(item.level1 || ''),
+    level2: String(item.level2 || ''),
+    level3: String(item.level3 || ''),
+    department: String(item.department || ''),
+    status: String(item.status || ''),
+    detail: String(item.detail || item.description || ''),
+  })).filter(item => item.description)
+  const nextRects = (data.rectifications || []).map((item, index) => ({
+    id: Number(item.id || index + 1),
+    suggestion: String(item.suggestion || ''),
+    reportDate: String(item.reportDate || item.dueDate || ''),
+    source: String(item.source || ''),
+    category: String(item.category || '流程优化'),
+    department: String(item.department || ''),
+    dueDate: String(item.dueDate || ''),
+    status: String(item.status || ''),
+    owner: String(item.owner || ''),
+  })).filter(item => item.suggestion)
+  if (nextIssues.length) issues.value = nextIssues
+  if (nextRects.length) rectifications.value = nextRects
+}
+
 onMounted(async () => {
   try {
     const result = await riskGovernanceRepository.coverage()
-    apiCoverage.value = result.data
+    bindCoverage(result.data)
   } catch {
     notifyWarning('覆盖率接口暂不可用，当前展示页面校准样例')
   }
@@ -884,7 +1009,7 @@ onMounted(async () => {
 .coverage-page {
   max-width: 1760px;
   margin: 0 auto;
-  padding: 24px 28px 48px;
+  padding: 20px 24px 40px;
   color: var(--color-text);
 }
 
@@ -1022,8 +1147,8 @@ onMounted(async () => {
 
 .kpi-grid article {
   position: relative;
-  min-height: 108px;
-  padding: 16px 18px;
+  min-height: 96px;
+  padding: 14px 16px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -1050,10 +1175,10 @@ onMounted(async () => {
 }
 
 .kpi-grid strong {
-  margin: 6px 0 3px;
+  margin: 4px 0 2px;
   color: var(--color-text);
   font-family: var(--font-mono);
-  font-size: 26px;
+  font-size: 24px;
   font-weight: var(--weight-semibold);
 }
 
@@ -1144,14 +1269,22 @@ onMounted(async () => {
 /* ── Charts Grid ── */
 .chart-grid {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
   gap: 14px;
   margin-bottom: 16px;
 }
 
+.department-chart {
+  grid-column: 1 / -1;
+}
+
 .panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: 20px;
+  min-height: 100%;
+  padding: 16px 18px 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -1163,6 +1296,26 @@ onMounted(async () => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  min-height: 48px;
+}
+
+.panel-head > div:first-child {
+  min-width: 0;
+}
+
+.department-chart .panel-head {
+  flex-wrap: nowrap;
+}
+
+.department-chart .panel-head > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.department-chart .legend {
+  width: auto;
+  justify-content: flex-end;
+  padding-top: 2px;
 }
 
 .panel-head h2 {
@@ -1174,8 +1327,12 @@ onMounted(async () => {
 
 .panel-head p {
   margin: 4px 0 0;
+  overflow: hidden;
   color: var(--color-text-tertiary);
   font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .head-link {
@@ -1192,7 +1349,9 @@ onMounted(async () => {
 
 .legend {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 12px;
   flex-shrink: 0;
 }
 
@@ -1215,136 +1374,36 @@ onMounted(async () => {
 .supervision { background: #14b89f; }
 
 .chart-wrap {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
-.donut-layout {
+.distribution-body {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  margin-top: 10px;
-}
-
-.donut-box {
-  position: relative;
-  width: 204px;
-}
-
-.donut-center {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  text-align: center;
-  pointer-events: none;
-}
-
-.donut-center::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 96px;
-  height: 96px;
-  border: 1px dashed rgba(0, 88, 109, 0.14);
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.donut-center strong {
-  color: var(--color-text);
-  font-family: var(--font-mono);
-  font-size: 26px;
-  font-weight: var(--weight-semibold);
-  line-height: 1.1;
-}
-
-.donut-center small {
-  margin-top: 3px;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-}
-
-.marker-summary {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.marker-summary button {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 9px 11px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  text-align: left;
-  background: var(--color-surface-soft);
-  cursor: pointer;
-  transition: all var(--motion-fast);
-}
-
-.marker-summary button:hover {
-  border-color: rgba(0, 88, 109, 0.28);
-  background: var(--color-surface);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 88, 109, 0.06);
-}
-
-.marker-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.marker-row > i {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-
-.marker-row strong {
-  min-width: 0;
   flex: 1;
-  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.chart-empty {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  min-height: 220px;
+  margin-top: 12px;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.chart-empty strong {
   color: var(--color-text);
-  font-size: 12.5px;
-  font-weight: var(--weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 14px;
 }
 
-.marker-row em {
-  flex-shrink: 0;
-  color: var(--linsy-immersive);
-  font-size: 12px;
-  font-weight: var(--weight-semibold);
-  font-style: normal;
-}
-
-.marker-bar {
-  width: 100%;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(0, 88, 109, 0.08);
-}
-
-.marker-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  transition: width 0.35s ease;
-}
-
-.marker-summary small {
+.chart-empty span {
+  margin-top: 6px;
   color: var(--color-text-tertiary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* ── Detail Panel ── */
@@ -1587,16 +1646,6 @@ onMounted(async () => {
   line-height: 1.75;
 }
 
-@media (max-width: 1320px) {
-  .chart-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .department-chart {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (max-width: 1000px) {
   .kpi-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -1612,6 +1661,15 @@ onMounted(async () => {
 
   .department-chart {
     grid-column: auto;
+  }
+
+  .department-chart .panel-head {
+    flex-wrap: wrap;
+  }
+
+  .department-chart .legend {
+    width: 100%;
+    justify-content: flex-start;
   }
 }
 

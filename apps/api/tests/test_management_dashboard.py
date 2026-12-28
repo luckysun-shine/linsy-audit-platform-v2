@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from app.extensions import db
 from app.models import (
+    AuditIssue, AuditProject, AuditRecovery, AuditRectification,
     DataRequirement, ManagementConsultation, ManagementMonthlyPlan,
     ModelProject, ModelRunRecord, SysPermission, SysRole, SysUser,
 )
@@ -78,3 +79,44 @@ def test_person_role_cannot_override_dashboard_role(app, client):
     assert payload["canSwitchRole"] is False
     assert payload["scope"].startswith("仅本人负责或参与事项")
     assert payload["metrics"][0]["value"] == "1"
+
+
+def test_audit_lead_dashboard_prefers_audit_ledger_metrics(app, client, auth_headers):
+    with app.app_context():
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == "admin"))
+        project = AuditProject(
+            code="SJ2026-MGMT", name="管理看板审计项目", status="进行中", owner="测试管理员",
+            raw_json={}, created_by=actor.id,
+        )
+        db.session.add(project)
+        db.session.flush()
+        db.session.add(AuditIssue(
+            code="SJ2026-MGMT01", project_id=project.id, project_code=project.code, project_name=project.name,
+            auditor="测试管理员", summary="高风险", risk_level="H", found_at=date(2026, 11, 3),
+            raw_json={}, created_by=actor.id,
+        ))
+        db.session.add(AuditRectification(
+            code="SJ2026-MGMTZG01", project_id=project.id, project_code=project.code, project_name=project.name,
+            title="逾期任务", owner="测试部", auditor="测试管理员", due_date=date(2026, 11, 1),
+            status="已逾期", raw_json={}, created_by=actor.id,
+        ))
+        db.session.add(AuditRecovery(
+            code="WS2026-MGMT01", project_id=project.id, project_code=project.code, project_name=project.name,
+            period="2026-11", recovery_type="direct", amount=250000, basis="确认单",
+            confirmer="财经中心", auditor="测试管理员", status="confirmed", confirmed_at=date(2026, 11, 5),
+            created_by=actor.id,
+        ))
+        db.session.commit()
+
+    response = client.get(
+        "/api/v2/management/dashboard?period=2026-11&role=auditLead", headers=auth_headers
+    )
+    assert response.status_code == 200
+    payload = response.get_json()["data"]
+    assert payload["roleKey"] == "auditLead"
+    assert payload["metrics"][0]["label"] == "在审项目"
+    assert payload["metrics"][0]["value"] == "1"
+    assert payload["metrics"][1]["label"] == "高风险问题"
+    assert payload["metrics"][1]["value"] == "1"
+    assert payload["metrics"][3]["label"] == "确认挽损"
+    assert "25.0万" in payload["metrics"][3]["value"]

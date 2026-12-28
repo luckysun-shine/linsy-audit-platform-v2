@@ -14,38 +14,44 @@ from app.common.response import success
 from app.common.security import current_user
 from app.extensions import db
 from app.models import BizAttachment, SupervisionCase
+from app.services.audit_workspace import user_can_access_audit_object
 from app.services.supervision_workspace import user_can_view_all_cases
 from app.models.system import utcnow
 
 
 attachments_bp = Blueprint("attachments", __name__)
 SAFE_BUSINESS_TYPE = re.compile(r"^[a-z0-9_-]{1,64}$")
+PREVIEWABLE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt"}
 
 
 def _ensure_business_access(record: BizAttachment, write: bool = False) -> None:
     user = current_user()
     codes = set(user.permission_codes)
-    if "*" in codes:
-        return
     if record.business_type.startswith("audit_"):
         required = "audit:workspace:write" if write else "audit:workspace:read"
-        if required not in codes:
+        if "*" not in codes and required not in codes:
             raise AppError("PERMISSION_DENIED", "无权访问该审计附件", 403)
+        object_type = record.business_type.removeprefix("audit_")
+        if not user_can_access_audit_object(user, object_type, record.business_id):
+            raise AppError("PERMISSION_DENIED", "当前账号不在该审计对象授权范围内", 403)
         return
     if record.business_type == "supervision_case":
         required = "supervision:attachment:write" if write else "supervision:workspace:read"
-        if required not in codes:
+        if "*" not in codes and required not in codes:
             raise AppError("PERMISSION_DENIED", "无权访问该案件材料", 403)
         case = db.session.scalar(db.select(SupervisionCase).where(SupervisionCase.code == record.business_id))
         if not case:
             raise AppError("SUPERVISION_CASE_NOT_FOUND", "监察案件不存在", 404)
-        if user_can_view_all_cases(user):
+        if user_can_view_all_cases(user) or "*" in codes:
             return
         header = case.raw_header_json or {}
         members = {value.strip() for value in re.split(r"[,，、]", f"{case.lead or ''}、{case.assistants or ''}") if value.strip()}
         members.update(str(value).strip() for value in header.get("accessList", []) if str(value).strip())
         if user.name not in members:
             raise AppError("PERMISSION_DENIED", "当前账号不在该案件成员或授权名单中", 403)
+        return
+    if "*" not in codes:
+        raise AppError("PERMISSION_DENIED", "无权访问该附件", 403)
 
 
 def _path(storage_key: str) -> Path:
@@ -111,6 +117,18 @@ def list_attachments():
     return success([item.to_dict() for item in records])
 
 
+def _serve_attachment(record: BizAttachment, *, as_attachment: bool):
+    target = _path(record.storage_key)
+    if not target.is_file():
+        raise AppError("ATTACHMENT_FILE_MISSING", "附件文件缺失", 404)
+    return send_file(
+        target,
+        as_attachment=as_attachment,
+        download_name=record.original_name,
+        mimetype=record.mime_type or "application/octet-stream",
+    )
+
+
 @attachments_bp.get("/<attachment_id>/download")
 @jwt_required()
 def download(attachment_id: str):
@@ -118,10 +136,27 @@ def download(attachment_id: str):
     if not record or record.deleted_at:
         raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
     _ensure_business_access(record)
-    target = _path(record.storage_key)
-    if not target.is_file():
-        raise AppError("ATTACHMENT_FILE_MISSING", "附件文件缺失", 404)
-    return send_file(target, as_attachment=True, download_name=record.original_name, mimetype=record.mime_type)
+    write_operation(current_user().id, "download", "attachment", record.id, {
+        "businessType": record.business_type, "businessId": record.business_id,
+    })
+    db.session.commit()
+    return _serve_attachment(record, as_attachment=True)
+
+
+@attachments_bp.get("/<attachment_id>/preview")
+@jwt_required()
+def preview(attachment_id: str):
+    record = db.session.get(BizAttachment, attachment_id)
+    if not record or record.deleted_at:
+        raise AppError("ATTACHMENT_NOT_FOUND", "附件不存在", 404)
+    _ensure_business_access(record)
+    extension = Path(record.original_name).suffix.lower()
+    inline = extension in PREVIEWABLE_EXTENSIONS or (record.mime_type or "").startswith(("image/", "text/", "application/pdf"))
+    write_operation(current_user().id, "preview", "attachment", record.id, {
+        "businessType": record.business_type, "businessId": record.business_id, "inline": inline,
+    })
+    db.session.commit()
+    return _serve_attachment(record, as_attachment=not inline)
 
 
 @attachments_bp.delete("/<attachment_id>")

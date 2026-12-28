@@ -155,6 +155,9 @@ def _apply(item: ModelProject, data: dict, user_id: str) -> None:
         item.last_run_at = _datetime(data["lastRunDate"])
     if "nextRunDate" in data:
         item.next_run_at = _datetime(data["nextRunDate"])
+    if item.schedule_enabled and not item.next_run_at:
+        from app.services.model_schedule import compute_next_run
+        item.next_run_at = compute_next_run(item, utcnow())
     if "plannedOnlineDate" in data:
         item.planned_online_at = _datetime(data["plannedOnlineDate"])
     if "actualOnlineDate" in data:
@@ -312,105 +315,33 @@ def list_revisions(project_id: str):
 @model_projects_bp.post("/<project_id>/runs")
 @permission_required("models:run:execute")
 def create_run(project_id: str):
+    from app.services.model_schedule import trigger_model_run
+
     user, item = current_user(), _project(project_id)
     data = request.get_json(silent=True) or {}
-    now = utcnow()
     pipeline_id = item.sync_pipeline_id
     if data.get("syncPipelineId") not in (None, "", 0, "0"):
         pipeline_id = int(data["syncPipelineId"])
-    biz_date = _text(data, "bizDate")
-    sync_run_id = None
-    message = "执行请求已登记，等待任务执行器处理"
-    status = "queued"
-    log_text = ""
-    if pipeline_id:
-        pipeline = sync_bridge.get_pipeline(pipeline_id)
-        if not biz_date:
-            from datetime import date, timedelta
-            biz_date = (date.today() - timedelta(days=1)).isoformat()
-        sync_run_id = sync_bridge.run_pipeline(pipeline_id, biz_date)
-        status = "running"
-        message = f"已触发数据同步流水线「{pipeline.get('name') or pipeline_id}」，业务日期 {biz_date}"
-        log_text = f"syncPipelineId={pipeline_id}\nsyncRunId={sync_run_id}\nbizDate={biz_date}"
-        item.sync_pipeline_id = pipeline_id
-        item.last_run_at = now
-        item.health_note = "流水线执行中"
-    row = ModelRunRecord(
-        project=item, run_code=f"RUN-{now:%Y%m%d%H%M%S}-{item.code[-3:]}",
-        sql_version_id=item.latest_sql.id if item.latest_sql else None, started_at=now,
-        trigger_type=_text(data, "trigger", "手动执行"), status=status,
-        operator_name=user.name, message=message, log_text=log_text, sync_run_id=sync_run_id,
+    biz_date = _text(data, "bizDate") or None
+    row = trigger_model_run(
+        item,
+        trigger=_text(data, "trigger", "手动执行"),
+        operator_name=user.name,
+        operator_id=user.id,
+        pipeline_id=pipeline_id,
+        biz_date=biz_date,
     )
-    db.session.add(row)
-    write_operation(user.id, "execute", "model_project", item.id, {
-        "runCode": row.run_code, "syncPipelineId": pipeline_id, "syncRunId": sync_run_id,
-    })
     db.session.commit()
     payload = row.to_dict()
     payload["bizDate"] = biz_date
-    return success(payload, "流水线已触发" if sync_run_id else "执行请求已登记", 202)
-
-
-def _map_sync_status(status: str) -> str:
-    mapping = {
-        "排队中": "queued",
-        "执行中": "running",
-        "成功": "success",
-        "沿用上次成功": "success",
-        "失败": "failed",
-        "已取消": "cancelled",
-        "未执行": "cancelled",
-    }
-    return mapping.get(status, "running")
-
-
-def _apply_sync_run(item: ModelProject, row: ModelRunRecord, sync_run: dict) -> None:
-    status = _map_sync_status(str(sync_run.get("status") or ""))
-    row.status = status
-    row.message = str(sync_run.get("error") or sync_run.get("name_snapshot") or row.message)[:1000]
-    steps = sync_run.get("steps") or []
-    lines = [
-        f"同步运行 #{sync_run.get('id')} · {sync_run.get('status')} · 业务日期 {sync_run.get('biz_date') or '—'}",
-        f"触发：{sync_run.get('trigger_mode') or '—'} · 耗时 {sync_run.get('duration') or '—'}",
-    ]
-    if sync_run.get("error"):
-        lines.append(f"错误：{sync_run['error']}")
-    for step in steps:
-        lines.append(f"[{step.get('status')}] {step.get('name_snapshot') or step.get('step_type')}")
-        if step.get("error"):
-            lines.append(f"  └ {step['error']}")
-        detail = step.get("detail") or {}
-        if detail.get("procedure"):
-            lines.append(f"  └ 存储过程 {detail.get('db')}.{detail.get('procedure')} 参数 {detail.get('args') or []}")
-        for table in detail.get("tables") or []:
-            read_count = table.get("read")
-            written_count = table.get("written")
-            lines.append(
-                f"  └ {table.get('source')} → {table.get('target')} "
-                f"读 {read_count if read_count is not None else '—'} / "
-                f"写 {written_count if written_count is not None else '—'} · {table.get('status')}"
-            )
-    row.log_text = "\n".join(lines)
-    duration = str(sync_run.get("duration") or "")
-    if "分" in duration or "秒" in duration:
-        minutes = 0
-        seconds = 0
-        if "分" in duration:
-            left, _, right = duration.partition("分")
-            minutes = int("".join(ch for ch in left if ch.isdigit()) or 0)
-            seconds = int("".join(ch for ch in right if ch.isdigit()) or 0)
-        else:
-            seconds = int("".join(ch for ch in duration if ch.isdigit()) or 0)
-        row.duration_seconds = minutes * 60 + seconds
-    if status in {"success", "failed", "cancelled"}:
-        row.finished_at = row.finished_at or utcnow()
-        item.last_run_at = row.finished_at
-        item.health_note = "运行正常" if status == "success" else f"最近同步状态：{sync_run.get('status')}"
+    return success(payload, "流水线已触发" if row.sync_run_id else "执行请求已登记", 202)
 
 
 @model_projects_bp.get("/<project_id>/runs/<run_id>/sync")
 @permission_required("models:project:read")
 def get_run_sync(project_id: str, run_id: str):
+    from app.services.model_schedule import apply_sync_run
+
     item = _project(project_id)
     row = db.session.get(ModelRunRecord, run_id)
     if not row or row.project_id != item.id:
@@ -419,7 +350,7 @@ def get_run_sync(project_id: str, run_id: str):
         raise AppError("VALIDATION_ERROR", "该执行未关联数据同步流水线", 422)
     sync_run = sync_bridge.get_run(row.sync_run_id)
     if row.status in {"queued", "running"}:
-        _apply_sync_run(item, row, sync_run)
+        apply_sync_run(item, row, sync_run)
         db.session.commit()
     payload = row.to_dict()
     payload["syncRun"] = sync_run

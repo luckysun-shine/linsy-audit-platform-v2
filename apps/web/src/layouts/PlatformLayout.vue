@@ -220,6 +220,7 @@
               @click="togglePanel('todo')"
             >
               <el-icon :size="17"><Bell /></el-icon>
+              <i v-if="inboxUnread > 0" class="badge-dot">{{ inboxUnread > 99 ? '99+' : inboxUnread }}</i>
             </button>
             <button
               type="button"
@@ -230,6 +231,7 @@
               @click="togglePanel('message')"
             >
               <el-icon :size="17"><ChatDotRound /></el-icon>
+              <i v-if="inboxUnread > 0" class="badge-dot">{{ inboxUnread > 99 ? '99+' : inboxUnread }}</i>
             </button>
             <button
               type="button"
@@ -254,7 +256,19 @@
               </header>
 
               <div v-if="panel === 'todo'" class="panel-body">
-                <p class="panel-empty-hint">暂无系统推送的新待办，可通过下方快捷入口进入高频工作台：</p>
+                <div v-if="inboxItems.length" class="inbox-list">
+                  <button
+                    v-for="item in inboxItems"
+                    :key="item.key"
+                    type="button"
+                    :class="{ unread: !item.read }"
+                    @click="openInboxItem(item)"
+                  >
+                    <strong>{{ item.title }}</strong>
+                    <small>{{ item.detail }}</small>
+                  </button>
+                </div>
+                <p v-else class="panel-empty-hint">暂无系统推送的新待办，可通过下方快捷入口进入高频工作台：</p>
                 <div class="panel-links">
                   <button v-for="item in quickLinks" :key="item.path" type="button" @click="go(item.path)">
                     <span>{{ item.label }}</span>
@@ -264,7 +278,19 @@
               </div>
 
               <div v-else-if="panel === 'message'" class="panel-body">
-                <p class="panel-empty-hint">当前没有未读消息。系统审批、整改逾期与同步提醒将在此汇总展示。</p>
+                <div v-if="inboxItems.length" class="inbox-list">
+                  <button
+                    v-for="item in inboxItems.slice(0, 8)"
+                    :key="`msg-${item.key}`"
+                    type="button"
+                    :class="{ unread: !item.read }"
+                    @click="openInboxItem(item)"
+                  >
+                    <strong>{{ item.title }}</strong>
+                    <small>{{ item.detail }}</small>
+                  </button>
+                </div>
+                <p v-else class="panel-empty-hint">当前没有未读消息。系统审批、整改逾期与同步提醒将在此汇总展示。</p>
                 <div class="panel-links">
                   <button type="button" @click="openCommandFromPanel">
                     <span>打开全局检索（{{ shortcutLabel }}）</span>
@@ -362,9 +388,10 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown, ArrowRight, Bell, Briefcase, ChatDotRound, Close, Collection, Connection, Cpu, DataAnalysis, Document,
   DocumentChecked, Expand, Files, Fold, FolderOpened, FolderRemove, Grid, HomeFilled, Menu, Odometer, Operation,
-  QuestionFilled, Reading, Search, Setting, SwitchButton, Tools, TrendCharts, User, UserFilled, Warning
+  QuestionFilled, Reading, Search, Setting, SwitchButton, Tools, TrendCharts, User, UserFilled, Warning, Guide
 } from '@element-plus/icons-vue'
 import CommandPalette, { type PaletteItem, type RecentVisit } from '@/components/common/CommandPalette.vue'
+import { inboxRepository, type InboxItem } from '@/api/inbox'
 import { authStore } from '@/stores/auth'
 
 const SIDEBAR_STORAGE_KEY = 'linsy.sidebar.collapsed'
@@ -378,8 +405,31 @@ const router = useRouter()
 const mobileOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const isCompactViewport = ref(false)
+const isRailViewport = ref(false)
+const narrowCollapsed = ref(true)
 const commandOpen = ref(false)
 const panel = ref<'' | 'todo' | 'message' | 'settings'>('')
+const inboxItems = ref<InboxItem[]>([])
+const inboxUnread = ref(0)
+async function loadInbox() {
+  try {
+    const response = await inboxRepository.list()
+    inboxItems.value = response.data.items || []
+    inboxUnread.value = response.data.unreadCount || 0
+  } catch {
+    inboxItems.value = []
+    inboxUnread.value = 0
+  }
+}
+async function openInboxItem(item: InboxItem) {
+  try {
+    if (!item.read) await inboxRepository.markRead(item.key)
+  } catch { /* ignore */ }
+  item.read = true
+  inboxUnread.value = inboxItems.value.filter(row => !row.read).length
+  panel.value = ''
+  go(item.path)
+}
 const helpOpen = ref(false)
 const actionsRef = ref<HTMLElement | null>(null)
 const recentVisits = ref<RecentVisit[]>([])
@@ -387,7 +437,11 @@ const recentVisits = ref<RecentVisit[]>([])
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
 const shortcutLabel = isMac ? '⌘ K' : 'Ctrl K'
 
-const railMode = computed(() => sidebarCollapsed.value && !isCompactViewport.value)
+const railMode = computed(() => {
+  if (isCompactViewport.value) return false
+  if (isRailViewport.value) return narrowCollapsed.value
+  return sidebarCollapsed.value
+})
 const shellStyle = computed(() => ({
   '--sidebar-width': railMode.value ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED,
 }))
@@ -418,10 +472,10 @@ const allMenuGroups: MenuGroup[] = [
   {
     label: '管理驾驶舱', role: '管理者', icon: Odometer, items: [
       { label: '管理看板', icon: DataAnalysis, path: '/', permission: 'management:dashboard:read', keywords: 'cockpit dashboard 首页 总览' },
-      { label: '部门管理台账', icon: Files, path: '/management/department-ledger', keywords: '矩阵 年度目标 指标' },
-      { label: '咨询类工作台账', icon: ChatDotRound, path: '/management/consultation-ledger', keywords: '咨询 登记' },
-      { label: '部门周报概览分析', icon: Document, path: '/management/weekly-overview', keywords: '周报 邮件 AI 分析' },
-      { label: '月度计划', icon: Grid, path: '/management/monthly-plan', keywords: '重点工作 计划 排期' },
+      { label: '部门管理台账', icon: Files, path: '/management/department-ledger', permission: 'management:ledger:read', keywords: '矩阵 年度目标 指标' },
+      { label: '咨询类工作台账', icon: ChatDotRound, path: '/management/consultation-ledger', permission: 'management:consultation:read', keywords: '咨询 登记' },
+      { label: '部门周报概览分析', icon: Document, path: '/management/weekly-overview', permission: 'management:weekly:read', keywords: '周报 邮件 AI 分析' },
+      { label: '月度计划', icon: Grid, path: '/management/monthly-plan', permission: 'management:plan:read', keywords: '重点工作 计划 排期' },
     ],
   },
   {
@@ -455,17 +509,18 @@ const allMenuGroups: MenuGroup[] = [
   {
     label: '监察管理', role: '监察人员', icon: UserFilled, items: [
       { label: '举报投诉线索库', icon: Warning, path: '/supervision/clues', permission: 'supervision:workspace:read', keywords: '举报 投诉 线索 研判' },
-      { label: '员工画像', icon: User, path: '/supervision/employees', permission: 'supervision:profile:read', keywords: '员工 风险 行为 雷达' },
-      { label: '合作商画像', icon: Collection, path: '/supervision/partners', permission: 'supervision:profile:read', keywords: '供应商 经销商 图谱 黑名单' },
+      { label: '员工画像', icon: User, path: '/supervision/employees', permission: 'supervision:profile:read', keywords: '员工 风险 行为 雷达 画像' },
+      { label: '员工轨迹', icon: Guide, path: '/supervision/presence', permission: 'supervision:profile:read', keywords: '轨迹 人日 在园 差旅 标注 台账' },
+      { label: '合作商画像', icon: Collection, path: '/supervision/partners', permission: 'supervision:profile:read', keywords: '供应商 经销商 图谱 黑名单 查询库 团伙 反查' },
     ],
   },
   {
     label: '知识库管理', role: '全员维护', icon: Reading, items: [
-      { label: '制度库', icon: Collection, path: '/knowledge/policies', permission: 'knowledge:document:read', keywords: '制度 政策 文档' },
+      { label: '制度库', icon: Collection, path: '/knowledge/policies', permission: 'knowledge:document:read', keywords: '制度 政策 文档 企标 制度编码 原文 PDF' },
       { label: '业务标准库', icon: Document, path: '/knowledge/business-standards', permission: 'knowledge:document:read', keywords: '业务 规范 标准' },
       { label: '工作模板库', icon: Files, path: '/knowledge/work-templates', permission: 'knowledge:document:read', keywords: '模板 报告' },
       { label: '岗位风险标准库', icon: Warning, path: '/knowledge/position-risks', permission: 'knowledge:document:read', keywords: '岗位 风险 标准' },
-      { label: '岗位技能库', icon: Grid, path: '/knowledge/position-skills', permission: 'knowledge:document:read', keywords: '技能 能力 流程' },
+      { label: '岗位技能库', icon: Grid, path: '/knowledge/position-skills', permission: 'knowledge:document:read', keywords: '技能 申请 需求 岗位 明鉴' },
     ],
   },
   {
@@ -477,7 +532,7 @@ const allMenuGroups: MenuGroup[] = [
   {
     label: '系统管理', role: '管理员', icon: Setting, items: [
       { label: '用户管理', icon: User, path: '/system/users', permission: 'system:user:read', keywords: '账号 角色 权限 日志' },
-      { label: '岗位风险评估配置', icon: Warning, path: '/system/position-risk', permission: 'system:config:read', keywords: '岗位 风险 配置' },
+      { label: '岗位风险评估配置', icon: Warning, path: '/system/position-risk', permission: 'system:position-risk:read', keywords: '岗位 风险 配置' },
       { label: '合作商风险评估配置', icon: Collection, path: '/system/partner-risk', permission: 'system:config:read', keywords: '合作商 评估 配置' },
       { label: '员工风险评估配置', icon: Operation, path: '/system/employee-risk', permission: 'system:config:read', keywords: '员工 评估 配置' },
       { label: '系统参数管理', icon: Setting, path: '/system/parameters', permission: 'system:config:read', keywords: '参数 设置' },
@@ -561,6 +616,8 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
     list.push({ label: '举报投诉线索库', path: '/supervision/clues' })
   } else if (path.startsWith('/supervision/employees/') && path !== '/supervision/employees') {
     list.push({ label: '员工画像', path: '/supervision/employees' })
+  } else if (path.startsWith('/supervision/presence/') && path !== '/supervision/presence') {
+    list.push({ label: '员工轨迹', path: '/supervision/presence' })
   } else if (path.startsWith('/supervision/partners/') && path !== '/supervision/partners') {
     list.push({ label: '合作商画像', path: '/supervision/partners' })
   } else if (path.startsWith('/reports/') && path !== '/reports') {
@@ -700,12 +757,21 @@ function initOpenGroups() {
 }
 
 function syncViewport() {
-  isCompactViewport.value = window.matchMedia('(max-width: 1120px)').matches
+  const compact = window.matchMedia('(max-width: 860px)').matches
+  const rail = !compact && window.matchMedia('(max-width: 1100px)').matches
+  isCompactViewport.value = compact
+  if (rail && !isRailViewport.value) narrowCollapsed.value = true
+  isRailViewport.value = rail
+  if (!compact) mobileOpen.value = false
 }
 
 function toggleSidebar() {
   if (isCompactViewport.value) {
     mobileOpen.value = !mobileOpen.value
+    return
+  }
+  if (isRailViewport.value) {
+    narrowCollapsed.value = !narrowCollapsed.value
     return
   }
   sidebarCollapsed.value = !sidebarCollapsed.value
@@ -810,6 +876,7 @@ onMounted(() => {
   initOpenGroups()
   recordVisit(route.path, String(route.meta.title || ''), String(route.meta.module || '工作台'))
   syncViewport()
+  void loadInbox()
   window.addEventListener('resize', syncViewport)
   window.addEventListener('keydown', onGlobalKeydown)
   document.addEventListener('click', onDocumentClick)
@@ -1267,6 +1334,7 @@ onUnmounted(() => {
 .sidebar-toggle,
 .mobile-menu,
 .icon-action {
+  position: relative;
   width: 36px;
   height: 36px;
   display: grid;
@@ -1278,6 +1346,21 @@ onUnmounted(() => {
   background: var(--color-surface);
   cursor: pointer;
   transition: border-color var(--motion-fast), color var(--motion-fast), background-color var(--motion-fast);
+}
+
+.badge-dot {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  line-height: 16px;
+  background: #cf5b59;
 }
 
 .sidebar-toggle:hover,
@@ -1503,6 +1586,45 @@ onUnmounted(() => {
   color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.inbox-list {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.inbox-list button {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  text-align: left;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.inbox-list button.unread {
+  border-color: rgba(0, 88, 109, 0.22);
+  background: rgba(58, 239, 208, 0.08);
+}
+
+.inbox-list strong,
+.inbox-list small {
+  display: block;
+}
+
+.inbox-list strong {
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.inbox-list small {
+  color: var(--color-text-tertiary);
+  font-size: 11px;
 }
 
 .account-summary {
@@ -1744,7 +1866,18 @@ onUnmounted(() => {
   transform: translateY(-4px);
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1100px) {
+  .user-meta,
+  .global-search kbd {
+    display: none;
+  }
+
+  .global-search {
+    width: min(240px, 28vw);
+  }
+}
+
+@media (max-width: 860px) {
   .platform-shell,
   .platform-shell.sidebar-collapsed {
     grid-template-columns: 1fr;

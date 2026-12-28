@@ -150,11 +150,15 @@ class Store:
 
     def _oracle_status(self, row):
         expire = row.get("expire_at")
-        if not expire or datetime.fromisoformat(expire) <= datetime.now():
+        try:
+            expires = datetime.fromisoformat(expire) if expire else None
+        except ValueError:
+            expires = None
+        if expires is None or expires <= datetime.now():
             return "已过期"
         if row.get("last_test_ok") == 0:
             return "未通过测试"
-        if datetime.fromisoformat(expire) - datetime.now() < timedelta(hours=8):
+        if expires - datetime.now() < timedelta(hours=8):
             return "即将过期"
         return "有效"
 
@@ -225,7 +229,8 @@ class Store:
                     "SELECT status, COALESCE(started_at, created_at) started_at FROM run WHERE source_type='program' AND source_id=? ORDER BY id DESC LIMIT 1",
                     (program["id"],),
                 ).fetchone()
-                item["last_run"] = f"{last['started_at'][5:16]} {last['status']}" if last else "从未运行"
+                item["last_run"] = f"{last['started_at'][5:16].replace('T', ' ')} {last['status']}" if last else "从未运行"
+                item["last_status"] = last["status"] if last else "从未运行"
                 rows.append(item)
             return rows
         return self._read(run)

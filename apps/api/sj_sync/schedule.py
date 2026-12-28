@@ -71,7 +71,8 @@ def latest_due(now: datetime, mode: str, cfg: dict, anchor: datetime) -> datetim
     if mode in {None, "", "off"}:
         return None
     last = None
-    cursor = anchor
+    # Daily and weekly schedules repeat within a week, so only the recent window matters.
+    cursor = max(anchor, now - timedelta(days=8))
     for _ in range(400):
         nxt = next_fire_after(cursor, mode, cfg)
         if nxt is None or nxt > now:

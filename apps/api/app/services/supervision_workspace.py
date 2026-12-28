@@ -111,7 +111,7 @@ class SupervisionWorkspaceService:
         if persisted or clue_models or visit_models:
             detail_maps = self._detail_maps()
             cases = [self._persistent_case(item, detail_maps) for item in persisted]
-            clues = [self._persistent_clue(item) for item in clue_models]
+            clues = [self._clue_record(item) for item in clue_models]
             visits = [self._persistent_visit(item) for item in visit_models]
             if not self._can_view_all_cases():
                 cases = [item for item in cases if self._can_access_case(item)]
@@ -209,10 +209,29 @@ class SupervisionWorkspaceService:
         if data["classification"] not in {"internal", "confidential", "secret"}:
             raise AppError("VALIDATION_ERROR", "案件密级不支持", 422)
         year = accepted.year
-        stored = db.session.scalars(db.select(SupervisionCase.code).where(SupervisionCase.code.like(f"JC{year}%"))).all()
-        numbers = [int(match.group(1)) for code in [*[item["code"] for item in CASES], *stored]
-                   if (match := re.fullmatch(rf"JC{year}(\d{{3}})", code))]
-        code = f"JC{year}{max(numbers, default=0) + 1:03d}"
+        from app.services.parameter_store import get_parameter
+
+        pattern = str(get_parameter("business.case_code", f"JC{{YYYY}}{{####}}") or f"JC{{YYYY}}{{####}}")
+        # Resolve year tokens; remaining #### / ### become zero-padded sequence width.
+        prefix_template = (
+            pattern.replace("{YYYY}", str(year))
+            .replace("{yyyy}", str(year))
+            .replace("{YY}", str(year)[-2:])
+            .replace("{MM}", f"{accepted.month:02d}")
+        )
+        seq_match = re.search(r"\{(#+)\}", prefix_template)
+        width = len(seq_match.group(1)) if seq_match else 3
+        prefix = re.sub(r"\{#+\}", "", prefix_template)
+        like_prefix = prefix.replace("%", r"\%")
+        stored = db.session.scalars(
+            db.select(SupervisionCase.code).where(SupervisionCase.code.like(f"{like_prefix}%"))
+        ).all()
+        numbers = [
+            int(match.group(1))
+            for code in [*[item["code"] for item in CASES], *stored]
+            if (match := re.fullmatch(rf"{re.escape(prefix)}(\d{{{width}}})", code))
+        ]
+        code = f"{prefix}{max(numbers, default=0) + 1:0{width}d}"
         members = self._list(data.get("members"))
         assistants = [name for name in members if name != str(data["lead"]).strip()]
         model = SupervisionCase(code=code, name=str(data["name"]).strip(), source=str(data["source"]).strip(),
@@ -430,7 +449,10 @@ class SupervisionWorkspaceService:
         clue = SupervisionClue(
             code=f"XL{year}-{max(numbers, default=0) + 1:03d}", title=str(data["title"]).strip(),
             source=str(data["source"]).strip(), received_at=self._date(data["receivedAt"], "接收日期"),
-            reporter_type=str(data["reporterType"]).strip(), sensitivity=str(data["sensitivity"]),
+            reporter_type=str(data["reporterType"]).strip(),
+            reporter_identity=str(data.get("reporterIdentity") or "").strip(),
+            contact=str(data.get("contact") or "").strip(),
+            sensitivity=str(data["sensitivity"]),
             credibility=max(0, min(int(data.get("credibility") or 50), 100)), status="pending_assessment",
             owner=str(data.get("owner") or "").strip(), department=str(data.get("department") or "").strip(),
             deadline=self._date(data["deadline"], "办理时限"), summary=str(data["summary"]).strip(),
@@ -439,11 +461,11 @@ class SupervisionWorkspaceService:
         )
         db.session.add(clue)
         db.session.commit()
-        return {"persisted": True, "record": self._persistent_clue(clue)}
+        return {"persisted": True, "record": self._clue_record(clue)}
 
     def transition_clue(self, clue_code: str, data: dict) -> dict:
         model = db.session.scalar(db.select(SupervisionClue).where(SupervisionClue.code == clue_code))
-        clue = self._persistent_clue(model) if model else next((deepcopy(item) for item in CLUES if item["code"] == clue_code), None)
+        clue = self._clue_record(model) if model else next((deepcopy(item) for item in CLUES if item["code"] == clue_code), None)
         if not clue:
             required = {"title": "线索标题", "source": "来源", "receivedAt": "接收日期", "summary": "线索内容", "deadline": "时限"}
             self._required(data, required); clue = {key: data[key] for key in required} | {"code": clue_code, "statusCode": data.get("currentStatus"), "status": "", "owner": data.get("owner", ""), "caseCode": "", "feedback": ""}
@@ -497,7 +519,7 @@ class SupervisionWorkspaceService:
             model.feedback = str(record.get("feedback") or "") or None
             model.activity_json = [*(model.activity_json or []), event]
             db.session.commit()
-            record = self._persistent_clue(model)
+            record = self._clue_record(model)
         return {"persisted": bool(model), "record": record, "event": event}
 
     def validate_visit(self, data: dict) -> dict:
@@ -524,21 +546,145 @@ class SupervisionWorkspaceService:
     def dashboard(self, mode: str) -> dict:
         if mode not in {"audit", "inspection"}:
             raise AppError("VALIDATION_ERROR", "看板类型不支持", 422)
+        if mode == "audit":
+            return self._audit_dashboard()
         workspace = self.build()
         cases, clues = workspace["cases"], workspace["clues"]
-        if mode == "inspection":
-            return {"persisted": workspace["persisted"], "scope": workspace["scope"], "metrics": workspace["summary"],
-                    "funnel": self._counts(cases, "status"), "clueFunnel": self._counts(clues, "status"),
-                    "sources": self._counts(cases, "source"), "categories": self._counts(cases, "category"),
-                    "ageBuckets": self._age_buckets(cases, "openedDays"), "workload": self._workload(cases, clues),
-                    "trend": self._case_trend(cases),
-                    "priorities": sorted(cases, key=lambda item: (-(item["openedDays"] > 60 and item["statusCode"] != "closed"), -item["openedDays"], item["code"]))[:5],
-                    "drilldowns": {"cases": "/inspection/cases", "clues": "/supervision/clues", "visits": "/inspection/visits"}}
-        return {"persisted": False, "scope": workspace["scope"], "metrics": {"projectCount": 8, "highRiskIssues": 76, "overdueTasks": 9, "confirmedRecovery": 6284000},
-                "funnel": [{"label": "计划", "value": 12}, {"label": "实施", "value": 8}, {"label": "整改", "value": 21}, {"label": "关闭", "value": 72}],
-                "ageBuckets": [{"label": "30天内", "value": 5}, {"label": "31-60天", "value": 2}, {"label": "60天以上", "value": 1}],
-                "workload": [{"owner": "鲁大师", "count": 4, "overdue": 1}, {"owner": "凳33", "count": 3, "overdue": 2}],
-                "drilldowns": {"projects": "/audit/projects", "issues": "/audit/issues", "rectifications": "/audit/rectifications"}}
+        return {"persisted": workspace["persisted"], "scope": workspace["scope"], "metrics": workspace["summary"],
+                "funnel": self._counts(cases, "status"), "clueFunnel": self._counts(clues, "status"),
+                "sources": self._counts(cases, "source"), "categories": self._counts(cases, "category"),
+                "ageBuckets": self._age_buckets(cases, "openedDays"), "workload": self._workload(cases, clues),
+                "trend": self._case_trend(cases),
+                "priorities": sorted(cases, key=lambda item: (-(item["openedDays"] > 60 and item["statusCode"] != "closed"), -item["openedDays"], item["code"]))[:5],
+                "drilldowns": {"cases": "/inspection/cases", "clues": "/supervision/clues", "visits": "/inspection/visits"}}
+
+    def _audit_dashboard(self) -> dict:
+        from app.services.audit_workspace import AuditWorkspaceService
+
+        workspace = AuditWorkspaceService(self.actor).build()
+        projects = workspace.get("projects") or []
+        issues = workspace.get("issues") or []
+        tasks = workspace.get("tasks") or []
+        recoveries = workspace.get("recoveries") or []
+        summary = workspace.get("summary") or {}
+        persisted = workspace.get("source") == "database"
+
+        active_projects = [item for item in projects if item.get("statusCode") == "active" or item.get("status") == "进行中"]
+        high_risk = [item for item in issues if item.get("risk") == "H"]
+        overdue_tasks = [item for item in tasks if item.get("statusCode") == "overdue"]
+        open_tasks = [item for item in tasks if item.get("statusCode") not in {"completed", "cancelled"}]
+        closed_tasks = [item for item in tasks if item.get("statusCode") == "completed"]
+        confirmed = [
+            item for item in recoveries
+            if item.get("statusCode") == "confirmed" or item.get("status") in {"已确认", "confirmed"}
+        ]
+        confirmed_amount = sum(float(item.get("amount") or 0) for item in confirmed)
+        if not confirmed_amount:
+            confirmed_amount = float(summary.get("directRecovery") or 0) + float(summary.get("costRecovery") or 0)
+
+        today = date.today()
+
+        def task_age_days(item: dict) -> int:
+            raw = str(item.get("dueDate") or "")[:10]
+            if not raw:
+                return 0
+            try:
+                due = date.fromisoformat(raw)
+            except ValueError:
+                return 0
+            return max(0, (today - due).days)
+
+        aged_tasks = []
+        for item in open_tasks:
+            days = task_age_days(item)
+            if item.get("statusCode") == "overdue" or days > 0:
+                aged_tasks.append({**item, "openedDays": days})
+
+        workload_map: dict[str, dict[str, Any]] = {}
+        for item in projects:
+            owner = str(item.get("owner") or "").strip() or "未指定"
+            row = workload_map.setdefault(owner, {"owner": owner, "count": 0, "overdue": 0, "cases": 0, "clues": 0})
+            row["count"] += 1
+            row["cases"] += 1
+            if item.get("statusCode") == "active" and item.get("endDate"):
+                try:
+                    if date.fromisoformat(str(item["endDate"])[:10]) < today:
+                        row["overdue"] += 1
+                except ValueError:
+                    pass
+        for item in overdue_tasks:
+            owner = str(item.get("owner") or item.get("auditor") or "").strip() or "未指定"
+            row = workload_map.setdefault(owner, {"owner": owner, "count": 0, "overdue": 0, "cases": 0, "clues": 0})
+            row["overdue"] += 1
+
+        priorities = sorted(
+            [
+                {
+                    "code": item.get("code"),
+                    "name": item.get("title") or item.get("name"),
+                    "owner": item.get("owner") or item.get("auditor") or "",
+                    "dueDate": item.get("dueDate") or item.get("endDate") or "",
+                    "status": item.get("status"),
+                    "statusCode": item.get("statusCode"),
+                    "openedDays": task_age_days(item) if "dueDate" in item else 0,
+                }
+                for item in (overdue_tasks + active_projects)
+            ],
+            key=lambda item: (-int(item.get("openedDays") or 0), str(item.get("code") or "")),
+        )[:5]
+
+        return {
+            "persisted": persisted,
+            "scope": workspace.get("scope") or ("all" if self.actor and "*" in getattr(self.actor, "permission_codes", set()) else "self"),
+            "source": workspace.get("source"),
+            "metrics": {
+                "projectCount": len(projects),
+                "activeProjectCount": len(active_projects),
+                "highRiskIssues": len(high_risk),
+                "overdueTasks": len(overdue_tasks),
+                "taskCompletionRate": summary.get("taskCompletionRate", 0),
+                "confirmedRecovery": confirmed_amount,
+                "issueCount": len(issues),
+                "taskCount": len(tasks),
+            },
+            "funnel": [
+                {"label": "在审项目", "value": len(active_projects)},
+                {"label": "高风险问题", "value": len(high_risk)},
+                {"label": "整改处理中", "value": len(open_tasks)},
+                {"label": "已关闭验证", "value": len(closed_tasks)},
+            ],
+            "riskStructure": [
+                {"label": "高风险", "value": sum(item.get("risk") == "H" for item in issues)},
+                {"label": "中风险", "value": sum(item.get("risk") == "M" for item in issues)},
+                {"label": "低风险", "value": sum(item.get("risk") == "L" for item in issues)},
+            ],
+            "ageBuckets": self._age_buckets(aged_tasks, "openedDays"),
+            "workload": sorted(workload_map.values(), key=lambda item: (-item["count"], -item["overdue"], item["owner"])),
+            "trend": self._audit_trend(issues, closed_tasks),
+            "priorities": priorities,
+            "drilldowns": {
+                "projects": "/audit/projects",
+                "issues": "/audit/issues",
+                "rectifications": "/audit/rectifications",
+                "recoveries": "/audit/recoveries",
+            },
+        }
+
+    @staticmethod
+    def _audit_trend(issues: list, closed_tasks: list) -> dict:
+        today = date.today().replace(day=1)
+        months, discovered, closed = [], [], []
+        for offset in range(5, -1, -1):
+            month_index = today.year * 12 + today.month - 1 - offset
+            year, month = divmod(month_index, 12)
+            key = f"{year:04d}-{month + 1:02d}"
+            months.append(f"{month + 1}月")
+            discovered.append(sum(str(item.get("date") or "").startswith(key) for item in issues))
+            closed.append(sum(
+                str(item.get("lastProgressAt") or item.get("dueDate") or "").startswith(key)
+                for item in closed_tasks
+            ))
+        return {"months": months, "discovered": discovered, "closed": closed, "accepted": discovered}
 
     @staticmethod
     def security_contract() -> dict:
@@ -638,6 +784,8 @@ class SupervisionWorkspaceService:
     def _persistent_clue(item: SupervisionClue) -> dict:
         return {"code": item.code, "title": item.title, "source": item.source,
                 "receivedAt": item.received_at.isoformat(), "reporterType": item.reporter_type,
+                "reporterIdentity": getattr(item, "reporter_identity", "") or "",
+                "contact": getattr(item, "contact", "") or "",
                 "sensitivity": item.sensitivity,
                 "sensitivityLabel": {"normal": "一般", "high": "较高", "major": "重大敏感"}.get(item.sensitivity, item.sensitivity),
                 "credibility": item.credibility, "statusCode": item.status,
@@ -645,7 +793,34 @@ class SupervisionWorkspaceService:
                 "department": item.department or "", "deadline": item.deadline.isoformat(),
                 "summary": item.summary, "relatedObjects": item.related_objects_json or [],
                 "caseCode": item.case_code or "", "feedback": item.feedback or "",
-                "ageDays": max((date.today() - item.received_at).days, 0)}
+                "ageDays": max((date.today() - item.received_at).days, 0),
+                "sensitiveMasked": False}
+
+    def _can_view_clue_sensitive(self) -> bool:
+        codes = set(self.actor.permission_codes)
+        return "*" in codes or "supervision:clue:sensitive" in codes
+
+    def _clue_record(self, item: SupervisionClue) -> dict:
+        record = self._persistent_clue(item)
+        if self._can_view_clue_sensitive():
+            record["sensitiveMasked"] = False
+            return record
+        identity = record.get("reporterIdentity") or ""
+        contact = record.get("contact") or ""
+        if (identity or contact) and not getattr(self, "_clue_mask_logged", False):
+            write_operation(
+                self.actor.id,
+                "mask",
+                "supervision_clue_sensitive",
+                item.code,
+                {"fields": ["reporterIdentity", "contact"], "reason": "missing supervision:clue:sensitive"},
+            )
+            db.session.commit()
+            self._clue_mask_logged = True
+        record["reporterIdentity"] = "***" if identity else ""
+        record["contact"] = "***" if contact else ""
+        record["sensitiveMasked"] = True
+        return record
 
     @staticmethod
     def _persistent_visit(item: SupervisionVisit) -> dict:

@@ -239,6 +239,8 @@ class SupervisionClue(TimestampMixin, db.Model):
     source = db.Column(db.String(255), nullable=False)
     received_at = db.Column(db.Date, nullable=False, index=True)
     reporter_type = db.Column(db.String(64), nullable=False)
+    reporter_identity = db.Column(db.String(255), nullable=False, default="")
+    contact = db.Column(db.String(255), nullable=False, default="")
     sensitivity = db.Column(db.String(16), nullable=False, index=True)
     credibility = db.Column(db.Integer, nullable=False, default=50)
     status = db.Column(db.String(32), nullable=False, default="pending_assessment", index=True)

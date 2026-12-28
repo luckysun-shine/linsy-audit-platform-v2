@@ -10,8 +10,15 @@ from sqlalchemy import func, text
 
 from app.common.errors import AppError
 from app.extensions import db
-from app.models import AuditIssue, RiskType, RiskTypeHistory, SupervisionCaseRisk
+from app.models import (
+    AuditIssue, AuditRectification, RiskCoverageSnapshot, RiskType, RiskTypeHistory, SupervisionCaseRisk,
+)
 from app.models.system import utcnow
+
+DEPARTMENT_COVERAGE_BASE = 10
+CLOSED_ISSUE_STATUSES = {"closed", "已关闭", "整改闭环"}
+CLOSED_TASK_STATUSES = {"completed", "closed", "整改闭环", "已完成", "已关闭"}
+OPEN_TASK_STATUSES = {"overdue", "已逾期", "整改跟进", "进行中", "待开始", "pending", "in_progress", "reviewing", "待复核"}
 
 
 RISK_TYPES = [
@@ -52,7 +59,7 @@ COVERAGE_RECTIFICATIONS = [
 
 
 class RiskGovernanceService:
-    """Risk taxonomy is persisted. Coverage, model config and assessments stay previews."""
+    """Risk taxonomy and coverage snapshots are persisted. Employee/partner model config stay previews."""
 
     def __init__(self, actor):
         self.actor = actor
@@ -304,31 +311,302 @@ class RiskGovernanceService:
                 "total": task["failed"], "success": 0, "failed": 0, "retryOf": task_code, "operator": self.actor.name}}
 
     def coverage(self) -> dict:
-        cases = deepcopy(COVERAGE_CASES if self._can_view_all() else [item for item in COVERAGE_CASES if item["owner"] == self.actor.name])
-        case_ids = {item["id"] for item in cases}; rectifications = deepcopy([item for item in COVERAGE_RECTIFICATIONS if item["caseId"] in case_ids])
-        risk_total = len({item["level1"] for item in RISK_TYPES if item["status"] == "active"}); covered_risks = len({item["level1"] for item in cases})
-        department_base = 10; covered_departments = len({item["department"] for item in cases})
-        return {"persisted": False, "scope": "all" if self._can_view_all() else "self", "snapshot": {"code": "COVERAGE-2026-11-10", "asOf": "2026-11-10 09:30", "period": "2026-06~2026-11", "formulaVersion": "COV-2.1"},
-                "formula": {"riskCoverage": "已发生一级风险数 / 生效一级风险总数", "departmentCoverage": "已发现风险一级部门数 / 纳入口径一级部门总数", "closureRate": "已验证关闭整改数 / 纳入闭环整改总数"},
-                "summary": {"caseCount": len(cases), "rectificationCount": len(rectifications), "riskCoverage": round(covered_risks / max(risk_total, 1) * 100),
-                            "departmentCoverage": round(covered_departments / department_base * 100), "closedCount": sum(item["status"] == "已关闭" for item in rectifications),
-                            "closureRate": round(sum(item["status"] == "已关闭" for item in rectifications) / max(len(rectifications), 1) * 100)},
-                "departmentCards": self._department_cards(cases, rectifications), "riskStructure": self._risk_structure(cases),
-                "cases": cases, "rectifications": rectifications}
+        ledger = self._coverage_from_ledger()
+        if ledger is not None:
+            payload = ledger
+        else:
+            cases = deepcopy(
+                COVERAGE_CASES if self._can_view_all()
+                else [item for item in COVERAGE_CASES if item["owner"] == self.actor.name]
+            )
+            case_ids = {item["id"] for item in cases}
+            rectifications = deepcopy([item for item in COVERAGE_RECTIFICATIONS if item["caseId"] in case_ids])
+            payload = self._coverage_payload(cases, rectifications, persisted=False, source="contract_preview")
+        return self._attach_snapshot_history(payload)
 
     def create_snapshot(self, data: dict) -> dict:
         self._required(data, {"period": "统计期间", "formulaVersion": "口径版本"})
         current = self.coverage()
-        return {"persisted": False, "snapshot": {**current["snapshot"], "code": f"COVERAGE-{datetime.now().strftime('%Y%m%d%H%M%S')}",
-                "period": str(data["period"]), "formulaVersion": str(data["formulaVersion"]), "createdBy": self.actor.name,
-                "createdAt": datetime.now(timezone.utc).isoformat()}, "summary": current["summary"]}
+        now = utcnow()
+        code = f"COVERAGE-{now.strftime('%Y%m%d%H%M%S')}"
+        if db.session.scalar(db.select(RiskCoverageSnapshot).where(RiskCoverageSnapshot.code == code)):
+            code = f"{code}-{str(getattr(self.actor, 'id', '') or 'x')[:4]}"
+        row = RiskCoverageSnapshot(
+            code=code,
+            period=str(data["period"]).strip(),
+            formula_version=str(data["formulaVersion"]).strip() or "COV-2.1",
+            as_of=now,
+            scope=str(current.get("scope") or "all"),
+            source=str(current.get("source") or "database"),
+            created_by=getattr(self.actor, "id", None),
+            created_by_name=getattr(self.actor, "name", "") or "",
+            summary_json=deepcopy(current.get("summary") or {}),
+            formula_json=deepcopy(current.get("formula") or {}),
+            department_cards_json=deepcopy(current.get("departmentCards") or []),
+            risk_structure_json=deepcopy(current.get("riskStructure") or []),
+            note=str(data.get("note") or "")[:500],
+        )
+        db.session.add(row)
+        db.session.commit()
+        snapshot = row.to_api_dict()
+        return {
+            "persisted": True,
+            "snapshotPersisted": True,
+            "snapshot": {
+                "code": snapshot["code"],
+                "asOf": snapshot["asOf"],
+                "period": snapshot["period"],
+                "formulaVersion": snapshot["formulaVersion"],
+                "createdBy": snapshot["createdBy"],
+                "createdAt": snapshot["createdAt"],
+                "source": snapshot["source"],
+                "scope": snapshot["scope"],
+            },
+            "summary": snapshot["summary"],
+            "record": snapshot,
+        }
+
+    def list_snapshots(self, limit: int = 20) -> dict:
+        rows = db.session.scalars(
+            db.select(RiskCoverageSnapshot)
+            .order_by(RiskCoverageSnapshot.as_of.desc(), RiskCoverageSnapshot.created_at.desc())
+            .limit(max(1, min(int(limit or 20), 100)))
+        ).all()
+        items = [row.to_api_dict() for row in rows]
+        return {
+            "persisted": True,
+            "snapshotPersisted": True,
+            "count": len(items),
+            "items": items,
+        }
 
     def drilldown(self, dimension: str, value: str) -> dict:
-        if dimension not in {"department", "risk", "source", "status", "owner"}: raise AppError("VALIDATION_ERROR", "不支持的下钻维度", 422)
+        if dimension not in {"department", "risk", "source", "status", "owner"}:
+            raise AppError("VALIDATION_ERROR", "不支持的下钻维度", 422)
         field = {"risk": "level1"}.get(dimension, dimension)
-        coverage = self.coverage(); rows = [item for item in coverage["cases"] if str(item.get(field) or "") == value]
-        return {"persisted": False, "dimension": dimension, "value": value, "count": len(rows), "rows": rows,
-                "relatedRectifications": [item for item in coverage["rectifications"] if item["caseId"] in {row["id"] for row in rows}]}
+        coverage = self.coverage()
+        rows = [item for item in coverage["cases"] if str(item.get(field) or "") == value]
+        return {
+            "persisted": coverage.get("persisted", False),
+            "dimension": dimension,
+            "value": value,
+            "count": len(rows),
+            "rows": rows,
+            "relatedRectifications": [
+                item for item in coverage["rectifications"]
+                if item["caseId"] in {row["id"] for row in rows}
+            ],
+        }
+
+    def _coverage_from_ledger(self) -> dict | None:
+        issue_models = list(db.session.scalars(db.select(AuditIssue).order_by(AuditIssue.found_at.desc(), AuditIssue.code)).all())
+        case_risk_models = list(
+            db.session.scalars(db.select(SupervisionCaseRisk).order_by(SupervisionCaseRisk.due_date.desc(), SupervisionCaseRisk.code)).all()
+        )
+        task_models = list(
+            db.session.scalars(db.select(AuditRectification).order_by(AuditRectification.due_date.desc(), AuditRectification.code)).all()
+        )
+        if not issue_models and not case_risk_models:
+            return None
+
+        if not self._can_view_all():
+            name = self.actor.name
+            issue_models = [row for row in issue_models if name in (row.auditor or "")]
+            # SupervisionCaseRisk 无主办人字段：self 范围仅保留审计问题与本人相关整改。
+            case_risk_models = []
+            task_models = [
+                row for row in task_models
+                if name in f"{row.owner or ''}、{row.auditor or ''}、{row.collaborators or ''}"
+            ]
+            if not issue_models and not task_models:
+                return None
+
+        cases: list[dict] = []
+        for index, row in enumerate(issue_models, start=1):
+            status_raw = str((row.raw_json or {}).get("status") or "")
+            status = "已关闭" if status_raw in CLOSED_ISSUE_STATUSES else ("跟进中" if status_raw else "跟进中")
+            if status_raw in {"pending_detail"}:
+                status = "跟进中"
+            department = "、".join(filter(None, [row.department_l1, row.department_l2])) or "未归口部门"
+            cases.append({
+                "id": index,
+                "code": row.code,
+                "description": row.summary,
+                "date": row.found_at.isoformat() if row.found_at else "",
+                "source": "审计项目",
+                "level1": row.risk_l1 or "未分类风险",
+                "level2": row.risk_l2 or "",
+                "level3": row.risk_l3 or row.summary,
+                "department": department,
+                "status": status,
+                "owner": row.auditor or "",
+                "detail": row.detail or row.summary,
+                "projectCode": row.project_code,
+                "riskLevel": row.risk_level or "",
+            })
+
+        audit_case_count = len(cases)
+        code_to_case_id = {item["code"]: item["id"] for item in cases}
+        for offset, row in enumerate(case_risk_models, start=1):
+            status = "已关闭" if (row.status or "") in CLOSED_TASK_STATUSES | {"已完成"} else "跟进中"
+            cases.append({
+                "id": audit_case_count + offset,
+                "code": row.code,
+                "description": row.description,
+                "date": row.due_date.isoformat() if row.due_date else "",
+                "source": "监察案件",
+                "level1": self._infer_level1(row.risk_type),
+                "level2": "",
+                "level3": row.risk_type,
+                "department": row.department or "未归口部门",
+                "status": status,
+                "owner": "",
+                "detail": row.action or row.description,
+                "caseCode": row.case_code,
+                "urgent": bool(row.urgent),
+            })
+
+        rectifications: list[dict] = []
+        for index, row in enumerate(task_models, start=1):
+            linked_codes = row.issue_codes_json or []
+            case_id = next((code_to_case_id[code] for code in linked_codes if code in code_to_case_id), None)
+            if case_id is None and row.project_code:
+                case_id = next(
+                    (item["id"] for item in cases if item.get("projectCode") == row.project_code and item["source"] == "审计项目"),
+                    None,
+                )
+            status = "已关闭" if (row.status or "") in CLOSED_TASK_STATUSES else "跟进中"
+            if (row.status or "") in {"不纳入闭环统计"}:
+                status = "不纳入闭环统计"
+            rectifications.append({
+                "id": index,
+                "caseId": case_id or 0,
+                "suggestion": row.title,
+                "reportDate": row.updated_at.date().isoformat() if row.updated_at else "",
+                "source": "审计项目",
+                "category": row.rectification_type or "流程优化",
+                "department": "、".join(filter(None, [row.department_l1, row.department_l2])) or (row.owner or "未归口部门"),
+                "dueDate": row.due_date.isoformat() if row.due_date else "",
+                "status": status,
+                "owner": row.owner or row.auditor or "",
+                "code": row.code,
+                "projectCode": row.project_code,
+            })
+
+        for offset, row in enumerate(case_risk_models, start=1):
+            status = "已关闭" if (row.status or "") in CLOSED_TASK_STATUSES | {"已完成"} else "跟进中"
+            case_id = next((item["id"] for item in cases if item.get("code") == row.code), 0)
+            rectifications.append({
+                "id": len(task_models) + offset,
+                "caseId": case_id,
+                "suggestion": row.action or row.description,
+                "reportDate": row.due_date.isoformat() if row.due_date else "",
+                "source": "监察案件",
+                "category": "风险整改",
+                "department": row.department or "未归口部门",
+                "dueDate": row.due_date.isoformat() if row.due_date else "",
+                "status": status,
+                "owner": "",
+                "code": row.code,
+                "caseCode": row.case_code,
+            })
+
+        return self._coverage_payload(cases, rectifications, persisted=True, source="database")
+
+    def _attach_snapshot_history(self, payload: dict) -> dict:
+        latest = db.session.scalars(
+            db.select(RiskCoverageSnapshot)
+            .order_by(RiskCoverageSnapshot.as_of.desc(), RiskCoverageSnapshot.created_at.desc())
+            .limit(1)
+        ).first()
+        recent = db.session.scalars(
+            db.select(RiskCoverageSnapshot)
+            .order_by(RiskCoverageSnapshot.as_of.desc(), RiskCoverageSnapshot.created_at.desc())
+            .limit(10)
+        ).all()
+        payload["snapshotPersisted"] = True
+        payload["latestSnapshot"] = latest.to_api_dict() if latest else None
+        payload["snapshots"] = [row.to_api_dict() for row in recent]
+        if latest:
+            # Keep live asOf/summary, but surface last saved formula version & period for UI.
+            payload["snapshot"] = {
+                **payload.get("snapshot", {}),
+                "lastSavedCode": latest.code,
+                "lastSavedPeriod": latest.period,
+                "lastSavedFormulaVersion": latest.formula_version,
+                "lastSavedAt": latest.as_of.strftime("%Y-%m-%d %H:%M") if latest.as_of else "",
+                "lastSavedBy": latest.created_by_name,
+            }
+        return payload
+
+    def _coverage_payload(self, cases: list, rectifications: list, *, persisted: bool, source: str) -> dict:
+        risk_total = self._active_level1_count()
+        covered_risks = len({item["level1"] for item in cases if item.get("level1")})
+        covered_departments = len({item["department"] for item in cases if item.get("department")})
+        department_base = max(DEPARTMENT_COVERAGE_BASE, covered_departments)
+        tracked = [item for item in rectifications if item.get("status") != "不纳入闭环统计"]
+        closed_count = sum(item.get("status") == "已关闭" for item in tracked)
+        now = datetime.now(timezone.utc)
+        return {
+            "persisted": persisted,
+            "source": source,
+            "scope": "all" if self._can_view_all() else "self",
+            "snapshot": {
+                "code": f"COVERAGE-{now.strftime('%Y%m%d')}",
+                "asOf": now.strftime("%Y-%m-%d %H:%M"),
+                "period": "台账累计" if persisted else "2026-06~2026-11",
+                "formulaVersion": "COV-2.1",
+            },
+            "formula": {
+                "riskCoverage": "已发生一级风险数 / 生效一级风险总数",
+                "departmentCoverage": "已发现风险一级部门数 / 纳入口径一级部门总数",
+                "closureRate": "已验证关闭整改数 / 纳入闭环整改总数",
+            },
+            "summary": {
+                "caseCount": len(cases),
+                "rectificationCount": len(rectifications),
+                "riskCoverage": round(covered_risks / max(risk_total, 1) * 100),
+                "departmentCoverage": round(covered_departments / max(department_base, 1) * 100),
+                "closedCount": closed_count,
+                "closureRate": round(closed_count / max(len(tracked), 1) * 100),
+                "riskTotal": risk_total,
+                "coveredRisks": covered_risks,
+                "departmentBase": department_base,
+                "coveredDepartments": covered_departments,
+            },
+            "departmentCards": self._department_cards(cases, rectifications),
+            "riskStructure": self._risk_structure(cases),
+            "cases": cases,
+            "rectifications": rectifications,
+        }
+
+    def _active_level1_count(self) -> int:
+        rows = db.session.scalars(db.select(RiskType).where(RiskType.is_active.is_(True))).all()
+        names = {row.level1_risk for row in rows if row.level1_risk}
+        if names:
+            return len(names)
+        return len({item["level1"] for item in RISK_TYPES if item["status"] == "active"})
+
+    def _infer_level1(self, risk_type: str) -> str:
+        text_value = str(risk_type or "")
+        rows = db.session.scalars(db.select(RiskType).where(RiskType.is_active.is_(True))).all()
+        for row in rows:
+            if row.level3_risk and row.level3_risk in text_value:
+                return row.level1_risk
+            if row.level2_risk and row.level2_risk in text_value:
+                return row.level1_risk
+        for item in RISK_TYPES:
+            if item["level3"] in text_value or item["level2"] in text_value:
+                return item["level1"]
+        for keyword, level1 in (
+            ("廉洁", "廉洁风险"), ("贿赂", "廉洁风险"), ("关联", "廉洁风险"),
+            ("财务", "财务合规风险"), ("费用", "财务合规风险"), ("资金", "财务合规风险"),
+            ("信息", "信息安全风险"), ("数据", "信息安全风险"), ("权限", "信息安全风险"),
+            ("采购", "经营管理风险"), ("渠道", "经营管理风险"), ("经营", "经营管理风险"),
+        ):
+            if keyword in text_value:
+                return level1
+        return "未分类风险"
 
     def _config(self, subject: str, data: dict) -> dict:
         if subject not in CONFIGS: raise AppError("RISK_SUBJECT_NOT_SUPPORTED", "风险配置对象不支持", 404)

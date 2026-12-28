@@ -1,251 +1,561 @@
 <template>
   <article class="ui-card sync-card">
     <header class="sync-head">
-      <div><h2>抽取程序</h2><p class="sync-note">一次程序可以把多张 Oracle 表落到本地库。全量覆盖会重建目标表，增量合并按主键和水位列追加。</p></div>
+      <div>
+        <h2>抽取程序</h2>
+        <p class="sync-note">一个程序可以把多张 Oracle 表落到本地库。全量覆盖会清空并重写目标表，增量合并按主键和水位列更新。</p>
+      </div>
       <button class="sync-btn primary" type="button" @click="edit(null)">新建抽取程序</button>
     </header>
-    <p v-if="error" class="sync-result">{{ error }}</p>
-    <table v-if="programs.length" class="sync-table">
-      <thead><tr><th>名称</th><th>表</th><th>方式</th><th>被流水线使用</th><th>最近运行</th><th>状态</th><th>操作</th></tr></thead>
-      <tbody>
-        <tr v-for="item in programs" :key="item.id" @click="edit(item.id)">
-          <td><strong>{{ item.name }}</strong><small class="sync-note">{{ item.description }}</small></td>
-          <td>{{ item.table_count }} 张</td>
-          <td>{{ item.mode_label }}</td>
-          <td>{{ item.used_by?.join('、') || '—' }}</td>
-          <td>{{ item.last_run }}</td>
-          <td><span class="ui-status" :class="item.enabled ? 'ui-status--success' : ''">{{ item.enabled ? '启用' : '停用' }}</span></td>
-          <td class="sync-actions" @click.stop>
-            <button class="sync-btn" type="button" @click="toggle(item)">{{ item.enabled ? '停用' : '启用' }}</button>
-            <button class="sync-btn" type="button" @click="run(item)">运行</button>
-            <button class="sync-btn" type="button" @click="copy(item.id)">复制</button>
-            <button class="sync-btn danger" type="button" @click="remove(item)">删除</button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-else class="sync-empty ui-muted">还没有抽取程序。</p>
+    <div v-if="error" class="sync-alert is-danger">
+      <span>{{ error }}</span><button class="sync-link" type="button" @click="reload">重试</button>
+    </div>
+    <div v-if="programs.length" class="sync-toolbar sync-filter">
+      <input v-model="query" class="sync-input sync-search" type="search" placeholder="搜索程序名称或说明" aria-label="搜索抽取程序" />
+      <div class="sync-seg" role="group" aria-label="按状态筛选">
+        <button v-for="item in filters" :key="item.key" type="button" :class="{ active: filter === item.key }" @click="filter = item.key">{{ item.label }}</button>
+      </div>
+      <span class="sync-note sync-count">{{ visible.length }} / {{ programs.length }} 个</span>
+    </div>
+    <p v-if="loading" class="sync-empty">正在加载抽取程序…</p>
+    <div v-else-if="visible.length" class="sync-table-wrap">
+      <table class="sync-table">
+        <thead><tr><th>名称</th><th>表</th><th>方式</th><th>被流水线使用</th><th>最近运行</th><th>启用</th><th class="is-right">操作</th></tr></thead>
+        <tbody>
+          <tr v-for="item in visible" :key="item.id" class="is-clickable" tabindex="0" @click="edit(item.id)" @keydown.enter.self="edit(item.id)">
+            <td class="sync-name"><strong>{{ item.name }}</strong><small v-if="item.description" class="sync-note">{{ item.description }}</small></td>
+            <td>{{ item.table_count }} 张</td>
+            <td><span class="sync-tag">{{ item.mode_label }}</span></td>
+            <td>{{ item.used_by?.join('、') || '—' }}</td>
+            <td><span v-if="item.last_status && item.last_status !== '从未运行'" class="ui-status" :class="syncStatusTone(item.last_status)">{{ item.last_run }}</span><span v-else class="sync-note">从未运行</span></td>
+            <td @click.stop><el-switch :model-value="Boolean(item.enabled)" :loading="pending === item.id" :aria-label="`启用 ${item.name}`" @change="toggle(item)" /></td>
+            <td class="is-right" @click.stop>
+              <div class="sync-row-actions">
+                <button class="sync-btn" type="button" :disabled="!item.enabled" :title="item.enabled ? '' : '启用后才能运行'" @click="run(item)">运行</button>
+                <button class="sync-btn" type="button" @click="edit(item.id)">编辑</button>
+                <el-dropdown trigger="click" @command="(cmd: string) => cmd === 'copy' ? copy(item.id) : remove(item)">
+                  <button class="sync-btn" type="button" aria-label="更多操作">更多</button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="copy">复制</el-dropdown-item>
+                      <el-dropdown-item command="remove" class="sync-danger-item">删除</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-else-if="programs.length" class="sync-empty">没有符合条件的抽取程序。</div>
+    <div v-else-if="!error" class="sync-empty">
+      <strong>还没有抽取程序</strong>
+      <span>选择 Oracle 源表并配置落地方式，保存后可以单独运行或加入流水线。</span>
+      <button class="sync-btn primary" type="button" @click="edit(null)">新建抽取程序</button>
+    </div>
   </article>
 
-  <div v-if="running" class="sync-mask" @click.self="running = null">
-    <form class="sync-dialog" style="width:min(420px,100%)" @submit.prevent="confirmRun">
-      <header><h2>运行 {{ running.name }}</h2><button class="sync-btn" type="button" @click="running = null">关闭</button></header>
-      <div class="body"><label class="field">业务日期<input v-model="bizDate" type="date" required /></label><p class="sync-note">默认取昨天。已停用的程序不能运行。</p></div>
-      <footer><button class="sync-btn primary" :disabled="busy">开始运行</button></footer>
-    </form>
-  </div>
-
-  <div v-if="editor" class="sync-mask">
-    <form class="sync-dialog" @submit.prevent="save">
-      <header>
-        <h2>{{ editor.id ? '编辑抽取程序' : '新建抽取程序' }}</h2>
-        <div class="sync-actions"><span class="ui-status">第 {{ step }} / 2 步</span><button class="sync-btn" type="button" @click="editor = null">关闭</button></div>
-      </header>
-      <div class="body">
-        <template v-if="step === 1">
-          <div class="sync-grid">
-            <label class="field">名称<input v-model="editor.name" maxlength="50" required /></label>
-            <label class="field">说明<input v-model="editor.description" /></label>
-          </div>
-          <label class="field"><span><input v-model="editor.enabled" type="checkbox" /> 保存后启用</span></label>
-          <div class="pick-layout">
-            <div>
-              <div class="sync-toolbar">
-                <el-select v-model="schema" @change="loadTables" filterable style="width:100%"><el-option label="选择 Schema" value="" /><el-option v-for="item in schemas" :key="item" :label="item" :value="item" /></el-select>
-                <input v-model="tableQuery" class="sync-search" placeholder="筛选表名" />
-              </div>
-              <div class="pick-list">
-                <button v-for="name in filteredTables" :key="name" type="button" @click="addTable(name)"><span>{{ name }}</span><em>加入</em></button>
-                <p v-if="schema && !filteredTables.length" class="sync-note">没有匹配的表。</p>
-              </div>
-            </div>
-            <div class="pick-list">
-              <div v-for="(item, index) in editor.tables" :key="`${item.schema}.${item.name}`" class="step-row">
-                <span>{{ index + 1 }}. {{ item.schema }}.{{ item.name }}</span>
-                <span class="sync-actions">
-                  <button type="button" :disabled="index === 0" @click="move(index, -1)">上移</button>
-                  <button type="button" :disabled="index === editor.tables.length - 1" @click="move(index, 1)">下移</button>
-                  <button class="danger" type="button" @click="editor.tables.splice(index, 1)">移除</button>
-                </span>
-              </div>
-              <p v-if="!editor.tables.length" class="sync-note">从左侧选取要落地的表。</p>
-            </div>
-          </div>
-        </template>
-        <template v-else>
-          <article v-for="item in editor.tables" :key="`${item.schema}.${item.name}`" class="map-card">
-            <strong>{{ item.schema }}.{{ item.name }}</strong>
-            <div class="sync-grid">
-              <label class="field">目标库<input v-model="item.target_db" /></label>
-              <label class="field">目标表名<input v-model="item.target_table" /></label>
-              <label class="field">装载方式
-                <el-select v-model="item.mode" filterable style="width:100%"><el-option label="全量覆盖" value="全量覆盖" /><el-option label="增量合并" value="增量合并" /></el-select>
-              </label>
-              <label v-if="item.mode === '增量合并'" class="field">主键
-                <el-select v-model="item.pk" filterable style="width:100%"><el-option v-for="column in usable(item)" :key="column.name" :label="column.name" :value="column.name" /></el-select>
-              </label>
-              <label v-if="item.mode === '增量合并'" class="field">水位列
-                <el-select v-model="item.watermark" filterable style="width:100%"><el-option v-for="column in usable(item)" :key="column.name" :label="column.name" :value="column.name" /></el-select>
-              </label>
-            </div>
-            <table>
-              <thead><tr><th>抽取</th><th>源字段</th><th>Oracle</th><th>MySQL，首次建表时生效</th></tr></thead>
-              <tbody>
-                <tr v-for="column in item.columns || []" :key="column.name">
-                  <td><input v-model="column.selected" type="checkbox" :disabled="!column.supported || locked(item, column.name)" /></td>
-                  <td>{{ column.name }}</td>
-                  <td>{{ column.oracle_label || column.oracle_type }}</td>
-                  <td>
-                    <input v-model="column.mysql_type" :disabled="!column.supported" />
-                    <small v-if="column.warning" class="sync-note">{{ column.warning }}</small>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </article>
-          <p class="sync-note">超过单行长度限制时，默认改为 TEXT。这里修改的类型只在目标表还不存在、第一次建表时使用。</p>
-        </template>
-        <p v-if="editorError" class="sync-result">{{ editorError }}</p>
+  <SyncDialog v-if="running" size="small" :title="`运行 ${running.name}`" subtitle="手动运行会立即开始抽取。" :busy="busy" @close="running = null" @submit="confirmRun">
+    <label class="sync-field"><span>业务日期</span><input v-model="bizDate" class="sync-input" type="date" data-autofocus /></label>
+    <p class="sync-note">默认取昨天。{{ running.mode_label === '增量' ? '增量合并会按已记录的水位继续。' : '全量覆盖的目标表会先清空再写入。' }}</p>
+    <template #footer>
+      <span />
+      <div class="sync-actions">
+        <button class="sync-btn" type="button" @click="running = null">取消</button>
+        <button class="sync-btn primary" type="submit" :disabled="busy || !bizDate">{{ busy ? '正在启动…' : '开始运行' }}</button>
       </div>
-      <footer>
-        <button v-if="step === 2" class="sync-btn" type="button" @click="step = 1">上一步</button>
-        <span v-else></span>
-        <button v-if="step === 1" class="sync-btn primary" type="button" :disabled="busy" @click="next">下一步</button>
-        <button v-else class="sync-btn primary" :disabled="busy">保存抽取程序</button>
-      </footer>
-    </form>
-  </div>
+    </template>
+  </SyncDialog>
+
+  <SyncDialog
+    v-if="editor"
+    ref="dialog"
+    :title="editor.id ? '编辑抽取程序' : '新建抽取程序'"
+    subtitle="先选择要抽取的 Oracle 表，再确认每张表的落地位置和字段。"
+    :error="editorError"
+    :dirty="dirty"
+    :busy="busy"
+    @close="editor = null"
+    @submit="step === 1 ? next() : save()"
+  >
+    <template #steps>
+      <ol class="sync-steps">
+        <li :class="{ active: step === 1, done: step > 1 }"><button type="button" @click="goStep(1)"><b>1</b>选择源表</button></li>
+        <li :class="{ active: step === 2 }"><button type="button" :disabled="busy" @click="goStep(2)"><b>2</b>落地与字段</button></li>
+      </ol>
+    </template>
+
+    <template v-if="step === 1">
+      <div class="sync-fields three">
+        <label class="sync-field"><span>程序名称 <i>*</i></span><input v-model="editor.name" class="sync-input" maxlength="50" placeholder="例如：店铺维表同步" data-autofocus /></label>
+        <label class="sync-field"><span>说明</span><input v-model="editor.description" class="sync-input" placeholder="可选，写清用途" /></label>
+        <div class="sync-field"><span>状态</span><label class="sync-switch"><el-switch v-model="editor.enabled" />{{ editor.enabled ? '保存后启用' : '保存为停用' }}</label></div>
+      </div>
+
+      <div class="pick-layout">
+        <section class="pick-panel">
+          <header><h3>Oracle 源表</h3><span class="sync-note">{{ schema ? `${filteredTables.length} 张` : '' }}</span></header>
+          <div v-if="schemaError" class="sync-alert is-warn">
+            <span>{{ schemaError }}</span>
+            <span class="sync-actions">
+              <button class="sync-link" type="button" @click="loadSchemas">重试</button>
+              <button class="sync-link" type="button" @click="openConnections">去更新连接</button>
+            </span>
+          </div>
+          <div class="pick-tools">
+            <el-select v-model="schema" filterable placeholder="选择 Schema" :loading="schemaLoading" loading-text="正在读取 Schema" no-data-text="没有可用的 Schema" :disabled="Boolean(schemaError)" @change="loadTables">
+              <el-option v-for="item in schemas" :key="item" :label="item" :value="item" />
+            </el-select>
+            <input v-model="tableQuery" class="sync-input" type="search" placeholder="筛选表名" aria-label="筛选表名" :disabled="!schema" />
+          </div>
+          <div class="pick-list">
+            <p v-if="tableLoading" class="pick-hint">正在读取表…</p>
+            <p v-else-if="tableError" class="pick-hint is-danger">{{ tableError }} <button class="sync-link" type="button" @click="loadTables">重试</button></p>
+            <p v-else-if="!schema" class="pick-hint">先选择一个 Schema，再从表清单里添加。</p>
+            <p v-else-if="!filteredTables.length" class="pick-hint">没有匹配的表。</p>
+            <template v-else>
+              <button v-for="name in shownTables" :key="name" class="pick-item" :class="{ picked: isPicked(name) }" type="button" @click="togglePick(name)">
+                <span class="sync-mono">{{ name }}</span><em>{{ isPicked(name) ? '已加入' : '加入' }}</em>
+              </button>
+              <p v-if="filteredTables.length > shownTables.length" class="pick-hint">只显示前 {{ shownTables.length }} 张，输入表名继续筛选。</p>
+            </template>
+          </div>
+          <footer v-if="addable.length && tableQuery.trim()">
+            <button class="sync-link" type="button" @click="addAll">加入筛选出的 {{ addable.length }} 张表</button>
+          </footer>
+        </section>
+
+        <section class="pick-panel">
+          <header><h3>已选源表</h3><span class="sync-note">{{ editor.tables.length }} / 50 · 按顺序抽取</span></header>
+          <ol class="pick-list">
+            <li v-if="!editor.tables.length" class="pick-hint">从左侧加入要落地的表。</li>
+            <li v-for="(item, index) in editor.tables" :key="keyOf(item)" class="picked-row">
+              <b class="sync-seq">{{ index + 1 }}</b>
+              <span class="sync-name"><strong class="sync-mono">{{ item.name }}</strong><small class="sync-note">{{ item.schema }} → {{ item.target_db }}.{{ item.target_table }}</small></span>
+              <span class="sync-row-actions">
+                <button class="sync-icon" type="button" :disabled="index === 0" aria-label="上移" title="上移" @click="move(index, -1)">↑</button>
+                <button class="sync-icon" type="button" :disabled="index === editor.tables.length - 1" aria-label="下移" title="下移" @click="move(index, 1)">↓</button>
+                <button class="sync-icon danger" type="button" aria-label="移除" title="移除" @click="editor.tables.splice(index, 1)">×</button>
+              </span>
+            </li>
+          </ol>
+        </section>
+      </div>
+    </template>
+
+    <div v-else-if="active" class="map-layout">
+      <aside class="map-nav">
+        <div class="sync-field">
+          <span>统一目标库</span>
+          <div class="sync-inline">
+            <el-autocomplete v-model="bulkDb" :fetch-suggestions="suggestDb" placeholder="选择目标库" aria-label="统一目标库" />
+            <button class="sync-btn" type="button" :disabled="!bulkDb" @click="applyDb">应用</button>
+          </div>
+        </div>
+        <button v-for="(item, index) in editor.tables" :key="keyOf(item)" class="map-nav__item" :class="{ active: index === activeIndex, invalid: issueOf(item) }" type="button" @click="selectTable(index)">
+          <strong class="sync-mono">{{ item.name }}</strong>
+          <small>{{ item.mode }} · {{ selectedCount(item) }}/{{ item.columns?.length || 0 }} 列</small>
+          <small v-if="issueOf(item)" class="is-danger">{{ issueOf(item) }}</small>
+        </button>
+      </aside>
+
+      <section class="map-card">
+        <header class="map-card__head">
+          <div><h3 class="sync-mono">{{ active.schema }}.{{ active.name }}</h3><p class="sync-note">落地到 {{ active.target_db || '?' }}.{{ active.target_table || '?' }}</p></div>
+          <button class="sync-btn" type="button" :disabled="refreshing" @click="refreshColumns(active)">{{ refreshing ? '正在刷新…' : '刷新源字段' }}</button>
+        </header>
+        <div class="sync-fields three">
+          <div class="sync-field"><span>目标库 <i>*</i></span>
+            <el-autocomplete v-model="active.target_db" :fetch-suggestions="suggestDb" placeholder="选择或输入目标库" aria-label="目标库" />
+          </div>
+          <label class="sync-field"><span>目标表名 <i>*</i></span><input v-model.trim="active.target_table" class="sync-input sync-mono" /></label>
+          <div class="sync-field"><span>装载方式</span>
+            <div class="sync-seg fill">
+              <button v-for="mode in modes" :key="mode" type="button" :class="{ active: active.mode === mode }" @click="setMode(active, mode)">{{ mode }}</button>
+            </div>
+          </div>
+          <template v-if="active.mode === '增量合并'">
+            <div class="sync-field span-2"><span>主键 <i>*</i></span>
+              <el-select v-model="active.pk" multiple filterable placeholder="选择一个或多个主键字段" @change="lockColumns(active)">
+                <el-option v-for="column in usable(active)" :key="column.name" :label="column.name" :value="column.name" />
+              </el-select>
+            </div>
+            <div class="sync-field"><span>水位列 <i>*</i></span>
+              <el-select v-model="active.watermark" filterable placeholder="选择水位列" @change="lockColumns(active)">
+                <el-option v-for="column in usable(active)" :key="column.name" :label="column.name" :value="column.name" />
+              </el-select>
+            </div>
+          </template>
+        </div>
+        <p class="sync-note">{{ active.mode === '增量合并' ? '只读取水位列大于上次记录的行，并按主键写入或更新。' : '每次先清空目标表，再写入源表全部数据。' }}</p>
+
+        <div class="sync-toolbar">
+          <input v-model="columnQuery" class="sync-input sync-search" type="search" placeholder="筛选字段" aria-label="筛选字段" />
+          <button class="sync-btn" type="button" @click="selectAll(active, true)">全选</button>
+          <button class="sync-btn" type="button" @click="selectAll(active, false)">全不选</button>
+          <span class="sync-note sync-count">已选 {{ selectedCount(active) }} / {{ active.columns?.length || 0 }} 列</span>
+        </div>
+        <div class="map-table-wrap">
+          <table class="map-table">
+            <thead><tr><th>抽取</th><th>源字段</th><th>Oracle 类型</th><th>MySQL 类型</th></tr></thead>
+            <tbody>
+              <tr v-for="column in shownColumns" :key="column.name" :class="{ off: !column.selected }">
+                <td><input v-model="column.selected" type="checkbox" :aria-label="`抽取 ${column.name}`" :disabled="!column.supported || locked(active, column.name)" /></td>
+                <td class="sync-mono">{{ column.name }}
+                  <span v-if="active.mode === '增量合并' && active.pk.includes(column.name)" class="sync-tag">主键</span>
+                  <span v-if="active.mode === '增量合并' && active.watermark === column.name" class="sync-tag">水位</span>
+                </td>
+                <td class="sync-mono">{{ column.oracle_label || column.oracle_type }}</td>
+                <td>
+                  <input v-model="column.mysql_type" class="sync-input sync-mono" :class="{ invalid: badType(column) }" :disabled="!column.supported" :aria-label="`${column.name} 的 MySQL 类型`" />
+                  <small v-if="badType(column)" class="is-danger">不支持这个 MySQL 类型</small>
+                  <small v-else-if="column.warning" class="is-warn">{{ column.warning }}</small>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="sync-note">MySQL 类型只在目标表不存在、首次建表时生效。单行超过长度限制的字段会自动改为 TEXT。</p>
+      </section>
+    </div>
+
+    <template #footer>
+      <span class="sync-note">已选 {{ editor.tables.length }} 张表</span>
+      <div class="sync-actions">
+        <button class="sync-btn" type="button" :disabled="busy" @click="dialog?.requestClose()">取消</button>
+        <button v-if="step === 2" class="sync-btn" type="button" :disabled="busy" @click="goStep(1)">上一步</button>
+        <button v-if="step === 1" class="sync-btn primary" type="submit" :disabled="busy">{{ busy ? '正在读取字段…' : '下一步' }}</button>
+        <button v-else class="sync-btn primary" type="submit" :disabled="busy">{{ busy ? '正在保存…' : '保存抽取程序' }}</button>
+      </div>
+    </template>
+  </SyncDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { syncApi, yesterday, type SyncColumn, type SyncProgram } from '@/api/sync'
+import { SYNC_IDENT, SYNC_MYSQL_TYPE, syncApi, syncError, syncStatusTone, yesterday, type SyncColumn, type SyncProgram } from '@/api/sync'
+import SyncDialog from './SyncDialog.vue'
 
+type Mode = '全量覆盖' | '增量合并'
 interface DraftTable {
   schema: string
   name: string
   target_db: string
   target_table: string
-  mode: '全量覆盖' | '增量合并'
-  pk: string
+  mode: Mode
+  pk: string[]
   watermark: string
   columns: SyncColumn[] | null
 }
 interface Draft { id: number | null; name: string; description: string; enabled: boolean; tables: DraftTable[] }
 
-const emit = defineEmits<{ ran: [id: number] }>()
+const props = defineProps<{ create?: boolean }>()
+const emit = defineEmits<{ ran: [id: number]; open: [tab: string] }>()
+const modes: Mode[] = ['全量覆盖', '增量合并']
+const filters = [{ key: 'all', label: '全部' }, { key: 'on', label: '已启用' }, { key: 'off', label: '已停用' }]
+
 const programs = ref<SyncProgram[]>([])
+const loading = ref(true)
 const error = ref('')
+const query = ref('')
+const filter = ref('all')
+const pending = ref(0)
+const dialog = ref<InstanceType<typeof SyncDialog> | null>(null)
 const editor = ref<Draft | null>(null)
+const snapshot = ref('')
 const editorError = ref('')
 const step = ref(1)
 const schemas = ref<string[]>([])
+const schemaLoading = ref(false)
+const schemaError = ref('')
 const tables = ref<string[]>([])
+const tableLoading = ref(false)
+const tableError = ref('')
 const schema = ref('')
 const tableQuery = ref('')
+const databases = ref<string[]>([])
 const defaultDb = ref('sj_stg')
+const bulkDb = ref('')
+const activeIndex = ref(0)
+const columnQuery = ref('')
+const refreshing = ref(false)
 const running = ref<SyncProgram | null>(null)
 const bizDate = ref(yesterday())
 const busy = ref(false)
-const filteredTables = computed(() => tables.value.filter(name => name.toLowerCase().includes(tableQuery.value.trim().toLowerCase())))
+
+const visible = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return programs.value.filter(item =>
+    (filter.value === 'all' || Boolean(item.enabled) === (filter.value === 'on'))
+    && (!q || `${item.name} ${item.description || ''}`.toLowerCase().includes(q)))
+})
+const dirty = computed(() => Boolean(editor.value) && JSON.stringify(editor.value) !== snapshot.value)
+const filteredTables = computed(() => {
+  const q = tableQuery.value.trim().toLowerCase()
+  return q ? tables.value.filter(name => name.toLowerCase().includes(q)) : tables.value
+})
+const shownTables = computed(() => filteredTables.value.slice(0, 300))
+const addable = computed(() => filteredTables.value.filter(name => !isPicked(name)))
+const active = computed(() => editor.value?.tables[activeIndex.value] || editor.value?.tables[0] || null)
+const shownColumns = computed(() => {
+  const q = columnQuery.value.trim().toLowerCase()
+  const list = active.value?.columns || []
+  return q ? list.filter(column => column.name.toLowerCase().includes(q)) : list
+})
+
+watch(() => editor.value?.name, () => { if (editorError.value === '请填写程序名称') editorError.value = '' })
+watch(() => editor.value?.tables.length, () => { if (editorError.value === '至少选择一张表') editorError.value = '' })
 
 async function load() {
   const [list, connections] = await Promise.all([syncApi.programs(), syncApi.connections()])
   programs.value = list.programs
   defaultDb.value = connections.mysql?.service_name || 'sj_stg'
 }
+async function reload() {
+  loading.value = true
+  error.value = ''
+  try { await load() } catch (err) { error.value = syncError(err, '抽取程序暂时无法加载') }
+  finally { loading.value = false }
+}
 
-function usable(item: DraftTable) { return (item.columns || []).filter(column => column.supported) }
-function locked(item: DraftTable, name: string) { return item.mode === '增量合并' && (name === item.pk || name === item.watermark) }
+function suggestDb(query: string, done: (items: Array<{ value: string }>) => void) {
+  const q = (query || '').trim().toLowerCase()
+  const list = databases.value.filter(db => !q || db.toLowerCase().includes(q))
+  done((list.length ? list : databases.value).map(value => ({ value })))
+}
+const keyOf = (item: DraftTable) => `${item.schema}.${item.name}`
+const usable = (item: DraftTable) => (item.columns || []).filter(column => column.supported)
+const selectedCount = (item: DraftTable) => (item.columns || []).filter(column => column.selected).length
+const locked = (item: DraftTable, name: string) => item.mode === '增量合并' && (item.pk.includes(name) || name === item.watermark)
+const badType = (column: SyncColumn) => {
+  const value = (column.mysql_type || '').trim().toUpperCase().replace(/\s/g, '')
+  return Boolean(column.supported && value && !SYNC_MYSQL_TYPE.test(value))
+}
+const isPicked = (name: string) => Boolean(editor.value?.tables.some(item => item.schema === schema.value && item.name === name))
+
+function issueOf(item: DraftTable) {
+  if (!SYNC_IDENT.test((item.target_db || '').trim())) return '目标库名称不正确'
+  if (!SYNC_IDENT.test(item.target_table || '')) return '目标表名只能用字母、数字和下划线'
+  const landing = `${item.target_db}.${item.target_table}`.toLowerCase()
+  if ((editor.value?.tables || []).filter(other => `${other.target_db}.${other.target_table}`.toLowerCase() === landing).length > 1) return '目标表重复'
+  if (!selectedCount(item)) return '至少选择一个字段'
+  if ((item.columns || []).some(badType)) return '有字段的 MySQL 类型不正确'
+  if (item.mode === '增量合并' && !item.pk.length) return '请选择主键'
+  if (item.mode === '增量合并' && !item.watermark) return '请选择水位列'
+  return ''
+}
 
 async function edit(id: number | null) {
   editorError.value = ''
   step.value = 1
   schema.value = ''
   tables.value = []
-  if (!id) {
-    editor.value = { id: null, name: '', description: '', enabled: true, tables: [] }
-  } else {
-    const program = await syncApi.program(id)
-    editor.value = {
-      id: program.id,
-      name: program.name,
-      description: program.description || '',
-      enabled: Boolean(program.enabled),
-      tables: (program.tables || []).map(table => ({
-        schema: table.source_schema,
-        name: table.source_table,
-        target_db: table.target_db,
-        target_table: table.target_table,
-        mode: table.mode === 'incremental' ? '增量合并' : '全量覆盖',
-        pk: table.pk_columns?.[0] || '',
-        watermark: table.watermark_column || '',
-        columns: table.columns || [],
-      })),
+  tableQuery.value = ''
+  tableError.value = ''
+  activeIndex.value = 0
+  columnQuery.value = ''
+  bulkDb.value = defaultDb.value
+  try {
+    if (!id) {
+      editor.value = { id: null, name: '', description: '', enabled: true, tables: [] }
+    } else {
+      const program = await syncApi.program(id)
+      editor.value = {
+        id: program.id,
+        name: program.name,
+        description: program.description || '',
+        enabled: Boolean(program.enabled),
+        tables: (program.tables || []).map(table => ({
+          schema: table.source_schema,
+          name: table.source_table,
+          target_db: table.target_db,
+          target_table: table.target_table,
+          mode: table.mode === 'incremental' ? '增量合并' : '全量覆盖',
+          pk: [...(table.pk_columns || [])],
+          watermark: table.watermark_column || '',
+          columns: table.columns || [],
+        })),
+      }
+      bulkDb.value = editor.value.tables[0]?.target_db || defaultDb.value
     }
+  } catch (err) {
+    ElMessage.error(syncError(err, '抽取程序暂时无法打开'))
+    return
   }
-  try { schemas.value = (await syncApi.schemas()).schemas } catch (err) { editorError.value = err instanceof Error ? err.message : '暂时读不到 Oracle Schema' }
+  snapshot.value = JSON.stringify(editor.value)
+  loadDatabases()
+  await loadSchemas()
+  const initial = editor.value?.tables[0]?.schema
+  if (initial && schemas.value.includes(initial) && !schema.value) {
+    schema.value = initial
+    loadTables()
+  }
+}
+
+async function loadSchemas() {
+  schemaLoading.value = true
+  schemaError.value = ''
+  try { schemas.value = (await syncApi.schemas()).schemas }
+  catch (err) { schemas.value = []; schemaError.value = syncError(err, '暂时读不到 Oracle Schema') }
+  finally { schemaLoading.value = false }
+}
+
+async function loadDatabases() {
+  try { databases.value = (await syncApi.databases()).databases }
+  catch { databases.value = [] }
 }
 
 async function loadTables() {
-  if (!schema.value) { tables.value = []; return }
-  try { tables.value = (await syncApi.tables(schema.value)).tables } catch (err) { editorError.value = err instanceof Error ? err.message : '暂时读不到表' }
+  const target = schema.value
+  tables.value = []
+  tableError.value = ''
+  if (!target) return
+  tableLoading.value = true
+  try {
+    const data = await syncApi.tables(target)
+    if (schema.value === target) tables.value = data.tables
+  } catch (err) {
+    if (schema.value === target) tableError.value = syncError(err, '暂时读不到表')
+  } finally {
+    if (schema.value === target) tableLoading.value = false
+  }
+}
+
+async function openConnections() {
+  if (dirty.value) {
+    try { await ElMessageBox.confirm('离开会丢失当前未保存的修改，继续前往连接页吗？', '前往连接页', { confirmButtonText: '前往', cancelButtonText: '留下' }) }
+    catch { return }
+  }
+  editor.value = null
+  emit('open', 'connections')
 }
 
 function addTable(name: string) {
-  if (!editor.value || editor.value.tables.some(item => item.schema === schema.value && item.name === name)) return
-  editor.value.tables.push({ schema: schema.value, name, target_db: defaultDb.value, target_table: `stg_${name.toLowerCase()}`, mode: '全量覆盖', pk: '', watermark: '', columns: null })
+  if (!editor.value || isPicked(name)) return
+  if (editor.value.tables.length >= 50) { editorError.value = '每个抽取程序最多 50 张表'; return }
+  editor.value.tables.push({ schema: schema.value, name, target_db: bulkDb.value || defaultDb.value, target_table: `stg_${name.toLowerCase()}`.slice(0, 64), mode: '全量覆盖', pk: [], watermark: '', columns: null })
 }
+function togglePick(name: string) {
+  if (!editor.value) return
+  const index = editor.value.tables.findIndex(item => item.schema === schema.value && item.name === name)
+  if (index >= 0) editor.value.tables.splice(index, 1)
+  else addTable(name)
+}
+function addAll() { for (const name of addable.value) addTable(name) }
 function move(index: number, offset: number) {
   const list = editor.value?.tables
   if (!list) return
-  const next = index + offset
-  ;[list[index], list[next]] = [list[next], list[index]]
+  const [item] = list.splice(index, 1)
+  list.splice(index + offset, 0, item)
+}
+
+function suggestKeys(item: DraftTable, primary: string[]) {
+  const columns = usable(item)
+  const names = new Set(columns.map(column => column.name))
+  if (!item.pk.length) {
+    const keys = primary.filter(name => names.has(name))
+    item.pk = keys.length ? keys : columns[0] ? [columns[0].name] : []
+  }
+  if (!item.watermark) item.watermark = columns.find(column => /DATE|TIME/i.test(column.oracle_type || ''))?.name || ''
 }
 
 async function ensureColumns(item: DraftTable) {
   if (item.columns) return
   const data = await syncApi.columns(item.schema, item.name)
   item.columns = data.columns
-  item.pk = item.pk || data.primary_key[0] || data.columns.find(column => column.supported)?.name || ''
-  item.watermark = item.watermark || data.columns.find(column => /DATE|TIME/i.test(column.oracle_type || ''))?.name || ''
+  suggestKeys(item, data.primary_key)
+}
+
+async function refreshColumns(item: DraftTable) {
+  refreshing.value = true
+  editorError.value = ''
+  try {
+    const data = await syncApi.columns(item.schema, item.name)
+    const old = new Map((item.columns || []).map(column => [column.name, column]))
+    item.columns = data.columns.map(column => {
+      const prev = old.get(column.name)
+      return prev && column.supported ? { ...column, selected: prev.selected, mysql_type: prev.mysql_type || column.mysql_type } : column
+    })
+    const names = new Set(usable(item).map(column => column.name))
+    item.pk = item.pk.filter(name => names.has(name))
+    if (!names.has(item.watermark)) item.watermark = ''
+    suggestKeys(item, data.primary_key)
+    if (item.mode === '增量合并') lockColumns(item)
+    ElMessage.success('源字段已刷新')
+  } catch (err) {
+    editorError.value = syncError(err, '字段没有刷新')
+  } finally { refreshing.value = false }
+}
+
+function lockColumns(item: DraftTable) {
+  for (const column of item.columns || []) if (column.supported && locked(item, column.name)) column.selected = true
+}
+function setMode(item: DraftTable, mode: Mode) {
+  item.mode = mode
+  if (mode === '增量合并') {
+    suggestKeys(item, (item.columns || []).filter(column => column.pk).map(column => column.name))
+    lockColumns(item)
+  }
+}
+function selectAll(item: DraftTable, value: boolean) {
+  for (const column of shownColumns.value) if (column.supported) column.selected = value || locked(item, column.name)
+}
+function selectTable(index: number) { activeIndex.value = index; columnQuery.value = '' }
+function applyDb() {
+  bulkDb.value = bulkDb.value.trim()
+  for (const item of editor.value?.tables || []) item.target_db = bulkDb.value
+  ElMessage.success(`已把全部表的目标库设为 ${bulkDb.value}`)
+}
+
+function goStep(target: number) {
+  if (target === step.value) return
+  if (target === 1) { step.value = 1; editorError.value = ''; return }
+  next()
 }
 
 async function next() {
-  if (!editor.value?.name.trim()) { editorError.value = '请填写程序名称'; return }
+  if (!editor.value || busy.value) return
+  const name = editor.value.name.trim()
+  if (!name) { editorError.value = '请填写程序名称'; return }
+  if (programs.value.some(item => item.name === name && item.id !== editor.value?.id)) { editorError.value = '已有同名抽取程序，换一个名称再保存'; return }
   if (!editor.value.tables.length) { editorError.value = '至少选择一张表'; return }
   editorError.value = ''
   busy.value = true
   try {
     for (const item of editor.value.tables) await ensureColumns(item)
+    if (activeIndex.value >= editor.value.tables.length) activeIndex.value = 0
     step.value = 2
   } catch (err) {
-    editorError.value = err instanceof Error ? err.message : '字段没有读取完成'
+    editorError.value = syncError(err, '字段没有读取完成')
   } finally { busy.value = false }
 }
 
 async function save() {
-  if (!editor.value) return
+  if (!editor.value || busy.value) return
+  const invalid = editor.value.tables.findIndex(item => issueOf(item))
+  if (invalid >= 0) {
+    selectTable(invalid)
+    const item = editor.value.tables[invalid]
+    editorError.value = `${item.name}：${issueOf(item)}`
+    return
+  }
   busy.value = true
   editorError.value = ''
   try {
-    for (const item of editor.value.tables) {
-      if (item.mode === '增量合并') {
-        for (const column of item.columns || []) if (column.name === item.pk || column.name === item.watermark) column.selected = true
-      }
-    }
-    const saved = await syncApi.saveProgram(editor.value.id, {
+    for (const item of editor.value.tables) lockColumns(item)
+    await syncApi.saveProgram(editor.value.id, {
       name: editor.value.name.trim(),
       description: editor.value.description.trim(),
       enabled: editor.value.enabled,
       tables: editor.value.tables.map(item => ({
         source_schema: item.schema,
         source_table: item.name,
-        target_db: item.target_db,
+        target_db: item.target_db.trim(),
         target_table: item.target_table,
         mode: item.mode,
-        pk_columns: item.mode === '增量合并' && item.pk ? [item.pk] : [],
+        pk_columns: item.mode === '增量合并' ? item.pk : [],
         watermark_column: item.mode === '增量合并' ? item.watermark : '',
         columns: item.columns,
       })),
@@ -253,35 +563,46 @@ async function save() {
     ElMessage.success('抽取程序已保存')
     editor.value = null
     await load()
-    return saved
   } catch (err) {
-    editorError.value = err instanceof Error ? err.message : '保存没有完成'
+    editorError.value = syncError(err, '保存没有完成')
   } finally { busy.value = false }
 }
 
 async function toggle(item: SyncProgram) {
-  await syncApi.enableProgram(item.id, !item.enabled)
-  await load()
+  pending.value = item.id
+  try {
+    await syncApi.enableProgram(item.id, !item.enabled)
+    ElMessage.success(item.enabled ? '已停用' : '已启用')
+    await load()
+  } catch (err) { ElMessage.error(syncError(err, '状态没有更新')) }
+  finally { pending.value = 0 }
 }
 function run(item: SyncProgram) { running.value = item; bizDate.value = yesterday() }
 async function confirmRun() {
-  if (!running.value) return
+  if (!running.value || busy.value) return
   busy.value = true
   try {
     const result = await syncApi.runProgram(running.value.id, bizDate.value)
     running.value = null
     emit('ran', result.id)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '没有开始运行')
+    ElMessage.error(syncError(err, '没有开始运行'))
   } finally { busy.value = false }
 }
-async function copy(id: number) { await syncApi.copyProgram(id); ElMessage.success('已复制'); await load() }
+async function copy(id: number) {
+  try { await syncApi.copyProgram(id); ElMessage.success('已复制'); await load() }
+  catch (err) { ElMessage.error(syncError(err, '没有复制')) }
+}
 async function remove(item: SyncProgram) {
-  try { await ElMessageBox.confirm(`删除抽取程序「${item.name}」？被流水线引用时不能删除。`, '删除确认') }
+  if (item.used_by?.length) { ElMessage.warning(`仍被流水线「${item.used_by.join('、')}」引用，请先从流水线移除`); return }
+  try { await ElMessageBox.confirm(`删除抽取程序「${item.name}」？已落地的数据不会删除。`, '删除确认', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }) }
   catch { return }
-  try { await syncApi.deleteProgram(item.id); await load() }
-  catch (err) { ElMessage.error(err instanceof Error ? err.message : '没有删除') }
+  try { await syncApi.deleteProgram(item.id); ElMessage.success('已删除'); await load() }
+  catch (err) { ElMessage.error(syncError(err, '没有删除')) }
 }
 
-onMounted(() => load().catch(err => { error.value = err instanceof Error ? err.message : '抽取程序暂时无法加载' }))
+onMounted(async () => {
+  await reload()
+  if (props.create && !error.value) edit(null)
+})
 </script>

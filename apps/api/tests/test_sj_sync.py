@@ -1,0 +1,105 @@
+import os
+from datetime import datetime, timedelta
+
+os.environ.setdefault("SJ_SYNC_EMBEDDED", "1")
+
+from sj_sync import jdbc_runtime  # noqa: E402
+from sj_sync.engine import Engine  # noqa: E402
+from sj_sync.schedule import latest_due  # noqa: E402
+from sj_sync.store import Store  # noqa: E402
+from sj_sync.typing_map import map_oracle_type  # noqa: E402
+
+
+def _drivers(tmp_path, monkeypatch, *names):
+    root = tmp_path / "drivers" / "maven" / "com.oracle.database.jdbc"
+    root.mkdir(parents=True)
+    for name in names:
+        (root / name).write_bytes(b"jar")
+    monkeypatch.delenv("ORACLE_JDBC_JAR", raising=False)
+    monkeypatch.setattr(jdbc_runtime, "driver_search_dirs", lambda: [(tmp_path / "drivers", "宿主机 DBeaver")])
+    return root
+
+
+def test_driver_discovery_prefers_newest_ojdbc(tmp_path, monkeypatch):
+    root = _drivers(tmp_path, monkeypatch, "ojdbc8-19.8.0.0.jar", "ojdbc11-23.5.0.24.07.jar", "ojdbc11-23.5.0.24.07-sources.jar")
+    assert jdbc_runtime.locate_jdbc_jar() == str(root / "ojdbc11-23.5.0.24.07.jar")
+
+
+def test_host_driver_path_falls_back_inside_container(tmp_path, monkeypatch):
+    root = _drivers(tmp_path, monkeypatch, "ojdbc8-19.8.0.0.jar", "ojdbc11-23.5.0.24.07.jar")
+    found = jdbc_runtime.resolve_jdbc_jar(r"C:\Users\me\AppData\Roaming\DBeaverData\drivers\ojdbc8-19.8.0.0.jar")
+    assert found["path"] == str(root / "ojdbc8-19.8.0.0.jar")
+    assert found["fallback"] is True
+
+
+def test_jdbc_timezone_defaults_to_shanghai(monkeypatch):
+    monkeypatch.delenv("ORACLE_JDBC_TIMEZONE", raising=False)
+    monkeypatch.delenv("ORACLE_JDBC_TIMEZONE_AS_REGION", raising=False)
+    assert jdbc_runtime.jdbc_timezone() == "Asia/Shanghai"
+    assert jdbc_runtime.timezone_as_region() == "false"
+
+
+def test_long_running_schedule_keeps_firing():
+    now = datetime(2026, 12, 28, 10, 0, 30)
+    anchor = now - timedelta(days=60)
+    due = latest_due(now, "interval", {"hours": 1, "start": "00:00", "end": "23:59"}, anchor)
+    assert due == datetime(2026, 12, 28, 10, 0)
+
+
+def test_decimal_scale_never_exceeds_precision():
+    assert map_oracle_type("NUMBER", 2, 4)[0] == "DECIMAL(4,4)"
+
+
+def _engine(tmp_path, fetch):
+    store = Store(tmp_path / "s.db", tmp_path / "k")
+    store.save_connection("oracle", {"host": "h", "port": 1, "username": "u", "expire_at": "2999-01-01T00:00"}, "p")
+    program_id = store.save_program(None, {
+        "name": "p", "description": "", "enabled": 1,
+        "tables": [{
+            "seq": 1, "source_schema": "S", "source_table": "T", "target_db": "d", "target_table": "t",
+            "mode": "full", "pk_columns": [], "watermark_column": None,
+            "columns": [{"name": "ID", "oracle_type": "NUMBER", "mysql_type": "BIGINT", "selected": True}],
+        }],
+    })
+
+    class Source:
+        def fetch(self, *_args):
+            return fetch()
+
+    class Target:
+        truncated = 0
+
+        def column_names(self, *_args):
+            return ["ID"]
+
+        def truncate(self, *_args):
+            self.truncated += 1
+
+        def insert(self, *_args):
+            store.request_cancel(1)
+
+    target = Target()
+    engine = Engine(store, Source, lambda: target)
+    run_id = engine.launch_program(store.get_program(program_id), "2026-12-27", start_thread=False)
+    return store, engine, target, run_id
+
+
+def test_failed_source_keeps_target_rows(tmp_path):
+    def fetch():
+        raise RuntimeError("boom")
+        yield []
+
+    store, engine, target, run_id = _engine(tmp_path, fetch)
+    engine.execute(run_id)
+    assert store.get_run(run_id)["status"] == "失败"
+    assert target.truncated == 0
+
+
+def test_cancel_during_extract_is_recorded_as_cancelled(tmp_path):
+    def fetch():
+        yield [{"ID": 1}]
+        yield [{"ID": 2}]
+
+    store, engine, _target, run_id = _engine(tmp_path, fetch)
+    engine.execute(run_id)
+    assert store.get_run(run_id)["status"] == "已取消"

@@ -2,10 +2,13 @@ def test_cutover_workspace_exposes_complete_release_controls(client, auth_header
     response = client.get('/api/v2/release/cutover', headers=auth_headers)
     assert response.status_code == 200
     data = response.get_json()['data']
-    assert data['persisted'] is False and data['decision'] == 'NO_GO'
+    assert data['persisted'] is True and data['decision'] == 'NO_GO'
     assert data['uat']['total'] == 10 and len(data['rollout']) == 4
     assert data['legacyEntries']['rollbackWindowHours'] == 24
-    assert data['migration']['baseline'] == 'blocked'
+    assert data['migration']['baseline'] == 'completed'
+    assert data['casePolicy']['mode'] == 'oa_archive_readonly'
+    assert data['uat']['cases'][3]['code'] == 'UAT-04'
+    assert '只读' in data['uat']['cases'][3]['scenario']
 
 
 def test_uat_result_requires_valid_status_and_evidence(client, auth_headers):
@@ -16,7 +19,7 @@ def test_uat_result_requires_valid_status_and_evidence(client, auth_headers):
     response = client.post('/api/v2/release/uat/UAT-02/result', headers=auth_headers, json={'status': 'passed', 'evidence': 'UAT-02-screen.png', 'tester': '业务负责人'})
     assert response.status_code == 200
     data = response.get_json()['data']
-    assert data['persisted'] is False and data['case']['tester'] == '业务负责人'
+    assert data['persisted'] is True and data['case']['tester'] == '业务负责人'
     assert client.post('/api/v2/release/uat/UAT-99/result', headers=auth_headers, json={'status': 'passed', 'evidence': 'x'}).status_code == 404
 
 
@@ -72,7 +75,7 @@ def test_joint_signoff_is_preview_only(client, auth_headers):
     assert missing.status_code == 422
     response = client.post('/api/v2/release/sign-offs/business', headers=auth_headers, json={'decision': 'approved', 'note': '业务验收通过'})
     assert response.status_code == 200 and response.get_json()['data']['signOff']['status'] == 'approved'
-    assert response.get_json()['data']['persisted'] is False
+    assert response.get_json()['data']['persisted'] is True
     assert client.post('/api/v2/release/sign-offs/unknown', headers=auth_headers, json={'decision': 'approved', 'note': 'x'}).status_code == 404
 
 

@@ -35,11 +35,13 @@ BASE_PERMISSIONS = [
     ("audit:workspace:read", "查看审计业务工作台", "审计业务台账"),
     ("audit:workspace:write", "维护审计业务工作台", "审计业务台账"),
     ("supervision:workspace:read", "查看监察案件、线索和走访", "监察管理"),
-    ("supervision:workspace:write", "维护监察案件、线索和走访", "监察管理"),
+    ("supervision:workspace:write", "导入案件档案并维护线索、走访", "监察管理"),
     ("supervision:workspace:all", "查看全部监察业务和敏感内容", "监察管理"),
-    ("supervision:case:approve", "审批监察案件立案与调查结论", "监察案件台账"),
-    ("supervision:case:archive", "执行监察案件结案归档", "监察案件台账"),
-    ("supervision:attachment:write", "上传和维护监察案件材料", "监察案件台账"),
+    ("supervision:clue:sensitive", "查看线索举报人敏感身份与联系方式", "监察管理"),
+    ("graph:read", "查看合作商关系图谱", "监察管理"),
+    ("supervision:case:approve", "（已停用）案件立案/结论审批改在 OA 办理", "监察案件台账"),
+    ("supervision:case:archive", "（已停用）案件结案归档改在 OA 办理", "监察案件台账"),
+    ("supervision:attachment:write", "（已停用）案件材料随 OA 导入展示，平台仅下载", "监察案件台账"),
     ("risk:governance:read", "查看风险分类、配置和覆盖率", "风险管理"),
     ("risk:governance:write", "维护风险分类和配置草稿", "风险管理"),
     ("risk:governance:publish", "发布风险配置版本", "风险管理"),
@@ -81,22 +83,35 @@ COMMON_STAFF_PERMISSIONS = {
     "tools:catalog:read", "tools:subscription:write", "tools:run:execute",
 }
 MANAGER_COMMON_PERMISSIONS = COMMON_STAFF_PERMISSIONS | {
-    "management:dashboard:read", "knowledge:document:publish",
+    "management:dashboard:read",
+    "management:ledger:read", "management:ledger:write",
+    "management:consultation:read", "management:consultation:write",
+    "management:plan:read", "management:plan:write",
+    "management:weekly:read", "management:weekly:write",
+    "knowledge:document:publish",
     "reports:run:manage", "tools:run:manage",
 }
+RETIRED_CASE_PERMISSIONS = {
+    "supervision:case:approve",
+    "supervision:case:archive",
+    "supervision:attachment:write",
+}
+
 ROLE_TEMPLATES = {
     "audit_supervision_lead": (
         "审监负责人", "统筹审计、监察、数字化和风险管理工作",
         MANAGER_COMMON_PERMISSIONS | {
             code for code, _, _ in BASE_PERMISSIONS
             if code.startswith(("management:", "audit:", "supervision:", "risk:", "models:"))
+            and code not in RETIRED_CASE_PERMISSIONS
         },
     ),
     "supervision_lead": (
-        "监察负责人", "负责监察案件、举报线索、走访和监察画像管理",
+        "监察负责人", "负责案件归档导入、举报线索、走访和监察画像管理（案件正式办理在 OA）",
         MANAGER_COMMON_PERMISSIONS | {
             code for code, _, _ in BASE_PERMISSIONS
             if code.startswith(("supervision:", "risk:governance:"))
+            and code not in RETIRED_CASE_PERMISSIONS
         },
     ),
     "audit_lead": (
@@ -112,10 +127,9 @@ ROLE_TEMPLATES = {
         } | {"management:ledger:read", "management:consultation:read", "management:weekly:read"},
     ),
     "inspector": (
-        "监察人员", "办理监察案件、举报线索、走访和画像处置",
+        "监察人员", "查看案件归档结果，办理举报线索、走访和画像处置",
         COMMON_STAFF_PERMISSIONS | {
             "management:dashboard:read", "supervision:workspace:read", "supervision:workspace:write",
-            "supervision:attachment:write",
             "supervision:profile:read", "supervision:profile:write", "supervision:profile:execute",
         },
     ),
@@ -157,7 +171,10 @@ def _seed_access_catalog() -> tuple[dict[str, SysPermission], dict[str, SysRole]
         db.session.add(admin_role)
     admin_role.name = "平台管理员"
     admin_role.description = "V2 平台最高管理角色"
-    admin_role.permissions = list(permission_by_code.values())
+    admin_role.permissions = [
+        permission for code, permission in permission_by_code.items()
+        if code not in RETIRED_CASE_PERMISSIONS
+    ]
     role_by_code[admin_role.code] = admin_role
 
     for code, (name, description, permission_codes) in ROLE_TEMPLATES.items():
@@ -255,6 +272,79 @@ def register_commands(app: Flask) -> None:
         _upsert_admin(username.strip(), name.strip(), password, roles["platform_admin"])
         db.session.commit()
         click.echo(f"V2 权限、标准角色及管理员 {username} 初始化完成。")
+
+    @app.cli.command("init-v2-uat-users")
+    @click.option("--password", envvar="V2_UAT_PASSWORD", required=True, prompt="UAT 账号初始密码", hide_input=True, help="UAT 账号统一初始密码，至少 8 位。")
+    @click.option("--confirm", default="", help="正式写入必须传入 INIT_V2_UAT_USERS。")
+    def init_v2_uat_users(password: str, confirm: str) -> None:
+        """Idempotently create standard-role accounts for business UAT permission checks."""
+        if confirm != "INIT_V2_UAT_USERS":
+            raise click.ClickException("操作被拒绝：请同时传入 --confirm INIT_V2_UAT_USERS")
+        if len(password) < 8:
+            raise click.ClickException("密码至少 8 位")
+        _, roles = _seed_access_catalog()
+        roster = (
+            ("uat_supervision_lead", "UAT监察负责人", "supervision_lead", "all"),
+            ("uat_audit_lead", "UAT审计负责人", "audit_lead", "all"),
+            ("uat_digital_lead", "UAT数字化负责人", "digital_lead", "all"),
+            ("uat_inspector", "UAT监察人员", "inspector", "self"),
+            ("uat_auditor", "UAT审计人员", "auditor", "self"),
+            ("uat_staff", "UAT全员", "business_staff", "self"),
+            ("uat_lead", "UAT审监负责人", "audit_supervision_lead", "all"),
+        )
+        created = updated = 0
+        for username, name, role_code, scope_type in roster:
+            role = roles.get(role_code)
+            if not role:
+                raise click.ClickException(f"缺少标准角色 {role_code}，请先执行 init-v2-system")
+            user = db.session.scalar(db.select(SysUser).where(SysUser.username == username))
+            if not user:
+                user = SysUser(
+                    username=username, name=name, status="active", password_hash="",
+                    source_system="uat-seed", source_id=username,
+                )
+                db.session.add(user)
+                created += 1
+            else:
+                user.name = name
+                user.status = "active"
+                updated += 1
+            user.set_password(password)
+            user.roles = [role]
+            user.data_scopes = [SysDataScope(scope_type=scope_type)]
+        db.session.commit()
+        click.echo(json.dumps({
+            "created": created,
+            "updated": updated,
+            "accounts": [
+                {"username": username, "name": name, "role": role_code, "scope": scope_type}
+                for username, name, role_code, scope_type in roster
+            ],
+            "note": "仅用于测试/UAT 环境。正式上线前请停用或改密，并完成真实业务账号导入。",
+        }, ensure_ascii=False, indent=2))
+
+    @app.cli.command("dispatch-model-schedules")
+    @click.option("--limit", default=20, show_default=True, help="本轮最多触发的到期模型数量。")
+    @click.option("--sync-pending/--no-sync-pending", default=True, show_default=True, help="同时回写进行中的同步运行状态。")
+    def dispatch_model_schedules(limit: int, sync_pending: bool) -> None:
+        """Dispatch due model projects that have schedule_enabled and next_run_at <= now."""
+        from app.services.model_schedule import dispatch_due_model_projects, sync_pending_model_runs
+
+        payload = {}
+        if sync_pending:
+            payload["sync"] = sync_pending_model_runs()
+        payload["dispatch"] = dispatch_due_model_projects(limit=max(1, int(limit)))
+        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    @app.cli.command("dispatch-ops-operation-tasks")
+    @click.option("--limit", default=20, show_default=True, help="本轮最多推进的任务数量。")
+    @click.option("--rounds", default=3, show_default=True, help="连续推进轮数，便于一次跑完 queued→completed。")
+    def dispatch_ops_operation_tasks(limit: int, rounds: int) -> None:
+        """Advance queued/running report export and tool operation tasks."""
+        from app.services.ops_operation_executor import dispatch_ops_operation_tasks as dispatch_ops
+
+        result = dispatch_ops(limit=max(1, int(limit)), rounds=max(1, int(rounds)))
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
 
     @app.cli.command("normalize-supervision-details")
     @click.option("--apply", "apply_changes", is_flag=True, help="将历史 JSON 案件明细写入结构化明细表。")
@@ -407,3 +497,18 @@ def register_commands(app: Flask) -> None:
             db.session.commit()
         result = import_monitor_project_ledger(excel_path, actor.id, refresh=refresh)
         click.echo(json.dumps({**summary, **result}, ensure_ascii=False, indent=2))
+
+    @app.cli.command("setup-neo4j-indexes")
+    def setup_neo4j_indexes() -> None:
+        """Create Neo4j constraints/indexes for graph MVP (does not migrate full data)."""
+        from app.services.neo4j_graph import Neo4jGraphService
+
+        service = Neo4jGraphService()
+        try:
+            health = service.health()
+            if health.get("status") != "UP":
+                raise click.ClickException(f"Neo4j 不可用：{health.get('message')}")
+            result = service.ensure_indexes()
+            click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+        finally:
+            service.close()

@@ -59,6 +59,9 @@
             <el-button type="success" :loading="mergeRunning" :disabled="!mergeInspectResult" @click="runMerge">
               执行合并并下载
             </el-button>
+            <el-button type="primary" plain :loading="mergeTaskSubmitting" :disabled="mergeRawFiles.length===0" @click="submitMergeUnifiedTask">
+              提交统一任务
+            </el-button>
           </div>
 
           <div v-if="mergeInspectResult" class="inspect-block">
@@ -135,6 +138,9 @@
             >
               执行拆分并下载
             </el-button>
+            <el-button type="primary" plain :loading="splitTaskSubmitting" :disabled="!splitRawFile || !canRunSplit" @click="submitSplitUnifiedTask">
+              提交统一任务
+            </el-button>
           </div>
 
           <el-form v-if="splitInspectResult && splitMode !== 'by_sheet'" label-width="120px" class="section-form tight-top">
@@ -165,6 +171,7 @@ import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
 import { inspectExcelFiles, mergeExcelFiles, splitExcelFile, downloadBlob } from '@/api/excel-tool'
+import { reportToolOperationsRepository } from '@/api/reportToolOperations'
 
 const activeTab = ref('merge')
 
@@ -177,6 +184,7 @@ const mergeColumnMode = ref('union')
 const mergeAddSource = ref(true)
 const mergeInspecting = ref(false)
 const mergeRunning = ref(false)
+const mergeTaskSubmitting = ref(false)
 const mergeInspectResult = ref(null)
 const mergePerFileSheet = ref([])
 
@@ -243,10 +251,34 @@ async function runMerge() {
     const blob = await mergeExcelFiles(fd)
     downloadBlob(blob, '合并结果.xlsx')
     ElMessage.success('已生成合并文件')
+    void submitMergeUnifiedTask(true)
   } catch (e) {
     ElMessage.error(e.message || '合并失败')
   } finally {
     mergeRunning.value = false
+  }
+}
+
+async function submitMergeUnifiedTask(silent = false) {
+  if (mergeRawFiles.value.length === 0) {
+    if (!silent) ElMessage.warning('请先选择文件')
+    return
+  }
+  mergeTaskSubmitting.value = true
+  try {
+    const filters = {
+      operation: 'merge',
+      headerRow: mergeHeaderRow.value,
+      addSourceColumn: mergeAddSource.value,
+      columnMode: mergeColumnMode.value,
+      perFileSheet: mergePerFileSheet.value
+    }
+    const response = await reportToolOperationsRepository.createToolTask('excel', 1, filters, mergeRawFiles.value)
+    ElMessage.success(silent ? `合并结果已下载，统一任务 ${response.data.task.code} 已登记` : `统一任务已登记：${response.data.task.code}`)
+  } catch (e) {
+    if (!silent) ElMessage.error(e.message || '统一任务提交失败')
+  } finally {
+    mergeTaskSubmitting.value = false
   }
 }
 
@@ -259,6 +291,7 @@ const splitMode = ref('by_column')
 const splitRowsPerFile = ref(5000)
 const splitInspecting = ref(false)
 const splitRunning = ref(false)
+const splitTaskSubmitting = ref(false)
 const splitInspectResult = ref(null)
 const splitSelectedSheet = ref('')
 const splitColumn = ref('')
@@ -370,10 +403,35 @@ async function runSplit() {
           : '按工作表拆分.zip'
     downloadBlob(blob, name)
     ElMessage.success('已生成拆分结果')
+    void submitSplitUnifiedTask(true)
   } catch (e) {
     ElMessage.error(e.message || '拆分失败')
   } finally {
     splitRunning.value = false
+  }
+}
+
+async function submitSplitUnifiedTask(silent = false) {
+  if (!splitRawFile.value) {
+    if (!silent) ElMessage.warning('请先选择文件')
+    return
+  }
+  splitTaskSubmitting.value = true
+  try {
+    const mode = splitMode.value
+    const filters = {
+      operation: mode === 'by_column' ? 'by_column' : mode === 'by_rows' ? 'by_rows' : 'by_sheet',
+      headerRow: splitHeaderRow.value,
+      sheet: splitSelectedSheet.value,
+      splitColumn: splitColumn.value,
+      rowsPerFile: splitRowsPerFile.value
+    }
+    const response = await reportToolOperationsRepository.createToolTask('excel', 1, filters, [splitRawFile.value])
+    ElMessage.success(silent ? `拆分结果已下载，统一任务 ${response.data.task.code} 已登记` : `统一任务已登记：${response.data.task.code}`)
+  } catch (e) {
+    if (!silent) ElMessage.error(e.message || '统一任务提交失败')
+  } finally {
+    splitTaskSubmitting.value = false
   }
 }
 </script>

@@ -1,4 +1,4 @@
-from flask import Blueprint, request
+from flask import Blueprint, request, send_file
 
 from app.common.errors import AppError
 from app.common.response import success
@@ -34,7 +34,15 @@ def evaluate(partner_id): return success(IntelligenceKnowledgeService(current_us
 
 @intelligence_knowledge_bp.get('/knowledge/<library>')
 @permission_required('knowledge:document:read')
-def knowledge(library): return success(IntelligenceKnowledgeService(current_user()).knowledge_workspace(library,str(request.args.get('query') or ''),str(request.args.get('status') or '')))
+def knowledge(library):
+    filters = {key: str(request.args.get(key) or '') for key in ('categoryL1', 'categoryL2', 'departmentL1', 'secretLevel', 'docType')}
+    return success(IntelligenceKnowledgeService(current_user()).knowledge_workspace(library, str(request.args.get('query') or ''), str(request.args.get('status') or ''), filters))
+
+@intelligence_knowledge_bp.get('/knowledge/policies/<document_id>/file')
+@permission_required('knowledge:document:read')
+def policy_file(document_id):
+    path, filename = IntelligenceKnowledgeService(current_user()).policy_file(document_id)
+    return send_file(path, mimetype='application/pdf', as_attachment=False, download_name=filename, max_age=0)
 
 @intelligence_knowledge_bp.post('/knowledge/<library>/documents/validate')
 @permission_required('knowledge:document:write')

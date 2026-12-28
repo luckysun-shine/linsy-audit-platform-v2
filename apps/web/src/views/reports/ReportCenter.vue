@@ -49,9 +49,9 @@
       </template>
 
       <section v-else-if="activeTab==='records'" class="records-panel">
-        <header><div><h2>报表生成记录</h2><p>集中查看异步生成进度、文件状态、下载和失效时间。</p></div><button type="button" @click="notify('生成记录已刷新')">刷新状态</button></header>
+        <header><div><h2>报表生成记录</h2><p>集中查看异步生成进度、文件状态、下载和失效时间。</p></div><button type="button" @click="refreshRecords">刷新状态</button></header>
         <div class="record-filters"><label><el-icon><Search /></el-icon><input v-model="recordKeyword" placeholder="搜索任务名称或执行人" /></label><button :class="{active:recordStatus==='all'}" @click="recordStatus='all'">全部</button><button :class="{active:recordStatus==='generating'}" @click="recordStatus='generating'">生成中</button><button :class="{active:recordStatus==='success'}" @click="recordStatus='success'">已完成</button><button :class="{active:recordStatus==='failed'}" @click="recordStatus='failed'">失败</button></div>
-        <div class="record-table-wrap"><table><thead><tr><th>任务编号</th><th>报表名称</th><th>查询条件</th><th>生成进度</th><th>文件状态</th><th>创建时间</th><th>预计失效</th><th>执行人</th><th>操作</th></tr></thead><tbody><tr v-for="record in filteredRecords" :key="record.id"><td>{{ record.id }}</td><td><strong>{{ record.name }}</strong></td><td>{{ record.condition }}</td><td><div class="record-progress"><div><i :style="{width:`${record.progress}%`}"></i></div><span>{{ record.progress }}%</span></div></td><td><em :class="record.status">{{ recordStatusLabel(record.status) }}</em></td><td>{{ record.createdAt }}</td><td>{{ record.expiresAt }}</td><td>{{ record.operator }}</td><td><button v-if="record.status==='success'" @click="notify(`${record.name}已加入下载任务`)">下载</button><button v-else-if="record.status==='generating'" @click="cancelRun(record)">取消任务</button><button v-else @click="rerun(record)">重新生成</button></td></tr></tbody></table></div>
+        <div class="record-table-wrap"><table><thead><tr><th>任务编号</th><th>报表名称</th><th>查询条件</th><th>生成进度</th><th>文件状态</th><th>创建时间</th><th>预计失效</th><th>执行人</th><th>操作</th></tr></thead><tbody><tr v-for="record in filteredRecords" :key="record.id"><td>{{ record.id }}</td><td><strong>{{ record.name }}</strong></td><td>{{ record.condition }}</td><td><div class="record-progress"><div><i :style="{width:`${record.progress}%`}"></i></div><span>{{ record.progress }}%</span></div></td><td><em :class="record.status">{{ recordStatusLabel(record.status) }}</em></td><td>{{ record.createdAt }}</td><td>{{ record.expiresAt }}</td><td>{{ record.operator }}</td><td><button v-if="record.status==='success'&&record.resultReady" @click="downloadResult(record)">下载</button><button v-else-if="record.status==='success'" @click="notify('结果文件尚未就绪，请稍后刷新')">等待文件</button><button v-else-if="record.status==='generating'" @click="cancelRun(record)">取消任务</button><button v-else @click="rerun(record)">重新生成</button></td></tr></tbody></table></div>
       </section>
 
       <section v-else class="subscriptions-panel">
@@ -145,7 +145,7 @@ import type { EChartsCoreOption } from 'echarts/core'
 
 interface Kpi {label:string;value:string}
 interface ReportDefinition {id:string;title:string;description:string;category:string;icon:string;source:string;frequency:string;owner:string;enabled:boolean;hasAnalysis:boolean;filters:string[];columns:string[];estimateRows:number;kpis:Kpi[]}
-interface GenerateRecord {id:string;name:string;condition:string;progress:number;status:'generating'|'success'|'failed';createdAt:string;expiresAt:string;operator:string}
+interface GenerateRecord {id:string;name:string;condition:string;progress:number;status:'generating'|'success'|'failed';createdAt:string;expiresAt:string;operator:string;resultReady?:boolean;resultFileName?:string}
 const router=useRouter(),route=useRoute()
 const reports:ReportDefinition[]=[
   {id:'purchase-bom-change',title:'采购物料BOM版本变化提示',description:'展示同一供应商下采购物料BOM版本变化，支持按采购时间、供应商和物料筛选导出。',category:'供应链',icon:'BOM',source:'采购订单反馈表',frequency:'每日 07:30',owner:'生豪（13976）',enabled:true,hasAnalysis:false,filters:['开始日期','结束日期','供应商','物料编码'],columns:['采购单号','供应商','物料编码','旧BOM版本','新BOM版本','变更日期','风险状态'],estimateRows:286,kpis:[{label:'版本变化物料',value:'42'},{label:'涉及供应商',value:'18'},{label:'高频变更',value:'7'},{label:'待核查',value:'12'}]},
@@ -278,14 +278,45 @@ function backToCatalog(){router.push('/reports')}
 async function toggleSubscription(id:string){const enabled=!subscriptions.value.includes(id);subscriptions.value=enabled?[...subscriptions.value,id]:subscriptions.value.filter(item=>item!==id);try{await reportToolOperationsRepository.subscribeReport(id,enabled);notify(enabled?'报表订阅已启用':'报表订阅已取消')}catch{subscriptions.value=enabled?subscriptions.value.filter(item=>item!==id):[...subscriptions.value,id]}}
 function resetQuery(){Object.keys(query).forEach(key=>delete query[key]);selectedReport.value?.filters.forEach(field=>query[field]='')}
 function filterOptions(field:string){if(field.includes('部门'))return ['审计监察部','财经中心','产品中心','渠道运营中心'];if(field.includes('渠道'))return ['国内经销','线上平台','线下门店','海外经销'];if(field.includes('状态'))return ['正常','异常','待复核'];return []}
-async function runQuery(){if(!selectedReport.value)return;querying.value=true;try{const response=await reportToolOperationsRepository.runReport(selectedReport.value.id,{...query});notify(`查询完成，共返回 ${response.data.rowCount.toLocaleString()} 条数据`)}finally{querying.value=false}}
-async function createExport(){if(!selectedReport.value)return;const response=await reportToolOperationsRepository.exportReport(selectedReport.value.id,{...query});records.value.unshift(mapTask(response.data.task));notify('已创建异步导出任务，可在生成记录中查看进度')}
+async function runQuery(){
+  if(!selectedReport.value)return
+  querying.value=true
+  try{
+    const response=await reportToolOperationsRepository.runReport(selectedReport.value.id,{...query})
+    const live=Boolean((response.data as any).sourceLive)
+    const source=String((response.data as any).source||'')
+    notify(live
+      ? `已从 ${source || '正式数据源'} 查询到 ${response.data.rowCount.toLocaleString()} 条`
+      : `查询预览完成（样例口径），约 ${response.data.rowCount.toLocaleString()} 条`)
+  }finally{querying.value=false}
+}
+async function createExport(){if(!selectedReport.value)return;const response=await reportToolOperationsRepository.exportReport(selectedReport.value.id,{...query});records.value.unshift(mapTask(response.data.task));notify('已创建异步导出任务，完成后可在生成记录下载正式结果')}
 async function rerun(record:GenerateRecord){const response=await reportToolOperationsRepository.reportTaskAction(record.id,'retry');Object.assign(record,mapTask(response.data.task));notify('已重新提交生成任务')}
-async function cancelRun(record:GenerateRecord){const response=await reportToolOperationsRepository.reportTaskAction(record.id,'cancel');record.status='failed';record.progress=response.data.task.progress;notify('任务已取消，当前为预览状态')}
+async function cancelRun(record:GenerateRecord){const response=await reportToolOperationsRepository.reportTaskAction(record.id,'cancel');Object.assign(record,mapTask(response.data.task));notify(response.data.persisted?'任务已取消':'任务已取消（样例预览）')}
+async function downloadResult(record:GenerateRecord){
+  try{
+    const blob=await reportToolOperationsRepository.downloadReportResult(record.id) as unknown as Blob
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url
+    link.download=record.resultFileName||`${record.id}.xlsx`
+    link.click()
+    URL.revokeObjectURL(url)
+    notify(`${record.name} 已开始下载`)
+  }catch(e:any){notify(e?.message||'结果下载失败')}
+}
+async function refreshRecords(){
+  try{
+    const response=await reportToolOperationsRepository.reports()
+    operationWorkspace.value=response.data
+    records.value=response.data.runs.map(mapTask)
+    notify('生成记录已刷新')
+  }catch{notify('刷新失败，请稍后重试')}
+}
 function recordStatusLabel(status:string){return status==='success'?'生成成功':status==='generating'?'生成中':'生成失败'}
 function valueTone(value:string){return value.includes('高')||value.includes('异常')?'danger':value.includes('中')||value.includes('待')?'warning':'success'}
 function notify(message:string){toast.value=message;window.clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value='',2600)}
-function mapTask(task:OperationTask):GenerateRecord{return{id:task.code,name:task.name,condition:Object.values(task.filters||{}).join(' · ')||'当前查询条件',progress:task.progress,status:task.status==='completed'?'success':task.status==='failed'||task.status==='cancelled'?'failed':'generating',createdAt:task.requestedAt||task.createdAt||'刚刚',expiresAt:task.retentionUntil||'—',operator:task.operator}}
+function mapTask(task:OperationTask):GenerateRecord{return{id:task.code,name:task.name,condition:Object.values(task.filters||{}).join(' · ')||'当前查询条件',progress:task.progress,status:task.status==='completed'?'success':task.status==='failed'||task.status==='cancelled'?'failed':'generating',createdAt:task.requestedAt||task.createdAt||'刚刚',expiresAt:task.retentionUntil||'—',operator:task.operator,resultReady:Boolean(task.resultReady),resultFileName:task.resultFileName||''}}
 onMounted(async()=>{try{const response=await reportToolOperationsRepository.reports();operationWorkspace.value=response.data;if(!subscriptions.value.length)subscriptions.value=[...response.data.subscriptions];records.value=response.data.runs.map(mapTask)}catch{/* 保留旧项目静态降级数据 */}})
 function sampleRows(report?:ReportDefinition){if(!report)return[];const values:Record<string,string[]>={
   '采购单号':['PO26011038','PO26011052','PO26011086'],'供应商':['贝卡特纺织','德沃康材料','川扬家居'],'物料编码':['WL-883102','WL-773821','WL-668203'],'旧BOM版本':['V2.1','V1.4','V3.0'],'新BOM版本':['V2.3','V1.5','V3.2'],'变更日期':['2026-11-02','2026-11-02','2026-11-01'],

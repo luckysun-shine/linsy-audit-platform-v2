@@ -39,6 +39,10 @@ def create_app(config_override: dict | None = None) -> Flask:
     app.register_blueprint(api_v2, url_prefix="/api/v2")
     register_legacy_audit_tools(app)
     register_sync_workspace(app)
+    from app.services.model_schedule import register_model_scheduler
+    from app.services.ops_operation_executor import register_ops_operation_executor
+    register_model_scheduler(app)
+    register_ops_operation_executor(app)
     _register_jwt_handlers()
     register_commands(app)
     return app

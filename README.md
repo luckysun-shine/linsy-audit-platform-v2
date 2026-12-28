@@ -110,6 +110,13 @@ docker compose --env-file .env.docker up -d --build
 
 浏览器打开 `http://127.0.0.1:8082`。
 
+#### 数据同步（Oracle JDBC）
+
+- Compose 会把宿主机 DBeaver 驱动目录只读挂载到容器：Windows 为 `%APPDATA%\DBeaverData\drivers`，macOS 为 `~/Library/DBeaverData/drivers`。其他位置可在 `.env.docker` 中设置 `DBEAVER_DRIVERS_DIR`。
+- 也可以把 `ojdbc*.jar` 放到 `docker/jdbc/`。都找不到时使用镜像内置的 ojdbc11。
+- 容器和 JDBC 默认使用 `Asia/Shanghai` 时区，可通过 `APP_TIMEZONE`、`ORACLE_JDBC_TIMEZONE` 调整。
+- 数据同步配置保存在 Docker 卷 `linsy_v2_sync_data`。
+
 ### 5. 迁移已有业务数据
 
 不要把 SQL dump 提交到 Git。在有数据的机器上导出，拷到目标机后导入**本机 MySQL**：
@@ -155,6 +162,8 @@ python -m flask --app manage db upgrade
 python -m flask --app manage init-v2-system
 # 由指定管理员本人设置初始密码时再执行：
 python -m flask --app manage init-v2-admin
+# 仅测试/UAT：生成分角色验收账号（执行时输入初始密码）
+python -m flask --app manage init-v2-uat-users --confirm INIT_V2_UAT_USERS
 python manage.py
 ```
 

@@ -73,10 +73,13 @@
   --control-height-sm: 34px;
   --control-height-lg: 42px;
   --topbar-height: 60px;
-  --page-inline: clamp(18px, 2.2vw, 32px);
-  --page-block: clamp(20px, 2vw, 28px);
+  --page-inline: clamp(16px, 1.8vw, 28px);
+  --page-block: clamp(18px, 1.8vw, 26px);
   --content-max: 1680px;
-  --sidebar-width: 248px;
+  --sidebar-width: 244px;
+  --bp-compact: 860px;
+  --bp-stack: 980px;
+  --bp-tablet: 1180px;
   --aside-width: 292px;
 
   /* ── Modern Soft Border Radii ── */

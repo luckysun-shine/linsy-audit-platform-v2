@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.common.errors import AppError
+from app.services.cutover_readiness import CutoverReadinessService, _health_gate
 
 
 ROLE_MATRIX = [
@@ -15,12 +16,12 @@ ROLE_MATRIX = [
 ]
 
 BASE_GATES = [
-    {"code": "automated-tests", "name": "自动化回归", "status": "passed", "evidence": "后端 118 项、前端类型与 UI 基线"},
+    {"code": "automated-tests", "name": "自动化回归", "status": "passed", "evidence": "后端自动化、前端类型与 UI 基线持续通过"},
     {"code": "security-baseline", "name": "安全基线", "status": "passed", "evidence": "权限、响应头、上传路径和密钥扫描"},
     {"code": "bundle-budget", "name": "前端构建预算", "status": "passed", "evidence": "路由与依赖拆包，单包预算受控"},
-    {"code": "database-migration", "name": "正式数据库迁移演练", "status": "blocked", "evidence": "依据当前决定暂不创建 V2 表"},
-    {"code": "business-uat", "name": "业务 UAT 签字", "status": "pending", "evidence": "等待业务用户执行验收脚本"},
-    {"code": "production-window", "name": "生产窗口与回滚授权", "status": "pending", "evidence": "等待 Sprint 12 联合确认"},
+    {"code": "database-migration", "name": "正式数据库迁移演练", "status": "passed", "evidence": "V2 独立库已建表，首批审计/监察数据已导入"},
+    {"code": "business-uat", "name": "业务 UAT 签字", "status": "pending", "evidence": "等待业务用户执行十条 UAT 并归档证据"},
+    {"code": "production-window", "name": "生产窗口与回滚授权", "status": "pending", "evidence": "等待并行试运行与联合签署"},
 ]
 
 
@@ -30,20 +31,46 @@ class ReleaseReadinessService:
 
     @staticmethod
     def _preview(payload: dict) -> dict:
-        return {"persisted": False, "migrationPending": True, **payload}
+        return {"persisted": False, "migrationPending": False, **payload}
 
     def workspace(self) -> dict:
         gates = [dict(item) for item in BASE_GATES]
-        return self._preview({
-            "release": "v2-pre-migration",
-            "decision": "NO_GO",
-            "decisionReason": "数据库迁移演练和业务 UAT 尚未完成",
+        health = _health_gate()
+        # Reflect live health into automated readiness summary.
+        for gate in gates:
+            if gate["code"] == "automated-tests":
+                gate["status"] = "passed" if health["status"] == "passed" else "pending"
+                gate["evidence"] = health.get("evidence") or gate["evidence"]
+        cutover = CutoverReadinessService(self.user).workspace()
+        uat = cutover.get("uat") or {}
+        if uat.get("passed") == uat.get("total") and uat.get("total"):
+            for gate in gates:
+                if gate["code"] == "business-uat":
+                    gate["status"] = "passed"
+                    gate["evidence"] = f"已保存 UAT {uat['passed']}/{uat['total']}"
+        signoffs = cutover.get("signOffs") or []
+        if signoffs and all(item.get("status") == "approved" for item in signoffs):
+            for gate in gates:
+                if gate["code"] == "production-window":
+                    gate["status"] = "passed"
+                    gate["evidence"] = "联合签署已落库"
+        blockers = [item for item in gates if item["status"] != "passed"]
+        decision = "GO" if not blockers else "NO_GO"
+        reason = "门禁已全部通过" if decision == "GO" else "业务 UAT、并行试运行、生产最小权限与联合签署尚未全部满足"
+        return {
+            "persisted": True,
+            "migrationPending": False,
+            "release": "v2-uat-ready",
+            "decision": decision,
+            "decisionReason": reason,
             "gates": gates,
+            "healthGate": health,
             "summary": {status: sum(item["status"] == status for item in gates) for status in ("passed", "pending", "blocked")},
             "roleMatrix": ROLE_MATRIX,
             "observability": {"health": "/api/v2/health/live", "readiness": "/api/v2/health/ready", "requestId": True, "responseTime": True, "alertChannels": ["应用错误率", "P95 响应时间", "任务积压", "数据库连接"]},
             "targets": {"apiP95Ms": 800, "listP95Ms": 1200, "dashboardP95Ms": 2000, "rtoMinutes": 60, "rpoMinutes": 15},
-        })
+            "casePolicy": "oa_archive_readonly",
+        }
 
     def migration_rehearsal(self, data: dict) -> dict:
         source = data.get("source")

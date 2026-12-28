@@ -34,7 +34,7 @@
     <section v-if="operationWorkspace" class="task-overview">
       <header><div><span>UNIFIED TASK CENTER</span><h2>统一任务与额度</h2><p>集中查看四项工具的今日配额、执行进度、失败重试及结果保留期。</p></div><strong>{{ operationWorkspace.summary.running }} 个任务运行中</strong></header>
       <div class="quota-grid"><article v-for="quota in operationWorkspace.catalog" :key="quota.id"><div><strong>{{ quota.name }}</strong><span>结果保留 {{ quota.retentionDays }} 天</span></div><b>{{ quota.quota.remaining.toLocaleString() }}</b><small>剩余 / {{ quota.quota.daily.toLocaleString() }}</small><div><i :style="{width:`${Math.round(quota.quota.used/quota.quota.daily*100)}%`}"></i></div></article></div>
-      <div class="task-list"><article v-for="task in operationWorkspace.tasks" :key="task.code"><div><strong>{{ task.name }}</strong><span>{{ task.code }} · {{ task.operator }}</span></div><div class="task-progress"><i :style="{width:`${task.progress}%`}"></i></div><em :class="task.status">{{ taskStatus(task.status) }} {{ task.progress }}%</em><small>保留至 {{ task.retentionUntil }}</small><button v-if="task.status==='running'" @click="operateTask(task.code,'cancel')">取消</button><button v-else-if="task.status==='failed'" @click="operateTask(task.code,'retry')">重试</button></article></div>
+      <div class="task-list"><article v-for="task in operationWorkspace.tasks" :key="task.code"><div><strong>{{ task.name }}</strong><span>{{ task.code }} · {{ task.operator }}</span></div><div class="task-progress"><i :style="{width:`${task.progress}%`}"></i></div><em :class="task.status">{{ taskStatus(task.status) }} {{ task.progress }}%</em><small>保留至 {{ task.retentionUntil }}</small><button v-if="task.resultReady" @click="downloadTask(task)">下载</button><button v-else-if="task.status==='queued'||task.status==='running'" @click="operateTask(task.code,'cancel')">取消</button><button v-else-if="task.status==='failed'" @click="operateTask(task.code,'retry')">重试</button></article></div>
     </section>
 
     <section class="tool-catalog">
@@ -54,11 +54,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, type Component } from 'vue'
+import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Folder, Location, Picture, Search, Shop, Tickets } from '@element-plus/icons-vue'
 import { usePersistentSelection } from '@/composables/usePersistentSelection'
-import { reportToolOperationsRepository, type ToolWorkspace } from '@/api/reportToolOperations'
+import { reportToolOperationsRepository, type OperationTask, type ToolWorkspace } from '@/api/reportToolOperations'
 
 type ToolCategory = 'all' | 'data' | 'forensics' | 'analysis'
 interface ToolItem { id:string; title:string; eyebrow:string; description:string; category:Exclude<ToolCategory,'all'>; categoryLabel:string; path:string; icon:Component; theme:string; capabilities:string[] }
@@ -92,7 +92,22 @@ function selectCategory(value:string){ category.value = value as ToolCategory }
 async function toggleToolSubscription(id:string){const enabled=!toolSubscriptions.value.includes(id);toolSubscriptions.value=enabled?[...toolSubscriptions.value,id]:toolSubscriptions.value.filter(item=>item!==id);try{await reportToolOperationsRepository.subscribeTool(id,enabled)}catch{toolSubscriptions.value=enabled?toolSubscriptions.value.filter(item=>item!==id):[...toolSubscriptions.value,id]}}
 function taskStatus(status:string){return status==='completed'?'已完成':status==='failed'?'失败':status==='cancelled'?'已取消':status==='queued'?'排队中':'运行中'}
 async function operateTask(code:string,action:'cancel'|'retry'){const response=await reportToolOperationsRepository.toolTaskAction(code,action);if(!operationWorkspace.value)return;const index=operationWorkspace.value.tasks.findIndex(item=>item.code===code);if(index>=0)operationWorkspace.value.tasks[index]=response.data.task}
-onMounted(async()=>{try{const response=await reportToolOperationsRepository.tools();operationWorkspace.value=response.data;if(!toolSubscriptions.value.length)toolSubscriptions.value=[...response.data.subscriptions]}catch{/* 旧工具入口仍可独立使用 */}})
+async function downloadTask(task:OperationTask){
+  try{
+    const blob=await reportToolOperationsRepository.downloadToolResult(task.code) as unknown as Blob
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url
+    link.download=task.resultFileName||`${task.code}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }catch{/* 保持静默，任务列表仍可操作 */}
+}
+let pollTimer:number|undefined
+async function loadWorkspace(){try{const response=await reportToolOperationsRepository.tools();operationWorkspace.value=response.data;if(!toolSubscriptions.value.length)toolSubscriptions.value=[...response.data.subscriptions];const running=response.data.tasks.some(item=>item.status==='queued'||item.status==='running');if(running&&!pollTimer)pollTimer=window.setInterval(()=>{void refreshWhileRunning()},6500);if(!running&&pollTimer){window.clearInterval(pollTimer);pollTimer=undefined}}catch{/* 旧工具入口仍可独立使用 */}}
+async function refreshWhileRunning(){try{const response=await reportToolOperationsRepository.tools();operationWorkspace.value=response.data;const running=response.data.tasks.some(item=>item.status==='queued'||item.status==='running');if(!running&&pollTimer){window.clearInterval(pollTimer);pollTimer=undefined}}catch{/* ignore */}}
+onMounted(()=>{void loadWorkspace()})
+onUnmounted(()=>{if(pollTimer)window.clearInterval(pollTimer)})
 </script>
 
 <style scoped>

@@ -1,0 +1,142 @@
+import request from '@/utils/request'
+
+interface Envelope<T> {
+  code: string | number
+  message: string
+  data: T
+}
+
+export interface PresenceHealth {
+  status: 'UP' | 'DOWN'
+  configured?: boolean
+  rowCount?: number
+  dateFrom?: string
+  dateTo?: string
+  message?: string
+}
+
+export interface PresenceNote {
+  id: string
+  author: string
+  time: string
+  content: string
+  employeeNo?: string
+  bizDate?: string
+}
+
+export interface PresenceSegment {
+  track: string
+  trackLabel?: string
+  segmentType?: string
+  time: string
+  sortTime?: string
+  seq?: number
+  label: string
+  place: string
+  source: string
+  sourceId: string
+  marked?: boolean
+  intranetLabel?: string
+  mergedCount?: number
+  mergedLastTime?: string
+  mergedIds?: string[]
+}
+
+export interface PresenceRow {
+  id: string
+  date: string
+  org: string
+  orgFull?: string
+  employeeNo: string
+  name: string
+  expectType: string
+  expectText: string
+  trajectory: string
+  startPlace: string
+  endPlace: string
+  cityPath: string
+  pattern: string
+  signal: string
+  marks: string[]
+  hasFace?: boolean
+  hasSession?: boolean
+  hasRemoteSession?: boolean
+  hasPunch?: boolean
+  hasVehicle?: boolean
+  hasTicket?: boolean
+  travelCity?: string
+  segments: {
+    timeline: PresenceSegment[]
+    declared: PresenceSegment[]
+    observed: PresenceSegment[]
+    support: PresenceSegment[]
+  }
+  notes: PresenceNote[]
+}
+
+export interface PresenceOrgDay {
+  org: string
+  date: string
+  person_day: number
+  on_site: number
+  short_leave: number
+  travel: number
+  base_during_travel: number
+  punch_only: number
+  remote_online: number
+  leave_or_rest: number
+  unknown: number
+  marked: number
+  with_face?: number
+  with_session?: number
+  with_remote_session?: number
+  with_punch?: number
+  with_vehicle?: number
+  with_ticket?: number
+}
+
+export interface PresenceBundle {
+  BATCH_LABEL: string
+  dateFrom: string
+  dateTo: string
+  orgs: string[]
+  orgsByMonth?: Record<string, string[]>
+  latestFreezeYm?: string
+  ORG_DAYS: PresenceOrgDay[]
+  ROWS: PresenceRow[]
+  SOURCE_DOCS?: Record<string, PresenceSourceDoc>
+  meta?: { rowCount?: number; orgCount?: number; segmentCount?: number; markCount?: number }
+}
+
+export interface PresenceSourceDoc {
+  type: string
+  title: string
+  subtitle?: string
+  fields: Array<[string, string]>
+}
+
+export interface PresenceDataIssue {
+  issue_id?: string
+  issue_type?: string
+  object_key?: string
+  employee_no?: string
+  biz_date?: string
+  issue_status?: string
+  opened_at?: string
+  resolved_at?: string
+  [key: string]: unknown
+}
+
+const BASE = '/v2/presence'
+
+export const presenceApi = {
+  health: () => request.get<unknown, Envelope<PresenceHealth>>(`${BASE}/health`, { silentError: true } as never),
+  bundle: (params: { from?: string; to?: string } = {}) =>
+    request.get<unknown, Envelope<PresenceBundle>>(`${BASE}/bundle`, { params, timeout: 180000 } as never),
+  sourceDoc: (source: string, id: string) =>
+    request.get<unknown, Envelope<PresenceSourceDoc>>(`${BASE}/source-doc`, { params: { source, id } }),
+  addNote: (payload: { employeeNo: string; bizDate: string; content: string; author?: string }) =>
+    request.post<unknown, Envelope<PresenceNote>>(`${BASE}/notes`, payload),
+  deleteNote: (noteId: string) => request.delete<unknown, Envelope<{ id: string }>>(`${BASE}/notes/${encodeURIComponent(noteId)}`),
+  dataIssues: () => request.get<unknown, Envelope<{ items: PresenceDataIssue[]; total: number }>>(`${BASE}/data-issues`),
+}

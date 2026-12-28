@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 
 from app.common.errors import AppError
+from app.services.policy_catalog import policy_documents, policy_facets, policy_file_path, policy_haystack, policy_source
 
 
 EMPLOYEES = [
@@ -20,7 +21,6 @@ PARTNERS = [
 
 LIBRARIES = {"policies":"制度库","business-standards":"业务标准库","work-templates":"工作模板库","position-risks":"岗位风险标准库","position-skills":"岗位技能库"}
 DOCUMENTS = [
-    {"id":"DOC-001","library":"policies","code":"ZD-2026-018","title":"员工廉洁从业与利益冲突管理制度","category":"廉洁合规","tags":["全员","利益冲突"],"version":"V3.2","status":"published","statusLabel":"已发布","owner":"审计监察部","effectiveFrom":"2026-01-01","effectiveTo":"2028-12-31","visibility":"全员","attachmentCount":2,"source":"旧制度库","updatedAt":"2026-10-28 14:20","summary":"明确廉洁行为边界、利益冲突申报和违规处置要求。"},
     {"id":"DOC-002","library":"business-standards","code":"BZ-2026-033","title":"经销商补贴核算业务标准","category":"渠道管理","tags":["经销商","补贴"],"version":"V2.1","status":"review","statusLabel":"待审核","owner":"渠道运营中心","effectiveFrom":"2026-12-01","effectiveTo":"2027-11-30","visibility":"指定部门","attachmentCount":3,"source":"业务标准文档","updatedAt":"2026-11-09 16:10","summary":"统一补贴申请、核算、审批和差异追溯口径。"},
     {"id":"DOC-003","library":"work-templates","code":"MB-2026-009","title":"监察案件调查报告模板","category":"监察模板","tags":["案件","报告"],"version":"V1.8","status":"published","statusLabel":"已发布","owner":"监察组","effectiveFrom":"2026-09-01","effectiveTo":"","visibility":"审监人员","attachmentCount":1,"source":"工作模板库","updatedAt":"2026-09-18 10:30","summary":"适用于监察案件事实、证据、定性和处理建议编制。"},
     {"id":"DOC-004","library":"position-risks","code":"GW-2026-021","title":"采购经理岗位风险标准","category":"采购岗位","tags":["关键岗位","采购"],"version":"V4.0","status":"published","statusLabel":"已发布","owner":"审计监察部","effectiveFrom":"2026-11-01","effectiveTo":"2027-10-31","visibility":"全员","attachmentCount":2,"source":"岗位风险配置","updatedAt":"2026-11-01 09:00","summary":"覆盖价格商定、合作商引入、合同和资金审批等岗位风险。"},
@@ -62,13 +62,41 @@ class IntelligenceKnowledgeService:
         result={"version":"PARTNER-3.1","score":item["score"],"level":item["status"],"executedAt":datetime.now(timezone.utc).isoformat(),"taskCode":f"PROFILE-{datetime.now().strftime('%Y%m%d%H%M%S')}","mode":mode}
         return {"persisted":False,"partnerId":partner_id,"result":result,"factors":deepcopy(item["signals"])}
 
-    def knowledge_workspace(self, library: str, query: str="", status: str="") -> dict:
-        self._library(library); rows=[deepcopy(row) for row in DOCUMENTS if row["library"]==library]
-        if query: rows=[row for row in rows if query.lower() in (row["title"]+row["summary"]+" ".join(row["tags"])).lower()]
+    def knowledge_workspace(self, library: str, query: str="", status: str="", filters: dict | None = None) -> dict:
+        self._library(library)
+        filters = filters or {}
+        source_rows = policy_documents() if library=="policies" else [deepcopy(row) for row in DOCUMENTS if row["library"]==library]
+        rows = source_rows
+        if query:
+            needle = query.lower()
+            if library=="policies":
+                rows=[row for row in rows if needle in policy_haystack(row)]
+            else:
+                rows=[row for row in rows if needle in (row["title"]+row["summary"]+" ".join(row["tags"])).lower()]
         if status: rows=[row for row in rows if row["status"]==status]
-        return {"source":"migration-preview","migrationPending":True,"persisted":False,"library":{"code":library,"name":LIBRARIES[library]},"items":rows,
-                "summary":{"total":len(rows),"published":sum(row["status"]=="published" for row in rows),"pending":sum(row["status"]=="review" for row in rows),"expiring":sum(bool(row["effectiveTo"]) and row["effectiveTo"]<="2027-01-31" for row in rows)},
+        for key in ("categoryL1", "categoryL2", "departmentL1", "secretLevel", "docType"):
+            value = str(filters.get(key) or "").strip()
+            if value: rows=[row for row in rows if str(row.get(key) or "")==value]
+        payload = {"source":"migration-preview","migrationPending":True,"persisted":False,"library":{"code":library,"name":LIBRARIES[library]},"items":rows,
+                "summary":{"total":len(rows),"published":sum(row["status"]=="published" for row in rows),"pending":sum(row["status"]=="review" for row in rows),"expiring":sum(bool(row.get("effectiveTo")) and str(row.get("effectiveTo"))<="2027-01-31" for row in rows)},
                 "workflow":["draft","review","published","expired","abolished"],"visibilityOptions":["全员","审监人员","指定部门","管理员"]}
+        if library=="policies":
+            catalog = policy_source()
+            payload["catalog"] = catalog
+            payload["facets"] = policy_facets(source_rows)
+            payload["summary"].update({
+                "files": sum(bool(row.get("hasFile")) for row in rows),
+                "confidential": sum(row.get("secretLevel") in {"机密", "绝密"} for row in rows),
+                "process": sum(row.get("docType")=="流程" for row in rows),
+            })
+        return payload
+
+    def policy_file(self, document_id: str):
+        row = next((item for item in policy_documents() if item["id"]==document_id), None)
+        if not row: raise AppError("DOCUMENT_NOT_FOUND", "制度不存在", 404)
+        path = policy_file_path(row)
+        if not path: raise AppError("POLICY_FILE_NOT_FOUND", "该制度尚未接入原文文件", 404)
+        return path, str(row.get("fileName") or path.name)
 
     def validate_document(self, library: str, data: dict) -> dict:
         self._library(library)
@@ -83,7 +111,7 @@ class IntelligenceKnowledgeService:
         return {"persisted":False,"record":record}
 
     def transition_document(self, document_id: str, data: dict) -> dict:
-        row=next((deepcopy(item) for item in DOCUMENTS if item["id"]==document_id), None)
+        row=next((item for item in [*policy_documents(), *deepcopy(DOCUMENTS)] if item["id"]==document_id), None)
         if not row: raise AppError("DOCUMENT_NOT_FOUND", "知识文档不存在", 404)
         action=str(data.get("action") or ""); current=str(data.get("currentStatus") or row["status"])
         transitions={"draft":{"submit":"review"},"review":{"publish":"published","reject":"draft"},"published":{"expire":"expired","abolish":"abolished"}}

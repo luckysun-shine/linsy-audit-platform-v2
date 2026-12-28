@@ -10,13 +10,13 @@ const feature = (path: string, name: string, title: string, module: string, page
 
 const children: RouteRecordRaw[] = [
   { path: '', name: 'management-dashboard', component: () => import('@/views/cockpit/ManagementDashboard.vue'), meta: { title: '管理看板', module: '管理驾驶舱', permission: 'management:dashboard:read' } },
-  { path: 'management/department-ledger', name: 'department-ledger', component: () => import('@/views/management/DepartmentLedgerMatrix.vue'), meta: { title: '部门管理台账', module: '管理驾驶舱' } },
-  { path: 'management/consultation-ledger', name: 'consultation-ledger', component: () => import('@/views/consultation/ConsultationLedger.vue'), meta: { title: '咨询类工作台账', module: '管理驾驶舱' } },
-  { path: 'management/weekly-overview', name: 'weekly-overview', component: () => import('@/views/management/WeeklyReportOverview.vue'), meta: { title: '部门周报概览分析', module: '管理驾驶舱' } },
-  { path: 'management/monthly-plan', name: 'monthly-plan', component: () => import('@/views/management/MonthlyPlan.vue'), meta: { title: '月度计划', module: '管理驾驶舱' } },
+  { path: 'management/department-ledger', name: 'department-ledger', component: () => import('@/views/management/DepartmentLedgerMatrix.vue'), meta: { title: '部门管理台账', module: '管理驾驶舱', permission: 'management:ledger:read' } },
+  { path: 'management/consultation-ledger', name: 'consultation-ledger', component: () => import('@/views/consultation/ConsultationLedger.vue'), meta: { title: '咨询类工作台账', module: '管理驾驶舱', permission: 'management:consultation:read' } },
+  { path: 'management/weekly-overview', name: 'weekly-overview', component: () => import('@/views/management/WeeklyReportOverview.vue'), meta: { title: '部门周报概览分析', module: '管理驾驶舱', permission: 'management:weekly:read' } },
+  { path: 'management/monthly-plan', name: 'monthly-plan', component: () => import('@/views/management/MonthlyPlan.vue'), meta: { title: '月度计划', module: '管理驾驶舱', permission: 'management:plan:read' } },
 
   { path: 'system/users', name: 'users', component: () => import('@/views/system/UserAccessManagement.vue'), meta: { title: '用户管理', module: '系统管理', permission: 'system:user:read' } },
-  { path: 'system/position-risk', name: 'position-risk-config', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'position' }, meta: { title: '岗位风险评估配置', module: '系统管理', permission: 'system:config:read' } },
+  { path: 'system/position-risk', name: 'position-risk-config', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'position' }, meta: { title: '岗位风险评估配置', module: '系统管理', permission: 'system:position-risk:read' } },
   { path: 'system/partner-risk', name: 'partner-risk-config', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'partner' }, meta: { title: '合作商风险评估配置', module: '系统管理', permission: 'system:config:read' } },
   { path: 'system/employee-risk', name: 'employee-risk-config', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'employee' }, meta: { title: '员工风险评估配置', module: '系统管理', permission: 'system:config:read' } },
   { path: 'system/parameters', name: 'system-params', component: () => import('@/views/system/SystemManagement.vue'), props: { mode: 'parameters' }, meta: { title: '系统参数管理', module: '系统管理', permission: 'system:config:read' } },
@@ -41,22 +41,26 @@ const children: RouteRecordRaw[] = [
 
   { path: 'supervision/clues', name: 'clues', component: () => import('@/views/supervision/ClueWorkspace.vue'), meta: { title: '举报投诉线索库', module: '监察管理', permission: 'supervision:workspace:read' } },
   { path: 'supervision/clues/:id', name: 'clue-detail', component: () => import('@/views/supervision/ClueWorkspace.vue'), meta: { title: '线索研判详情', module: '监察管理', permission: 'supervision:workspace:read' } },
-  { path: 'supervision/employees', name: 'employee-profiles', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'employees' }, meta: { title: '员工画像', module: '监察管理', permission:'supervision:profile:read' } },
-  { path: 'supervision/employees/monitor-list', name: 'employee-monitor-list', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'employees', workspace: 'monitor-list' }, meta: { title: '员工监控列表', module: '监察管理' } },
-  { path: 'supervision/employees/:id', name: 'employee-profile-detail', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'employees' }, meta: { title: '员工画像详情', module: '监察管理' } },
-  { path: 'supervision/partners', name: 'partner-profiles', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners' }, meta: { title: '合作商画像', module: '监察管理', permission:'supervision:profile:read' } },
-  { path: 'supervision/partners/relation-graph', name: 'partner-relation-graph', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners', workspace: 'relation-graph' }, meta: { title: '合作商关系图谱', module: '监察管理' } },
-  { path: 'supervision/partners/person-search', name: 'partner-person-search', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners', workspace: 'person-search' }, meta: { title: '自然人反查', module: '监察管理' } },
-  { path: 'supervision/partners/watchlist', name: 'partner-watchlist', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners', workspace: 'watchlist' }, meta: { title: '合作商关注列表', module: '监察管理' } },
-  { path: 'supervision/partners/blacklist', name: 'partner-blacklist', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners', workspace: 'blacklist' }, meta: { title: '合作商黑名单', module: '监察管理' } },
-  { path: 'supervision/partners/assessment', name: 'partner-assessment', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners', workspace: 'assessment' }, meta: { title: '合作商风险评估执行中心', module: '监察管理' } },
-  { path: 'supervision/partners/:id', name: 'partner-profile-detail', component: () => import('@/views/supervision/SupervisionIntelligence.vue'), props: { mode: 'partners' }, meta: { title: '合作商画像详情', module: '监察管理' } },
+  { path: 'supervision/employees', name: 'employee-profiles', component: () => import('@/views/supervision/employee/EmployeePortraitHome.vue'), meta: { title: '员工画像', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/employees/monitor-list', redirect: '/supervision/employees' },
+  { path: 'supervision/employees/:id', name: 'employee-profile-detail', component: () => import('@/views/supervision/employee/EmployeePortraitDetail.vue'), meta: { title: '员工画像详情', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/presence', name: 'employee-presence', component: () => import('@/views/supervision/presence/EmployeeTrajectory.vue'), meta: { title: '员工轨迹', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/presence/data-issues', name: 'presence-data-issues', component: () => import('@/views/supervision/presence/PresenceDataIssues.vue'), meta: { title: '轨迹数据问题', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners', name: 'partner-profiles', component: () => import('@/views/supervision/partner/PartnerQueryLibrary.vue'), meta: { title: '合作商画像', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/relation-graph', name: 'partner-relation-graph', component: () => import('@/views/supervision/partner/PartnerRelationGraph.vue'), meta: { title: '合作商关系图谱', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/person-search', name: 'partner-person-search', component: () => import('@/views/supervision/partner/PartnerPersonSearch.vue'), meta: { title: '自然人反查', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/watchlist', name: 'partner-watchlist', component: () => import('@/views/supervision/partner/PartnerLists.vue'), props: { tab: '关注列表' }, meta: { title: '合作商关注列表', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/blacklist', name: 'partner-blacklist', component: () => import('@/views/supervision/partner/PartnerLists.vue'), props: { tab: '黑名单' }, meta: { title: '合作商黑名单', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/whitelist', name: 'partner-whitelist', component: () => import('@/views/supervision/partner/PartnerLists.vue'), props: { tab: '白名单' }, meta: { title: '合作商豁免白名单', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/clusters', name: 'partner-clusters', component: () => import('@/views/supervision/partner/PartnerClusters.vue'), meta: { title: '合作商关联团伙', module: '监察管理', permission:'supervision:profile:read' } },
+  { path: 'supervision/partners/assessment', redirect: '/system/partner-risk' },
+  { path: 'supervision/partners/:id', name: 'partner-profile-detail', component: () => import('@/views/supervision/partner/PartnerPortrait.vue'), meta: { title: '合作商画像详情', module: '监察管理', permission:'supervision:profile:read' } },
 
-  { path:'knowledge/policies',name:'policies',component:()=>import('@/views/knowledge/KnowledgeLibrary.vue'),props:{library:'policies'},meta:{title:'制度库',module:'知识库管理',permission:'knowledge:document:read'} },
+  { path:'knowledge/policies',name:'policies',component:()=>import('@/views/knowledge/PolicyLibrary.vue'),meta:{title:'制度库',module:'知识库管理',permission:'knowledge:document:read'} },
   { path:'knowledge/business-standards',name:'business-standards',component:()=>import('@/views/knowledge/KnowledgeLibrary.vue'),props:{library:'business-standards'},meta:{title:'业务标准库',module:'知识库管理',permission:'knowledge:document:read'} },
   { path:'knowledge/work-templates',name:'work-templates',component:()=>import('@/views/knowledge/KnowledgeLibrary.vue'),props:{library:'work-templates'},meta:{title:'工作模板库',module:'知识库管理',permission:'knowledge:document:read'} },
   { path:'knowledge/position-risks',name:'position-risk-library',component:()=>import('@/views/knowledge/KnowledgeLibrary.vue'),props:{library:'position-risks'},meta:{title:'岗位风险标准库',module:'知识库管理',permission:'knowledge:document:read'} },
-  { path:'knowledge/position-skills',name:'position-skills',component:()=>import('@/views/knowledge/KnowledgeLibrary.vue'),props:{library:'position-skills'},meta:{title:'岗位技能库',module:'知识库管理',permission:'knowledge:document:read'} },
+  { path:'knowledge/position-skills',name:'position-skills',component:()=>import('@/views/knowledge/PositionSkillLibrary.vue'),meta:{title:'岗位技能库',module:'知识库管理',permission:'knowledge:document:read'} },
 
   { path: 'tools', name: 'tool-center', component: () => import('@/views/tools/ToolCenter.vue'), meta: { title: '审监工具', module: '审监工具', permission: 'tools:catalog:read' } },
   { path: 'reports', name: 'reports', component: () => import('@/views/reports/ReportCenter.vue'), meta: { title: '审监报表', module: '审监报表', permission: 'reports:catalog:read' } },
@@ -101,24 +105,33 @@ const homeFallbacks: Array<[string, string]> = [
   ['audit:workspace:read', '/audit/projects'],
   ['supervision:workspace:read', '/inspection/cases'],
   ['models:project:read', '/models/projects'],
+  ['reports:catalog:read', '/reports'],
+  ['tools:catalog:read', '/tools'],
+  ['risk:governance:read', '/risk/categories'],
   ['system:user:read', '/system/users'],
   ['knowledge:document:read', '/knowledge/policies'],
 ]
+
+function fallbackHome(excludePath?: string) {
+  const next = homeFallbacks.find(([code, path]) => authStore.can(code) && path !== excludePath)
+  return next ? next[1] : '/login'
+}
 
 router.beforeEach(async (to) => {
   if (import.meta.env.VITE_AUTH_ENABLED === 'false') return true
   if (to.name === 'login') {
     const authenticated = await authStore.restore()
-    return authenticated ? { path: String(to.query.redirect || '/') } : true
+    return authenticated ? { path: String(to.query.redirect || fallbackHome()) } : true
   }
   if (to.matched.some(record => record.meta.requiresAuth)) {
     const authenticated = await authStore.restore()
     if (!authenticated) return { name: 'login', query: { redirect: to.fullPath } }
-    if (to.matched.some(record => record.meta.adminOnly) && !authStore.isPlatformAdmin()) return { path: '/' }
+    if (to.matched.some(record => record.meta.adminOnly) && !authStore.isPlatformAdmin()) {
+      return { path: fallbackHome(to.path) }
+    }
     const permission = typeof to.meta.permission === 'string' ? to.meta.permission : undefined
     if (!authStore.can(permission)) {
-      const next = homeFallbacks.find(([code, path]) => authStore.can(code) && path !== to.path)
-      return next ? { path: next[1] } : true
+      return { path: fallbackHome(to.path) }
     }
   }
   return true

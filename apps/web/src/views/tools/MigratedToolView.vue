@@ -16,7 +16,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import IpLookup from '@/views/legacy-tools/ip-lookup/index.vue'
@@ -39,9 +39,12 @@ const current = computed(() => definitions[props.tool])
 const workspace=ref<ToolWorkspace|null>(null),latestTask=ref<OperationTask|null>(null),taskTotal=ref(1),creating=ref(false)
 const quota=computed(()=>workspace.value?.catalog.find(item=>item.id===props.tool))
 function statusLabel(status:string){return status==='completed'?'已完成':status==='failed'?'失败':status==='cancelled'?'已取消':status==='queued'?'排队中':'运行中'}
-async function createTask(){creating.value=true;try{const response=await reportToolOperationsRepository.createToolTask(props.tool,taskTotal.value);latestTask.value=response.data.task}finally{creating.value=false}}
+async function createTask(){creating.value=true;try{const filters=props.tool==='excel'?{operation:'merge'}:{legacyBridge:'pending'};const response=await reportToolOperationsRepository.createToolTask(props.tool,taskTotal.value,filters);latestTask.value=response.data.task}finally{creating.value=false}}
 async function operate(action:'cancel'|'retry'){if(!latestTask.value)return;const response=await reportToolOperationsRepository.toolTaskAction(latestTask.value.code,action);latestTask.value=response.data.task}
-onMounted(async()=>{try{const response=await reportToolOperationsRepository.tools();workspace.value=response.data;latestTask.value=response.data.tasks.find(item=>item.toolId===props.tool)||null}catch{/* 不阻断旧工具使用 */}})
+let pollTimer:number|undefined
+async function refreshTask(){try{const response=await reportToolOperationsRepository.tools();workspace.value=response.data;const currentTask=response.data.tasks.find(item=>item.toolId===props.tool)||null;latestTask.value=currentTask;const busy=currentTask&&(currentTask.status==='queued'||currentTask.status==='running');if(busy&&!pollTimer)pollTimer=window.setInterval(()=>{void refreshTask()},6500);if(!busy&&pollTimer){window.clearInterval(pollTimer);pollTimer=undefined}}catch{/* 不阻断旧工具使用 */}}
+onMounted(()=>{void refreshTask()})
+onUnmounted(()=>{if(pollTimer)window.clearInterval(pollTimer)})
 </script>
 
 <style scoped>

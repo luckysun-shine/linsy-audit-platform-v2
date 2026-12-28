@@ -16,9 +16,79 @@
   padding: var(--page-block) var(--page-inline);
 }
 
+/* 旧页面壳统一内容宽度与边距，避免窗口缩放时边距和最大宽度突然跳变 */
+.platform-shell .page > :not(.ui-page):is(
+  [class$='-page'],
+  .business-dashboard,
+  .dashboard-page,
+  .excel-tool-page
+) {
+  width: min(100%, var(--content-max));
+  max-width: var(--content-max);
+  margin-inline: auto;
+  padding: var(--page-block) var(--page-inline) calc(var(--page-block) + 20px);
+  box-sizing: border-box;
+}
+
+.platform-shell .page,
+.platform-shell .workspace {
+  min-width: 0;
+}
+
+/* 指标卡随可用宽度逐步换列，减少 8/6/4 列在固定断点上一次性塌缩 */
+.platform-shell .page :is(
+  .metric-grid, .case-stats, .metrics, .kpi-grid, .kpi-strip,
+  .gantt-summary, .legacy-shortcuts
+) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+}
+
+.platform-shell .page :is(
+  .employee-table-wrap, .presence-table-wrap, .partner-table-wrap,
+  .table-wrap, .ledger-table, .matrix-table
+) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 1280px) {
+  .platform-shell .page :is(
+    .primary-grid, .secondary-grid, .bottom-grid, .management-grid, .operations-grid,
+    .employee-overview, .detail-layout, .presence-board, .watch-cards,
+    .partner-overview-grid, .partner-trend-grid, .partner-split, .partner-risk-grid,
+    .partner-cluster-grid, .partner-person-layout, .chart-grid
+  ) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .platform-shell .page :is(.page-hero, .page-intro, .dashboard-head, .dashboard-hero, .hero) {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .platform-shell .page :is(
+    .info-grid, .partner-shortcuts, .pipeline, .quick-actions,
+    .primary-grid, .secondary-grid, .bottom-grid, .management-grid, .operations-grid,
+    .employee-overview, .detail-layout, .presence-board, .watch-cards,
+    .partner-overview-grid, .partner-trend-grid, .partner-split, .partner-risk-grid,
+    .partner-cluster-grid, .partner-person-layout, .partner-graph-layout, .chart-grid
+  ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .platform-shell .ui-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
+}
+
+.platform-shell .ui-page,
+.platform-shell .ui-stack > *,
+.platform-shell .page > * {
+  min-width: 0;
 }
 
 .platform-shell .ui-cluster {

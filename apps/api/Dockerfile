@@ -24,9 +24,25 @@ RUN pip install --upgrade pip \
     && pip install -r requirements.txt \
     && pip install gunicorn==23.0.0
 
+ENV TZ=Asia/Shanghai \
+    SJ_SYNC_CONTAINER=1
+RUN ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo Asia/Shanghai > /etc/timezone
+
+# Fallback Oracle JDBC driver, used only when no DBeaver driver is mounted.
+ARG OJDBC_VERSION=23.5.0.24.07
+ARG OJDBC_MIRROR=https://repo.maven.apache.org/maven2
+RUN mkdir -p /opt/jdbc-fallback /opt/jdbc /opt/dbeaver-drivers \
+    && if [ -n "$OJDBC_VERSION" ]; then \
+         curl -fsSL --retry 2 --max-time 120 \
+           -o "/opt/jdbc-fallback/ojdbc11-${OJDBC_VERSION}.jar" \
+           "${OJDBC_MIRROR}/com/oracle/database/jdbc/ojdbc11/${OJDBC_VERSION}/ojdbc11-${OJDBC_VERSION}.jar" \
+         || rm -f "/opt/jdbc-fallback/ojdbc11-${OJDBC_VERSION}.jar"; \
+       fi
+
 COPY . .
 
-RUN mkdir -p /app/instance/uploads \
+RUN mkdir -p /app/instance/uploads /app/instance/sj_sync \
     && chmod +x /app/docker-entrypoint.sh
 
 EXPOSE 5001

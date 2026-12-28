@@ -19,12 +19,49 @@ export interface RiskTypeRecord {
 export interface RiskIndicator { code:string; name:string; dimension:string; weight:number; threshold:number; enabled:boolean }
 export interface RiskConfig { subject:'partner'|'employee'|'position'; versionCode:string; status:string; name:string; weights:Record<string,number>; thresholds:{medium:number;high:number}; indicators:RiskIndicator[]; publishedAt:string; publishedBy:string }
 export interface AssessmentTask { code:string; subject:string; mode:string; modeLabel:string; statusCode:string; status:string; scheduledAt:string; startedAt:string; finishedAt:string; total:number; success:number; failed:number; retryOf:string; operator:string }
+export interface CoverageSnapshotRecord {
+  code:string
+  period:string
+  formulaVersion:string
+  asOf:string
+  scope?:string
+  source?:string
+  createdBy?:string
+  createdAt?:string
+  summary?:CoverageWorkspace['summary']
+  note?:string
+}
 export interface CoverageWorkspace {
-  persisted:false
+  persisted:boolean
+  snapshotPersisted?:boolean
+  source?:string
   scope:'all'|'self'
-  snapshot:{code:string;asOf:string;period:string;formulaVersion:string}
+  snapshot:{
+    code:string
+    asOf:string
+    period:string
+    formulaVersion:string
+    lastSavedCode?:string
+    lastSavedPeriod?:string
+    lastSavedFormulaVersion?:string
+    lastSavedAt?:string
+    lastSavedBy?:string
+  }
+  latestSnapshot?:CoverageSnapshotRecord|null
+  snapshots?:CoverageSnapshotRecord[]
   formula:{riskCoverage:string;departmentCoverage:string;closureRate:string}
-  summary:{caseCount:number;rectificationCount:number;riskCoverage:number;departmentCoverage:number;closedCount:number;closureRate:number}
+  summary:{
+    caseCount:number
+    rectificationCount:number
+    riskCoverage:number
+    departmentCoverage:number
+    closedCount:number
+    closureRate:number
+    riskTotal?:number
+    coveredRisks?:number
+    departmentBase?:number
+    coveredDepartments?:number
+  }
   departmentCards:Array<{department:string;caseCount:number;highRiskCount:number;openCount:number;rectificationCount:number;closureRate:number}>
   riskStructure:Array<{risk:string;count:number;openCount:number}>
   cases:Array<Record<string,unknown>>
@@ -47,6 +84,7 @@ export const riskGovernanceRepository={
   scheduleAssessment:(data:{mode:'full'|'incremental';scheduledAt:string})=>request.post<unknown,Envelope<{persisted:false;record:AssessmentTask}>>('/v2/risk-governance/assessments/schedule',data),
   retryAssessment:(code:string)=>request.post<unknown,Envelope<{persisted:false;record:AssessmentTask}>>(`/v2/risk-governance/assessments/${encodeURIComponent(code)}/retry`,{}),
   coverage:()=>request.get<unknown,Envelope<CoverageWorkspace>>('/v2/risk-governance/coverage',{silentError:true} as any),
-  createSnapshot:(data:{period:string;formulaVersion:string})=>request.post<unknown,Envelope<{persisted:false;snapshot:CoverageWorkspace['snapshot'];summary:CoverageWorkspace['summary']}>>('/v2/risk-governance/coverage/snapshots',data),
-  drilldown:(dimension:string,value:string)=>request.get<unknown,Envelope<{persisted:false;dimension:string;value:string;count:number;rows:Array<Record<string,unknown>>;relatedRectifications:Array<Record<string,unknown>>}>>('/v2/risk-governance/coverage/drilldown',{params:{dimension,value}}),
+  listSnapshots:(limit=20)=>request.get<unknown,Envelope<{persisted:boolean;count:number;items:CoverageSnapshotRecord[]}>>('/v2/risk-governance/coverage/snapshots',{params:{limit}}),
+  createSnapshot:(data:{period:string;formulaVersion:string;note?:string})=>request.post<unknown,Envelope<{persisted:boolean;snapshotPersisted:boolean;snapshot:CoverageWorkspace['snapshot'];summary:CoverageWorkspace['summary'];record:CoverageSnapshotRecord}>>('/v2/risk-governance/coverage/snapshots',data),
+  drilldown:(dimension:string,value:string)=>request.get<unknown,Envelope<{persisted:boolean;dimension:string;value:string;count:number;rows:Array<Record<string,unknown>>;relatedRectifications:Array<Record<string,unknown>>}>>('/v2/risk-governance/coverage/drilldown',{params:{dimension,value}}),
 }

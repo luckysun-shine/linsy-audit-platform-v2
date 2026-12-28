@@ -190,11 +190,26 @@ def test_coverage_exposes_formula_cards_and_snapshot(client, auth_headers):
     assert response.status_code == 200
     data = response.get_json()['data']
     assert data['scope'] == 'all' and data['summary']['caseCount'] == 5
+    assert data['persisted'] is False
+    assert data['snapshotPersisted'] is True
     assert data['formula']['riskCoverage'] and data['departmentCards'] and data['riskStructure']
     snapshot = client.post('/api/v2/risk-governance/coverage/snapshots', headers=auth_headers,
                            json={'period': '2026-06~2026-11', 'formulaVersion': 'COV-2.1'})
     assert snapshot.status_code == 200
-    assert snapshot.get_json()['data']['persisted'] is False
+    body = snapshot.get_json()['data']
+    assert body['persisted'] is True and body['snapshotPersisted'] is True
+    assert body['snapshot']['code'].startswith('COVERAGE-')
+    assert body['summary']['caseCount'] == 5
+
+    listed = client.get('/api/v2/risk-governance/coverage/snapshots?limit=5', headers=auth_headers)
+    assert listed.status_code == 200
+    listed_body = listed.get_json()['data']
+    assert listed_body['persisted'] is True and listed_body['count'] >= 1
+    assert listed_body['items'][0]['code'] == body['snapshot']['code']
+
+    again = client.get('/api/v2/risk-governance/coverage', headers=auth_headers).get_json()['data']
+    assert again['latestSnapshot']['code'] == body['snapshot']['code']
+    assert again['snapshot']['lastSavedCode'] == body['snapshot']['code']
 
 
 def test_coverage_drilldown_validates_dimension(client, auth_headers):
@@ -203,3 +218,77 @@ def test_coverage_drilldown_validates_dimension(client, auth_headers):
     assert result.get_json()['data']['count'] == 1
     invalid = client.get('/api/v2/risk-governance/coverage/drilldown?dimension=unknown&value=x', headers=auth_headers)
     assert invalid.status_code == 422
+
+
+def test_coverage_aggregates_from_audit_and_supervision_ledgers(app, client, auth_headers):
+    from datetime import date
+
+    from app.extensions import db
+    from app.models import (
+        AuditIssue, AuditProject, AuditRectification, RiskType, SupervisionCase, SupervisionCaseRisk, SysUser,
+    )
+
+    with app.app_context():
+        actor = db.session.scalar(db.select(SysUser).where(SysUser.username == 'admin'))
+        db.session.add(RiskType(
+            level1_risk='廉洁风险', level2_risk='利益冲突', level3_risk='员工与供应商存在未申报关联关系',
+            remark='', example='', modify_description='覆盖率测试', adjuster='测试管理员',
+            version=1, is_active=True,
+        ))
+        db.session.add(RiskType(
+            level1_risk='经营管理风险', level2_risk='采购管理', level3_risk='采购询比价过程不充分',
+            remark='', example='', modify_description='覆盖率测试', adjuster='测试管理员',
+            version=1, is_active=True,
+        ))
+        project = AuditProject(
+            code='SJ2026-COV', name='覆盖率审计项目', status='进行中', owner='测试管理员',
+            raw_json={}, created_by=actor.id,
+        )
+        db.session.add(project)
+        db.session.flush()
+        db.session.add(AuditIssue(
+            code='SJ2026-COV01', project_id=project.id, project_code=project.code, project_name=project.name,
+            auditor='测试管理员', risk_l1='经营管理风险', risk_l2='采购管理', risk_l3='采购询比价过程不充分',
+            department_l1='采购中心', summary='询比价不充分', detail='仅有单一报价', risk_level='H',
+            found_at=date(2026, 10, 12), raw_json={'status': 'rectifying'}, created_by=actor.id,
+        ))
+        db.session.add(AuditRectification(
+            code='SJ2026-COVZG01', project_id=project.id, project_code=project.code, project_name=project.name,
+            title='完善采购比价审批', owner='采购中心', auditor='测试管理员', due_date=date(2026, 11, 20),
+            status='整改跟进', department_l1='采购中心', rectification_type='流程优化',
+            issue_codes_json=['SJ2026-COV01'], raw_json={}, created_by=actor.id,
+        ))
+        case = SupervisionCase(
+            code='JC2026COV1', name='覆盖率监察案件', source='OA', case_type='员工违规',
+            investigation_line='采购线', lead='何静', accepted_at=date(2026, 11, 1),
+            description='关联关系未申报', department='采购中心', status='调查中',
+            objects_json=[], risks_json=[], penalties_json=[], documents_json=[], activities_json=[],
+            raw_header_json={'classification': 'internal'}, created_by=actor.id,
+        )
+        db.session.add(case)
+        db.session.flush()
+        db.session.add(SupervisionCaseRisk(
+            code='FX2026-COV01', case_id=case.id, case_code=case.code, risk_type='员工与供应商存在未申报关联关系',
+            urgent=True, description='关联关系未申报', action='补齐申报并回避', department='采购中心',
+            due_date=date(2026, 11, 30), status='进行中', progress_json=[], created_by=actor.id,
+        ))
+        db.session.commit()
+
+    response = client.get('/api/v2/risk-governance/coverage', headers=auth_headers)
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert data['persisted'] is True
+    assert data['source'] == 'database'
+    assert data['summary']['caseCount'] == 2
+    assert data['summary']['rectificationCount'] >= 2
+    assert data['summary']['riskTotal'] == 2
+    assert data['summary']['coveredRisks'] == 2
+    assert data['summary']['riskCoverage'] == 100
+    assert {item['source'] for item in data['cases']} == {'审计项目', '监察案件'}
+    drill = client.get(
+        '/api/v2/risk-governance/coverage/drilldown?dimension=department&value=采购中心',
+        headers=auth_headers,
+    )
+    assert drill.status_code == 200
+    assert drill.get_json()['data']['persisted'] is True
+    assert drill.get_json()['data']['count'] == 2

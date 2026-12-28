@@ -22,7 +22,10 @@ from app.models.audit_supervision import (
     SupervisionCase, SupervisionCaseDocument, SupervisionCaseObject, SupervisionCasePenalty,
     SupervisionCaseRisk, SupervisionCaseTimeline, SupervisionClue, SupervisionVisit,
 )
-from app.models.risk_library import RiskType, RiskTypeHistory
+from app.models.risk_library import RiskCoverageSnapshot, RiskType, RiskTypeHistory
+from app.models.operations import OpsOperationTask, OpsSubscription
+from app.models.release_inbox import InboxReadState, ReleaseSignOff, ReleaseUatCase
+from app.models.position_skills import PositionSkillApplication, PositionSkillRequirement
 
 __all__ = [
     "BizAttachment", "BizOperationLog", "PositionRiskDimension", "PositionRiskRule", "PositionRiskVersion",
@@ -38,5 +41,8 @@ __all__ = [
     "AuditProject", "AuditIssue", "AuditRectification", "AuditRectificationProgress", "AuditRecovery",
     "SupervisionCase", "SupervisionCaseDocument", "SupervisionCaseObject", "SupervisionCasePenalty",
     "SupervisionCaseRisk", "SupervisionCaseTimeline", "SupervisionClue", "SupervisionVisit",
-    "RiskType", "RiskTypeHistory",
+    "RiskType", "RiskTypeHistory", "RiskCoverageSnapshot",
+    "OpsSubscription", "OpsOperationTask",
+    "InboxReadState", "ReleaseUatCase", "ReleaseSignOff",
+    "PositionSkillApplication", "PositionSkillRequirement",
 ]

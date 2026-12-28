@@ -37,3 +37,12 @@ docker/data/*
 !docker/data/.gitkeep
 *.sql
 
+
+# Locally copied Oracle JDBC drivers
+docker/jdbc/*
+!docker/jdbc/.gitkeep
+
+# Company policies stay local
+docs/active_institutions_pdf/*
+!docs/active_institutions_pdf/.gitkeep
+apps/api/app/data/policy_catalog.json

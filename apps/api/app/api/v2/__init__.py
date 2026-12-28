@@ -18,6 +18,10 @@ from app.api.v2.intelligence_knowledge import intelligence_knowledge_bp
 from app.api.v2.report_tool_operations import report_tool_operations_bp
 from app.api.v2.release import release_bp
 from app.api.v2.travel_compliance import travel_compliance_bp
+from app.api.v2.inbox import inbox_bp
+from app.api.v2.graph import graph_bp
+from app.api.v2.position_skills import position_skills_bp
+from app.api.v2.presence import presence_bp
 
 
 api_v2 = Blueprint("api_v2", __name__)
@@ -39,3 +43,7 @@ api_v2.register_blueprint(intelligence_knowledge_bp, url_prefix="/intelligence")
 api_v2.register_blueprint(report_tool_operations_bp, url_prefix="/operations")
 api_v2.register_blueprint(travel_compliance_bp, url_prefix="/reports/travel-compliance")
 api_v2.register_blueprint(release_bp, url_prefix="/release")
+api_v2.register_blueprint(inbox_bp, url_prefix="/inbox")
+api_v2.register_blueprint(graph_bp, url_prefix="/graph")
+api_v2.register_blueprint(position_skills_bp, url_prefix="/position-skills")
+api_v2.register_blueprint(presence_bp, url_prefix="/presence")

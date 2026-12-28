@@ -61,6 +61,49 @@ TASK_STATUS_LABELS = {
 }
 
 
+def user_can_view_all_audit(user) -> bool:
+    codes = set(user.permission_codes)
+    role_codes = {role.code for role in user.roles}
+    return "*" in codes or bool(role_codes & {"audit_lead", "audit_supervision_lead", "platform_admin", "test_admin"})
+
+
+def user_can_access_audit_object(user, object_type: str, object_code: str) -> bool:
+    """Object-level check aligned with workspace scope (project members / related auditors)."""
+    if user_can_view_all_audit(user):
+        return True
+    name = (user.name or "").strip()
+    if not name or not object_code:
+        return False
+    code = str(object_code).strip()
+    if object_type == "project":
+        project = db.session.scalar(db.select(AuditProject).where(AuditProject.code == code))
+        if not project:
+            return False
+        return name in f"{project.owner or ''}、{project.members or ''}"
+    if object_type == "issue":
+        issue = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == code))
+        if not issue:
+            return False
+        if name in (issue.auditor or ""):
+            return True
+        return user_can_access_audit_object(user, "project", issue.project_code)
+    if object_type == "rectification":
+        task = db.session.scalar(db.select(AuditRectification).where(AuditRectification.code == code))
+        if not task:
+            return False
+        if name in f"{task.owner or ''}、{task.auditor or ''}、{task.collaborators or ''}":
+            return True
+        return user_can_access_audit_object(user, "project", task.project_code)
+    if object_type == "recovery":
+        recovery = db.session.scalar(db.select(AuditRecovery).where(AuditRecovery.code == code))
+        if not recovery:
+            return False
+        if name in f"{recovery.auditor or ''}、{recovery.confirmer or ''}":
+            return True
+        return user_can_access_audit_object(user, "project", recovery.project_code)
+    return False
+
+
 class AuditWorkspaceService:
     """Sprint 6 contract adapter. Replace fixture reads with audit_* tables at migration time."""
 
@@ -734,8 +777,24 @@ class AuditWorkspaceService:
 
     def preview_attachment(self, file, data: dict) -> dict:
         self._required(data, {"objectType": "业务类型", "objectCode": "业务编号", "category": "附件分类"})
-        if data["objectType"] not in {"project", "issue", "rectification", "recovery"}:
+        object_type = str(data["objectType"])
+        object_code = str(data["objectCode"]).strip()
+        if object_type not in {"project", "issue", "rectification", "recovery"}:
             raise AppError("VALIDATION_ERROR", "业务类型不支持", 422)
+        if not user_can_access_audit_object(self.actor, object_type, object_code):
+            raise AppError("PERMISSION_DENIED", "无权向该审计对象上传附件", 403)
+        if object_type == "project" and not db.session.scalar(db.select(AuditProject.id).where(AuditProject.code == object_code)):
+            if db.session.scalar(db.select(db.func.count(AuditProject.id))):
+                raise AppError("AUDIT_PROJECT_NOT_FOUND", "审计项目不存在", 404)
+        elif object_type == "issue" and not db.session.scalar(db.select(AuditIssue.id).where(AuditIssue.code == object_code)):
+            if db.session.scalar(db.select(db.func.count(AuditIssue.id))):
+                raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
+        elif object_type == "rectification" and not db.session.scalar(db.select(AuditRectification.id).where(AuditRectification.code == object_code)):
+            if db.session.scalar(db.select(db.func.count(AuditRectification.id))):
+                raise AppError("AUDIT_TASK_NOT_FOUND", "整改任务不存在", 404)
+        elif object_type == "recovery" and not db.session.scalar(db.select(AuditRecovery.id).where(AuditRecovery.code == object_code)):
+            if db.session.scalar(db.select(db.func.count(AuditRecovery.id))):
+                raise AppError("AUDIT_RECOVERY_NOT_FOUND", "挽损记录不存在", 404)
         original_name = Path((file.filename or "").replace("\\", "/")).name.strip()
         extension = Path(original_name).suffix.lower().lstrip(".")
         if extension not in {"pdf", "doc", "docx", "xls", "xlsx", "png", "jpg", "jpeg", "zip"}:
@@ -746,9 +805,9 @@ class AuditWorkspaceService:
         if len(content) > 20 * 1024 * 1024:
             raise AppError("FILE_TOO_LARGE", "单个附件不能超过 20 MB", 422)
         digest = hashlib.sha256(content).hexdigest()
-        business_type = f'audit_{data["objectType"]}'
+        business_type = f"audit_{object_type}"
         previous = db.session.scalar(db.select(BizAttachment).where(
-            BizAttachment.business_type == business_type, BizAttachment.business_id == str(data["objectCode"]),
+            BizAttachment.business_type == business_type, BizAttachment.business_id == object_code,
             BizAttachment.category == str(data["category"]), BizAttachment.deleted_at.is_(None),
         ).order_by(BizAttachment.version.desc()))
         version = (previous.version if previous else 0) + 1
@@ -756,7 +815,7 @@ class AuditWorkspaceService:
         root = Path(current_app.config["UPLOAD_ROOT"]).resolve(); target = (root / storage_key).resolve()
         if root not in target.parents: raise AppError("INVALID_FILE_PATH", "附件路径无效", 400)
         target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(content)
-        model = BizAttachment(business_type=business_type, business_id=str(data["objectCode"]), original_name=original_name,
+        model = BizAttachment(business_type=business_type, business_id=object_code, original_name=original_name,
             storage_key=storage_key, mime_type=file.mimetype or "application/octet-stream", size=len(content), sha256=digest,
             category=str(data["category"]), version=version, parent_id=previous.id if previous else None,
             metadata_json={"uploaderName": self.actor.name}, uploader_id=self.actor.id)
@@ -857,24 +916,32 @@ class AuditWorkspaceService:
         return amount
 
     def _can_view_all(self) -> bool:
-        codes = set(self.actor.permission_codes)
-        role_codes = {role.code for role in self.actor.roles}
-        return "*" in codes or bool(role_codes & {"audit_lead", "audit_supervision_lead", "platform_admin", "test_admin"})
+        return user_can_view_all_audit(self.actor)
 
     @staticmethod
     def _summary(projects: list[dict], issues: list[dict], tasks: list[dict]) -> dict:
         project_codes = {item["code"] for item in projects}
         issue_codes = {item["code"] for item in issues}
         linked = sum(bool(issue_codes.intersection(item.get("issueCodes", []))) for item in tasks)
-        completed = sum(item["status"] == "completed" for item in tasks)
         direct = sum(float(item["directRecovery"]) for item in projects)
         cost = sum(float(item["costRecovery"]) for item in projects)
         return {
-            "projectCount": len(projects), "activeProjectCount": sum(item["status"] == "active" for item in projects),
+            "projectCount": len(projects),
+            "activeProjectCount": sum(
+                item.get("statusCode", item.get("status")) == "active" for item in projects
+            ),
             "issueCount": len(issues), "highRiskIssueCount": sum(item["risk"] == "H" for item in issues),
-            "pendingDetailCount": sum(item["status"] == "pending_detail" for item in issues),
-            "taskCount": len(tasks), "overdueTaskCount": sum(item["status"] == "overdue" for item in tasks),
-            "taskCompletionRate": round(completed / len(tasks) * 100, 1) if tasks else 0,
+            "pendingDetailCount": sum(
+                item.get("statusCode", item.get("status")) == "pending_detail" for item in issues
+            ),
+            "taskCount": len(tasks),
+            "overdueTaskCount": sum(
+                item.get("statusCode", item.get("status")) == "overdue" for item in tasks
+            ),
+            "taskCompletionRate": round(
+                sum(item.get("statusCode", item.get("status")) == "completed" for item in tasks)
+                / len(tasks) * 100, 1
+            ) if tasks else 0,
             "linkedTaskCount": linked, "directRecovery": direct, "costRecovery": cost,
             "projectCoverageCount": len(project_codes),
         }

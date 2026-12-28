@@ -35,6 +35,8 @@ export const auditRepository={
   validateRecovery:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditRecovery}>>('/v2/audit/contracts/recoveries/validate',data),
   transitionRecovery:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:AuditRecovery;event:{action:string;operator:string;note:string;createdAt:string}}>>(`/v2/audit/contracts/recoveries/${encodeURIComponent(code)}/transition`,data),
   previewAttachment:(file:File,data:{objectType:string;objectCode:string;category:string;currentVersion:number})=>{const form=new FormData();form.append('file',file);Object.entries(data).forEach(([key,value])=>form.append(key,String(value)));return request.post<unknown,Envelope<{persisted:boolean;record:AuditAttachment}>>('/v2/audit/contracts/attachments/preview',form)},
+  downloadAttachment:(attachmentId:string)=>request.get<unknown,Blob>(`/v2/attachments/${encodeURIComponent(attachmentId)}/download`,{responseType:'blob'} as any),
+  previewAttachmentFile:(attachmentId:string)=>request.get<unknown,Blob>(`/v2/attachments/${encodeURIComponent(attachmentId)}/preview`,{responseType:'blob'} as any),
   addProgress:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:{id:string;taskCode:string;operator:string;content:string;createdAt:string;attachments:unknown[]}}>>('/v2/audit/contracts/rectifications/progress',data),
   closureCheck:(projectCode:string)=>request.post<unknown,Envelope<{projectCode:string;canClose:boolean;blockerCount:number;blockers:Array<{type:string;code:string;title:string;reason:string}>;checkedAt:string;persisted:boolean}>>(`/v2/audit/contracts/projects/${encodeURIComponent(projectCode)}/closure-check`),
 }

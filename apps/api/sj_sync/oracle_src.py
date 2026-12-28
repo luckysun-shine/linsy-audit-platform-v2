@@ -2,48 +2,13 @@ import os
 import threading
 from datetime import datetime
 from decimal import Decimal
-from pathlib import Path
 
 from sj_sync.identifiers import check_ident, quote_oracle
 from sj_sync.typing_map import map_oracle_type, oracle_type_label
 
+from sj_sync.jdbc_runtime import jdbc_timezone, locate_jdbc_jar, locate_jre, timezone_as_region
+
 _jvm_lock = threading.Lock()
-
-
-def locate_jre():
-    home = os.environ.get("JAVA_HOME")
-    if home and (Path(home) / "bin" / "java.exe").is_file():
-        return home
-    roots = [Path(r"C:\Program Files"), Path(r"D:\软件安装"), Path(r"C:\软件安装")]
-    for root in roots:
-        if not root.is_dir():
-            continue
-        try:
-            children = list(root.iterdir())
-        except OSError:
-            continue
-        for child in children:
-            jre = child / "jre"
-            if (jre / "bin" / "java.exe").is_file():
-                return str(jre)
-    raise RuntimeError("没有找到 DBeaver 自带的 Java。请先安装 DBeaver，或设置 JAVA_HOME。")
-
-
-def locate_jdbc_jar(explicit=None):
-    if explicit:
-        path = Path(explicit)
-        if path.is_file() and path.suffix.lower() == ".jar":
-            return str(path)
-        raise RuntimeError(f"没有找到 Oracle JDBC 驱动：{explicit}")
-    env = os.environ.get("ORACLE_JDBC_JAR")
-    if env and Path(env).is_file():
-        return env
-    drivers = Path.home() / "AppData" / "Roaming" / "DBeaverData" / "drivers"
-    if drivers.is_dir():
-        jars = sorted(drivers.rglob("ojdbc*.jar"))
-        if jars:
-            return str(jars[-1])
-    raise RuntimeError("没有找到 DBeaver 的 ojdbc 驱动。请在连接页填写 ojdbc.jar 的完整路径。")
 
 
 def ensure_jvm(jar):
@@ -56,6 +21,9 @@ def ensure_jvm(jar):
             jpype.startJVM(
                 jpype.getDefaultJVMPath(),
                 "--enable-native-access=ALL-UNNAMED",
+                f"-Duser.timezone={jdbc_timezone()}",
+                f"-Doracle.jdbc.timezoneAsRegion={timezone_as_region()}",
+                "-Djava.awt.headless=true",
                 classpath=[jar],
             )
     if not jpype.isThreadAttachedToJVM():
@@ -223,8 +191,11 @@ def _java_detail(exc):
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         text = str(current).strip()
-        if text and text not in parts:
-            parts.append(text.splitlines()[-1])
+        lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("https://")]
+        if lines:
+            line = next((item for item in lines if "ORA-" in item), lines[-1])
+            if line not in parts:
+                parts.append(line)
         current = getattr(current, "__cause__", None)
     return " ".join(parts) or exc.__class__.__name__
 
@@ -252,6 +223,9 @@ def _plain(value):
         if isinstance(value, datetime):
             return value.replace(microsecond=0)
         return value
+    if hasattr(value, "getSubString") and hasattr(value, "length"):
+        size = int(value.length())
+        return str(value.getSubString(1, size)) if size else ""
     if hasattr(value, "intValue") and not hasattr(value, "scale"):
         return int(value)
     kind = type(value).__name__

@@ -1,0 +1,2085 @@
+{
+  "batch": "演示数据 · 截至 2026-12-14 06:00 日批",
+  "windowLabel": "近 30 日",
+  "employees": [
+    {
+      "id": "P10086",
+      "name": "陈启明",
+      "org": "采购中心",
+      "post": "采购经理",
+      "postType": "采购 / 供应链",
+      "employType": "正式",
+      "status": "在职",
+      "site": "总部园区",
+      "hireDate": "2019-04-08",
+      "regularDate": "2019-10-08",
+      "tenure": "7 年 8 个月",
+      "orgPath": "供应链 / 采购中心 / 战略采购",
+      "phone": "13806541086",
+      "plateNo": "浙A·8K216",
+      "terminalBound": "已绑定",
+      "plateBound": "已登记",
+      "postRisk": {
+        "level": "高",
+        "version": "2026Q4",
+        "hits": [
+          "价格商定",
+          "合作商引入",
+          "合同查阅"
+        ],
+        "perms": [
+          "采购系统下单",
+          "合同查阅",
+          "某材料商准入审批"
+        ],
+        "baseline": "岗位基线含下单与合同查阅。观察窗内新增准入审批，超出入职时权限清单。",
+        "dims": [
+          {
+            "name": "岗位",
+            "level": "高"
+          },
+          {
+            "name": "行为",
+            "level": "中"
+          },
+          {
+            "name": "财务",
+            "level": "中"
+          },
+          {
+            "name": "操作",
+            "level": "高"
+          },
+          {
+            "name": "关联",
+            "level": "高"
+          },
+          {
+            "name": "背景",
+            "level": "中"
+          }
+        ]
+      },
+      "watch": "重点关注",
+      "watchParts": {
+        "post": "高敏感采购岗位",
+        "fact": "发现未见报备，审批未回避",
+        "trace": "走访与画像备注未闭环"
+      },
+      "completeness": 86,
+      "days": 22,
+      "marks": 2,
+      "applyAmount": 18600,
+      "links": 3,
+      "summary": "近 30 日人日 22，报销申请 4 笔，外部关系 3 条，其中 1 条为系统发现且未见报备。",
+      "lifecycle": [
+        {
+          "date": "2019-04-08",
+          "kind": "入职",
+          "text": "入职采购中心，任采购专员"
+        },
+        {
+          "date": "2019-10-08",
+          "kind": "转正",
+          "text": "试用期满转正"
+        },
+        {
+          "date": "2022-07-01",
+          "kind": "调岗",
+          "text": "转任采购经理"
+        },
+        {
+          "date": "2026-11-18",
+          "kind": "授权",
+          "text": "新增某材料商准入审批权限"
+        }
+      ],
+      "positionRisk": "高敏感岗位 · 价格商定、合作商引入、合同查阅",
+      "trajectory": {
+        "onSite": 14,
+        "travel": 5,
+        "unknown": 2,
+        "marked": 2,
+        "cities": "杭州 → 上海 → 杭州"
+      },
+      "attendance": "补卡 1 次，无旷工。外出申请 2 次，均有离园实迹。",
+      "officialTrip": "公务外出 2 次，目的城市上海、宁波，与轨迹城市同向。无用车异常。",
+      "compare": "较上期：外部关系 +1，费用申请金额上升。同岗中位申请 2 笔，本人 4 笔。",
+      "timeline": [
+        {
+          "date": "2026-11-18",
+          "text": "权限变更 · 新增某材料商准入审批"
+        },
+        {
+          "date": "2026-12-03",
+          "text": "报销申请 BX20261203 · 业务招待"
+        },
+        {
+          "date": "2026-12-06",
+          "text": "审批 PO20261206 · 某材料商准入"
+        },
+        {
+          "date": "2026-12-09",
+          "text": "画像备注 · 宁波某配件厂人员重合"
+        },
+        {
+          "date": "2026-12-11",
+          "text": "差旅申请 TR20261211 · 上海供应商走访"
+        }
+      ],
+      "caseRole": "当前无在办案件。走访 ZF20261102 中为走访对象。",
+      "expense": {
+        "apply": [
+          {
+            "no": "BX20261203",
+            "type": "报销申请",
+            "item": "业务招待",
+            "amount": 4200,
+            "status": "审核通过",
+            "partner": "杭州某材料商"
+          },
+          {
+            "no": "BX20261208",
+            "type": "报销申请",
+            "item": "差旅交通",
+            "amount": 1860,
+            "status": "审核通过",
+            "partner": "—"
+          },
+          {
+            "no": "TR20261211",
+            "type": "差旅申请",
+            "item": "上海供应商走访",
+            "amount": 0,
+            "status": "已提交",
+            "partner": "—"
+          },
+          {
+            "no": "BX20261129",
+            "type": "报销申请",
+            "item": "业务招待",
+            "amount": 3100,
+            "status": "驳回",
+            "partner": "宁波某配件厂"
+          }
+        ],
+        "occur": {
+          "flight": 2460,
+          "hotel": 1680,
+          "taxi": 420,
+          "paid": 6060
+        }
+      },
+      "approve": [
+        {
+          "no": "BX20261201",
+          "applicant": "周敏",
+          "item": "样品费",
+          "amount": 2800,
+          "result": "通过"
+        },
+        {
+          "no": "PO20261206",
+          "applicant": "准入流程",
+          "item": "某材料商准入",
+          "amount": 0,
+          "result": "通过"
+        }
+      ],
+      "handle": [
+        {
+          "partner": "杭州某材料商",
+          "kind": "采购订单",
+          "count": 11,
+          "amount": 860000,
+          "note": "观察窗内经办金额占本人经办 62%"
+        },
+        {
+          "partner": "宁波某配件厂",
+          "kind": "合同会签",
+          "count": 2,
+          "amount": 120000,
+          "note": "系统发现关联，未见报备"
+        }
+      ],
+      "relations": [
+        {
+          "target": "杭州某材料商",
+          "type": "合作商",
+          "rel": "业务对接",
+          "source": "已报备",
+          "evidence": "LY20260312"
+        },
+        {
+          "target": "宁波某配件厂",
+          "type": "外部公司",
+          "rel": "疑似任职重合",
+          "source": "系统发现",
+          "evidence": "工商主要人员比对"
+        },
+        {
+          "target": "陈某",
+          "type": "外部自然人",
+          "rel": "亲属任职",
+          "source": "监察掌握",
+          "evidence": "走访记录 ZF20261102"
+        }
+      ],
+      "access": "采购系统下单、合同查阅。观察窗内非常驻地登录 1 次，已引用登录监控结果。",
+      "assets": "终端 1 台已绑定。无未归还借款。",
+      "compliance": "年度利益冲突申报已完成。礼品报备 1 笔已退回。杭州某材料商已报备，但观察窗内仍由本人审批准入。",
+      "traces": [
+        {
+          "date": "2026-12-09",
+          "text": "画像备注：宁波某配件厂人员重合"
+        },
+        {
+          "date": "2026-11-02",
+          "text": "走访 ZF20261102 记录外部自然人任职线索"
+        }
+      ],
+      "attendanceRows": [
+        {
+          "item": "迟到",
+          "value": "0 次"
+        },
+        {
+          "item": "早退",
+          "value": "0 次"
+        },
+        {
+          "item": "补卡",
+          "value": "1 次"
+        },
+        {
+          "item": "旷工",
+          "value": "0 次"
+        },
+        {
+          "item": "请假",
+          "value": "休息 1 日"
+        },
+        {
+          "item": "外出申请 vs 离园",
+          "value": "申请 2 次，均有离园实迹"
+        }
+      ],
+      "trips": [
+        {
+          "no": "WC20261201",
+          "kind": "外出申请",
+          "city": "上海",
+          "date": "2026-12-01",
+          "align": "与轨迹城市同向"
+        },
+        {
+          "no": "WC20261204",
+          "kind": "外出申请",
+          "city": "宁波",
+          "date": "2026-12-04",
+          "align": "与轨迹城市同向"
+        }
+      ],
+      "logins": [
+        {
+          "date": "2026-12-08",
+          "system": "采购系统",
+          "result": "成功",
+          "flag": "非常驻地登录"
+        }
+      ],
+      "permChanges": [
+        {
+          "date": "2026-11-18",
+          "text": "新增某材料商准入审批"
+        }
+      ],
+      "assetItems": [
+        {
+          "name": "终端",
+          "state": "已绑定 1 台"
+        },
+        {
+          "name": "车牌",
+          "state": "浙A·8K216"
+        },
+        {
+          "name": "备用金 / 借款",
+          "state": "无未归还"
+        }
+      ],
+      "complianceItems": [
+        {
+          "item": "年度利益冲突申报",
+          "result": "已完成",
+          "note": "2026 年度"
+        },
+        {
+          "item": "礼品",
+          "result": "已退回",
+          "note": "报备 1 笔"
+        },
+        {
+          "item": "回避执行",
+          "result": "仍由本人审批",
+          "note": "杭州某材料商已报备，观察窗内仍审批准入"
+        },
+        {
+          "item": "廉洁培训",
+          "result": "已完成",
+          "note": "2026 年度"
+        }
+      ],
+      "cases": [
+        {
+          "no": "ZF20261102",
+          "role": "走访对象",
+          "status": "记录在案",
+          "date": "2026-11-02",
+          "text": "外部自然人任职线索"
+        }
+      ],
+      "cooccur": [
+        {
+          "text": "12 月 3 日上海差旅与同事周敏同城，属内部共现，不计入外部关系"
+        }
+      ],
+      "signals": {
+        "face": 18,
+        "session": 20,
+        "ticket": 5,
+        "expected": 22,
+        "actual": 22
+      },
+      "gaps": [
+        "合作商主数据有 1 条未完全匹配"
+      ],
+      "unconnected": [
+        "报销库审批流部分未接入"
+      ],
+      "matchRate": "2 / 3",
+      "analysis": {
+        "peer": {
+          "marks": 0.6,
+          "applyCount": 2,
+          "paid": 2800,
+          "relations": 1.2,
+          "travel": 2
+        },
+        "prev": {
+          "marks": 1,
+          "applyCount": 2,
+          "paid": 3100,
+          "relations": 2,
+          "travel": 3
+        },
+        "after": {
+          "marks": 1,
+          "applyCount": 3,
+          "paid": 2400,
+          "relations": 2,
+          "travel": 3
+        },
+        "patterns": [
+          {
+            "key": "on_site",
+            "days": 14
+          },
+          {
+            "key": "travel",
+            "days": 5
+          },
+          {
+            "key": "unknown",
+            "days": 2
+          },
+          {
+            "key": "short_leave",
+            "days": 1
+          }
+        ],
+        "weeks": [
+          {
+            "label": "11-17",
+            "apply": 3100,
+            "paid": 0
+          },
+          {
+            "label": "11-24",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "12-01",
+            "apply": 4200,
+            "paid": 4200
+          },
+          {
+            "label": "12-08",
+            "apply": 1860,
+            "paid": 1860
+          }
+        ],
+        "expenseMix": [
+          {
+            "name": "业务招待",
+            "apply": 7300,
+            "paid": 4200
+          },
+          {
+            "name": "差旅交通",
+            "apply": 1860,
+            "paid": 1860
+          },
+          {
+            "name": "机票酒店",
+            "apply": 0,
+            "paid": 4140
+          }
+        ],
+        "calendar": [
+          {
+            "date": "2026-11-17",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-18",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "新增准入审批权限"
+          },
+          {
+            "date": "2026-11-19",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-20",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-21",
+            "pattern": "leave_or_rest",
+            "label": "请假或休息",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-24",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-25",
+            "pattern": "short_leave",
+            "label": "短时离园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-26",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-27",
+            "pattern": "unknown",
+            "label": "画不出",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-28",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-01",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "差旅",
+            "city": "上海",
+            "note": "供应商走访出发"
+          },
+          {
+            "date": "2026-12-02",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "上海",
+            "note": ""
+          },
+          {
+            "date": "2026-12-03",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "上海",
+            "note": "BX20261203 业务招待"
+          },
+          {
+            "date": "2026-12-04",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "宁波",
+            "note": ""
+          },
+          {
+            "date": "2026-12-05",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-08",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "BX20261208 差旅交通"
+          },
+          {
+            "date": "2026-12-09",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "画像备注",
+            "city": "杭州",
+            "note": "画像备注宁波某配件厂"
+          },
+          {
+            "date": "2026-12-10",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-11",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "TR20261211 已提交"
+          },
+          {
+            "date": "2026-12-12",
+            "pattern": "unknown",
+            "label": "画不出",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          }
+        ],
+        "dayFacts": {
+          "2026-12-03": [
+            "形态：差旅 · 上海",
+            "报销 BX20261203 招待杭州某材料商 4,200 元",
+            "同期无对应商务报备"
+          ],
+          "2026-12-09": [
+            "形态：在园 · 杭州",
+            "画像备注：宁波某配件厂人员重合",
+            "系统发现：工商主要人员比对"
+          ],
+          "2026-12-11": [
+            "形态：在园 · 杭州",
+            "差旅申请 TR20261211 上海供应商走访，状态已提交"
+          ]
+        }
+      }
+    },
+    {
+      "id": "P10087",
+      "name": "王磊",
+      "org": "渠道运营中心",
+      "post": "区域经理",
+      "postType": "区域 / 门店",
+      "employType": "正式",
+      "status": "在职",
+      "site": "华东办公点",
+      "hireDate": "2020-09-14",
+      "regularDate": "2021-03-14",
+      "tenure": "6 年 3 个月",
+      "orgPath": "渠道 / 渠道运营中心 / 华东区域",
+      "phone": "13905881207",
+      "plateNo": "浙A·3M905",
+      "terminalBound": "已绑定",
+      "plateBound": "已登记",
+      "postRisk": {
+        "level": "中",
+        "version": "2026Q4",
+        "hits": [
+          "经销商对接",
+          "门店费用审批"
+        ],
+        "perms": [
+          "门店费用审批",
+          "区域走访登记"
+        ],
+        "baseline": "权限与区域经理岗位基线一致。",
+        "dims": [
+          {
+            "name": "岗位",
+            "level": "中"
+          },
+          {
+            "name": "行为",
+            "level": "中"
+          },
+          {
+            "name": "财务",
+            "level": "中"
+          },
+          {
+            "name": "操作",
+            "level": "低"
+          },
+          {
+            "name": "关联",
+            "level": "中"
+          },
+          {
+            "name": "背景",
+            "level": "低"
+          }
+        ]
+      },
+      "watch": "关注",
+      "watchParts": {
+        "post": "区域经理，门店费用审批",
+        "fact": "差旅日仍在基地",
+        "trace": "有轨迹备注"
+      },
+      "completeness": 78,
+      "days": 21,
+      "marks": 1,
+      "applyAmount": 9240,
+      "links": 1,
+      "summary": "近 30 日人日 21，差旅 6 日，标注 1 日「差旅日仍在基地」，外部关系 1 条已报备。",
+      "lifecycle": [
+        {
+          "date": "2020-09-14",
+          "kind": "入职",
+          "text": "入职渠道运营中心"
+        },
+        {
+          "date": "2021-03-14",
+          "kind": "转正",
+          "text": "试用期满转正"
+        },
+        {
+          "date": "2024-03-01",
+          "kind": "调岗",
+          "text": "转任区域经理，负责华东"
+        }
+      ],
+      "positionRisk": "中敏感岗位 · 经销商对接、门店费用审批",
+      "trajectory": {
+        "onSite": 11,
+        "travel": 6,
+        "unknown": 1,
+        "marked": 1,
+        "cities": "杭州 → 上海"
+      },
+      "attendance": "迟到 1 次。差旅日 12 月 9 日基地仍有入园记录。",
+      "officialTrip": "公务用车申请 1 次，目的城市上海。差旅日与在园实迹不一致。",
+      "compare": "较上期：差旅天数持平。同岗中位标注 0 日，本人 1 日。完整度低于阅读阈值。",
+      "timeline": [
+        {
+          "date": "2026-12-08",
+          "text": "差旅申请 TR20261208 · 上海门店巡访"
+        },
+        {
+          "date": "2026-12-09",
+          "text": "标注 · 差旅日仍在基地"
+        },
+        {
+          "date": "2026-12-10",
+          "text": "轨迹备注 · 12 月 9 日行程记录"
+        }
+      ],
+      "caseRole": "当前无在办案件。",
+      "expense": {
+        "apply": [
+          {
+            "no": "TR20261208",
+            "type": "差旅申请",
+            "item": "上海门店巡访",
+            "amount": 0,
+            "status": "审核通过",
+            "partner": "—"
+          },
+          {
+            "no": "BX20261210",
+            "type": "报销申请",
+            "item": "差旅住宿",
+            "amount": 1680,
+            "status": "审核通过",
+            "partner": "—"
+          }
+        ],
+        "occur": {
+          "flight": 0,
+          "hotel": 1680,
+          "taxi": 260,
+          "paid": 1680
+        }
+      },
+      "approve": [
+        {
+          "no": "MD20261204",
+          "applicant": "门店店长",
+          "item": "门店活动费用",
+          "amount": 5600,
+          "result": "通过"
+        }
+      ],
+      "handle": [
+        {
+          "partner": "杭州某经销商",
+          "kind": "门店走访",
+          "count": 4,
+          "amount": 0,
+          "note": "已报备业务对接"
+        }
+      ],
+      "relations": [
+        {
+          "target": "杭州某经销商",
+          "type": "经销商",
+          "rel": "业务对接",
+          "source": "已报备",
+          "evidence": "SW20261202"
+        }
+      ],
+      "access": "门店费用审批权限。无异常登录。",
+      "assets": "终端 1 台已绑定。公务用车申请 1 次。",
+      "compliance": "年度申报已完成。商务报备 SW20261202 与走访日期同向。",
+      "traces": [
+        {
+          "date": "2026-12-10",
+          "text": "轨迹备注：12 月 9 日行程记录"
+        }
+      ],
+      "attendanceRows": [
+        {
+          "item": "迟到",
+          "value": "1 次"
+        },
+        {
+          "item": "早退",
+          "value": "0 次"
+        },
+        {
+          "item": "补卡",
+          "value": "0 次"
+        },
+        {
+          "item": "旷工",
+          "value": "0 次"
+        },
+        {
+          "item": "请假",
+          "value": "无"
+        },
+        {
+          "item": "外出申请 vs 离园",
+          "value": "12 月 9 日申报上海，基地仍有入园"
+        }
+      ],
+      "trips": [
+        {
+          "no": "YC20261208",
+          "kind": "用车申请",
+          "city": "上海",
+          "date": "2026-12-08",
+          "align": "差旅日与在园实迹不一致"
+        }
+      ],
+      "logins": [
+        {
+          "date": "2026-12-09",
+          "system": "渠道系统",
+          "result": "成功",
+          "flag": "基地终端会话"
+        }
+      ],
+      "permChanges": [],
+      "assetItems": [
+        {
+          "name": "终端",
+          "state": "已绑定 1 台"
+        },
+        {
+          "name": "车牌",
+          "state": "浙A·3M905"
+        },
+        {
+          "name": "公务用车",
+          "state": "申请 1 次"
+        }
+      ],
+      "complianceItems": [
+        {
+          "item": "年度利益冲突申报",
+          "result": "已完成",
+          "note": "2026 年度"
+        },
+        {
+          "item": "商务报备",
+          "result": "已报备",
+          "note": "SW20261202 与走访日期同向"
+        },
+        {
+          "item": "廉洁培训",
+          "result": "已完成",
+          "note": "2026 年度"
+        }
+      ],
+      "cases": [],
+      "cooccur": [
+        {
+          "text": "12 月 2 日上海门店巡访与区域同事同城，属内部共现"
+        }
+      ],
+      "signals": {
+        "face": 16,
+        "session": 18,
+        "ticket": 4,
+        "expected": 22,
+        "actual": 21
+      },
+      "gaps": [
+        "观察窗缺 1 个人日",
+        "完整度低于 80%"
+      ],
+      "unconnected": [
+        "考勤库日明细部分未接入"
+      ],
+      "matchRate": "1 / 1",
+      "analysis": {
+        "peer": {
+          "marks": 0.2,
+          "applyCount": 1.4,
+          "paid": 2100,
+          "relations": 1,
+          "travel": 4
+        },
+        "prev": {
+          "marks": 1,
+          "applyCount": 2,
+          "paid": 1680,
+          "relations": 1,
+          "travel": 6
+        },
+        "after": {
+          "marks": 0.4,
+          "applyCount": 1.6,
+          "paid": 1900,
+          "relations": 1,
+          "travel": 5
+        },
+        "patterns": [
+          {
+            "key": "on_site",
+            "days": 11
+          },
+          {
+            "key": "travel",
+            "days": 5
+          },
+          {
+            "key": "base_during_travel",
+            "days": 1
+          },
+          {
+            "key": "unknown",
+            "days": 1
+          }
+        ],
+        "weeks": [
+          {
+            "label": "11-17",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "11-24",
+            "apply": 2400,
+            "paid": 0
+          },
+          {
+            "label": "12-01",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "12-08",
+            "apply": 1680,
+            "paid": 1680
+          }
+        ],
+        "expenseMix": [
+          {
+            "name": "差旅住宿",
+            "apply": 1680,
+            "paid": 1680
+          },
+          {
+            "name": "市内交通",
+            "apply": 260,
+            "paid": 260
+          }
+        ],
+        "calendar": [
+          {
+            "date": "2026-11-17",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-18",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "上海",
+            "note": ""
+          },
+          {
+            "date": "2026-11-19",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "上海",
+            "note": ""
+          },
+          {
+            "date": "2026-11-20",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-24",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-25",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "宁波",
+            "note": ""
+          },
+          {
+            "date": "2026-11-26",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-01",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-02",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "上海",
+            "note": ""
+          },
+          {
+            "date": "2026-12-03",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "上海",
+            "note": ""
+          },
+          {
+            "date": "2026-12-08",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "TR20261208 上海门店巡访"
+          },
+          {
+            "date": "2026-12-09",
+            "pattern": "base_during_travel",
+            "label": "差旅日仍在基地",
+            "mark": "差旅日仍在基地",
+            "city": "杭州",
+            "note": "申报上海，基地仍有入园"
+          },
+          {
+            "date": "2026-12-10",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "轨迹备注"
+          },
+          {
+            "date": "2026-12-11",
+            "pattern": "unknown",
+            "label": "画不出",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          }
+        ],
+        "dayFacts": {
+          "2026-12-09": [
+            "申报：差旅上海",
+            "实迹：基地入园和终端会话",
+            "标注：差旅日仍在基地"
+          ]
+        }
+      }
+    },
+    {
+      "id": "P10088",
+      "name": "李婉",
+      "org": "财经中心",
+      "post": "资金专员",
+      "postType": "财务 / 资金",
+      "employType": "正式",
+      "status": "在职",
+      "site": "总部园区",
+      "hireDate": "2021-06-21",
+      "regularDate": "2021-12-21",
+      "tenure": "5 年 6 个月",
+      "orgPath": "财经 / 财经中心 / 资金管理",
+      "phone": "13777882016",
+      "plateNo": "未登记",
+      "terminalBound": "已绑定",
+      "plateBound": "未登记",
+      "postRisk": {
+        "level": "高",
+        "version": "2026Q4",
+        "hits": [
+          "资金相关",
+          "付款复核"
+        ],
+        "perms": [
+          "资金系统付款复核",
+          "账户余额查阅"
+        ],
+        "baseline": "付款复核权限与资金专员岗位基线一致。",
+        "dims": [
+          {
+            "name": "岗位",
+            "level": "高"
+          },
+          {
+            "name": "行为",
+            "level": "低"
+          },
+          {
+            "name": "财务",
+            "level": "高"
+          },
+          {
+            "name": "操作",
+            "level": "高"
+          },
+          {
+            "name": "关联",
+            "level": "低"
+          },
+          {
+            "name": "背景",
+            "level": "低"
+          }
+        ]
+      },
+      "watch": "一般",
+      "watchParts": {
+        "post": "资金相关、付款复核",
+        "fact": "非工作时段登录 2 次",
+        "trace": "无未闭环痕迹"
+      },
+      "completeness": 91,
+      "days": 22,
+      "marks": 0,
+      "applyAmount": 860,
+      "links": 0,
+      "summary": "近 30 日人日 22，无轨迹标注，报销申请 1 笔已支付，无外部关系记录，报备源已接入。",
+      "lifecycle": [
+        {
+          "date": "2021-06-21",
+          "kind": "入职",
+          "text": "入职财经中心，任资金专员"
+        },
+        {
+          "date": "2021-12-21",
+          "kind": "转正",
+          "text": "试用期满转正"
+        }
+      ],
+      "positionRisk": "高敏感岗位 · 资金相关、付款复核",
+      "trajectory": {
+        "onSite": 20,
+        "travel": 0,
+        "unknown": 0,
+        "marked": 0,
+        "cities": "杭州"
+      },
+      "attendance": "无迟到早退。",
+      "officialTrip": "观察窗内无外出或用车申请。",
+      "compare": "较上期：报销申请持平。同岗中位登录异常 0 次，本人非工作时段登录 2 次。",
+      "timeline": [
+        {
+          "date": "2026-12-05",
+          "text": "报销申请 BX20261205 · 办公用品"
+        },
+        {
+          "date": "2026-12-12",
+          "text": "登录监控 · 非工作时段登录"
+        }
+      ],
+      "caseRole": "当前无在办案件。",
+      "expense": {
+        "apply": [
+          {
+            "no": "BX20261205",
+            "type": "报销申请",
+            "item": "办公用品",
+            "amount": 860,
+            "status": "审核通过",
+            "partner": "—"
+          }
+        ],
+        "occur": {
+          "flight": 0,
+          "hotel": 0,
+          "taxi": 0,
+          "paid": 860
+        }
+      },
+      "approve": [],
+      "handle": [],
+      "relations": [],
+      "access": "资金系统付款复核。观察窗内非工作时段登录 2 次，监控结果为关注。",
+      "assets": "终端 1 台已绑定。",
+      "compliance": "年度申报已完成。无利益冲突报备记录。",
+      "traces": [],
+      "attendanceRows": [
+        {
+          "item": "迟到",
+          "value": "0 次"
+        },
+        {
+          "item": "早退",
+          "value": "0 次"
+        },
+        {
+          "item": "补卡",
+          "value": "0 次"
+        },
+        {
+          "item": "旷工",
+          "value": "0 次"
+        },
+        {
+          "item": "请假",
+          "value": "无"
+        },
+        {
+          "item": "外出申请 vs 离园",
+          "value": "观察窗内无外出申请"
+        }
+      ],
+      "trips": [],
+      "logins": [
+        {
+          "date": "2026-12-09",
+          "system": "资金系统",
+          "result": "成功",
+          "flag": "非工作时段登录"
+        },
+        {
+          "date": "2026-12-12",
+          "system": "资金系统",
+          "result": "成功",
+          "flag": "非工作时段登录"
+        }
+      ],
+      "permChanges": [],
+      "assetItems": [
+        {
+          "name": "终端",
+          "state": "已绑定 1 台"
+        },
+        {
+          "name": "车牌",
+          "state": "未登记"
+        }
+      ],
+      "complianceItems": [
+        {
+          "item": "年度利益冲突申报",
+          "result": "已完成",
+          "note": "2026 年度"
+        },
+        {
+          "item": "利益冲突报备",
+          "result": "无记录",
+          "note": "报备源已接入"
+        },
+        {
+          "item": "廉洁培训",
+          "result": "已完成",
+          "note": "2026 年度"
+        }
+      ],
+      "cases": [],
+      "cooccur": [],
+      "signals": {
+        "face": 20,
+        "session": 22,
+        "ticket": 0,
+        "expected": 22,
+        "actual": 22
+      },
+      "gaps": [],
+      "unconnected": [],
+      "matchRate": "—",
+      "analysis": {
+        "peer": {
+          "marks": 0.1,
+          "applyCount": 1.1,
+          "paid": 920,
+          "relations": 0.2,
+          "travel": 0.4
+        },
+        "prev": {
+          "marks": 0,
+          "applyCount": 1,
+          "paid": 860,
+          "relations": 0,
+          "travel": 0
+        },
+        "after": {
+          "marks": 0,
+          "applyCount": 1,
+          "paid": 800,
+          "relations": 0,
+          "travel": 0
+        },
+        "patterns": [
+          {
+            "key": "on_site",
+            "days": 20
+          },
+          {
+            "key": "remote_online",
+            "days": 2
+          }
+        ],
+        "weeks": [
+          {
+            "label": "11-17",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "11-24",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "12-01",
+            "apply": 860,
+            "paid": 860
+          },
+          {
+            "label": "12-08",
+            "apply": 0,
+            "paid": 0
+          }
+        ],
+        "expenseMix": [
+          {
+            "name": "办公用品",
+            "apply": 860,
+            "paid": 860
+          }
+        ],
+        "calendar": [
+          {
+            "date": "2026-11-17",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-18",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-19",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-20",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-24",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-25",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-26",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-01",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-02",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-03",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-04",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-05",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "BX20261205 办公用品"
+          },
+          {
+            "date": "2026-12-08",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-09",
+            "pattern": "remote_online",
+            "label": "非内网在线",
+            "mark": "",
+            "city": "杭州",
+            "note": "非工作时段登录"
+          },
+          {
+            "date": "2026-12-10",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-11",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-12-12",
+            "pattern": "remote_online",
+            "label": "非内网在线",
+            "mark": "非工作时段登录",
+            "city": "杭州",
+            "note": ""
+          }
+        ],
+        "dayFacts": {
+          "2026-12-12": [
+            "登录监控：非工作时段登录",
+            "权限与岗位基线一致"
+          ]
+        }
+      }
+    },
+    {
+      "id": "P10089",
+      "name": "赵衡",
+      "org": "采购中心",
+      "post": "前采购主管",
+      "postType": "即将离职或已离职",
+      "employType": "正式",
+      "status": "离职",
+      "site": "总部园区",
+      "hireDate": "2017-02-13",
+      "regularDate": "2017-08-13",
+      "leaveDate": "2026-11-30",
+      "tenure": "9 年 9 个月",
+      "orgPath": "供应链 / 采购中心 / 采购执行",
+      "phone": "13606548819",
+      "plateNo": "未登记",
+      "terminalBound": "未归还",
+      "plateBound": "未登记",
+      "postRisk": {
+        "level": "高",
+        "version": "2026Q4",
+        "hits": [
+          "价格商定",
+          "合作商引入",
+          "合同查阅"
+        ],
+        "perms": [
+          "合同查阅（离职后仍有效）"
+        ],
+        "baseline": "离职后采购权限应回收。演示数据仍显示合同查阅权限未回收。",
+        "dims": [
+          {
+            "name": "岗位",
+            "level": "高"
+          },
+          {
+            "name": "行为",
+            "level": "中"
+          },
+          {
+            "name": "财务",
+            "level": "中"
+          },
+          {
+            "name": "操作",
+            "level": "高"
+          },
+          {
+            "name": "关联",
+            "level": "高"
+          },
+          {
+            "name": "背景",
+            "level": "中"
+          }
+        ]
+      },
+      "watch": "关注",
+      "watchParts": {
+        "post": "离职前高敏感采购岗位",
+        "fact": "离职后资产与权限未闭环",
+        "trace": "交接清单未闭环"
+      },
+      "completeness": 74,
+      "days": 18,
+      "marks": 0,
+      "applyAmount": 0,
+      "links": 2,
+      "summary": "已于 11 月 30 日离职。特殊关系报备 1 条，离职后资产未归还 1 项。",
+      "lifecycle": [
+        {
+          "date": "2017-02-13",
+          "kind": "入职",
+          "text": "入职采购中心"
+        },
+        {
+          "date": "2017-08-13",
+          "kind": "转正",
+          "text": "试用期满转正"
+        },
+        {
+          "date": "2026-11-30",
+          "kind": "离职",
+          "text": "离开采购主管岗位"
+        },
+        {
+          "date": "2026-12-06",
+          "kind": "报备",
+          "text": "特殊关系报备后，关联公司开始合作"
+        }
+      ],
+      "positionRisk": "离职前为高敏感采购岗位",
+      "trajectory": {
+        "onSite": 16,
+        "travel": 1,
+        "unknown": 1,
+        "marked": 0,
+        "cities": "杭州"
+      },
+      "attendance": "离职前窗口出勤正常。",
+      "officialTrip": "离职前窗口无新的外出申请。",
+      "compare": "离职前 90 天经办嘉兴某包装厂。完整度低于阅读阈值，先补资产与权限源。",
+      "timeline": [
+        {
+          "date": "2026-11-30",
+          "text": "离职"
+        },
+        {
+          "date": "2026-12-06",
+          "text": "特殊关系报备 GX20261206"
+        },
+        {
+          "date": "2026-12-08",
+          "text": "画像备注 · 离职交接清单未闭环"
+        }
+      ],
+      "caseRole": "当前无在办案件。离职交接为整改责任事项。",
+      "expense": {
+        "apply": [],
+        "occur": {
+          "flight": 0,
+          "hotel": 0,
+          "taxi": 80,
+          "paid": 0
+        }
+      },
+      "approve": [],
+      "handle": [
+        {
+          "partner": "嘉兴某包装厂",
+          "kind": "历史经办",
+          "count": 6,
+          "amount": 210000,
+          "note": "离职前 90 天"
+        }
+      ],
+      "relations": [
+        {
+          "target": "嘉兴某包装厂",
+          "type": "外部公司",
+          "rel": "前员工关联",
+          "source": "已报备",
+          "evidence": "GX20261206"
+        },
+        {
+          "target": "嘉兴某包装厂",
+          "type": "合作商",
+          "rel": "离职后短期合作",
+          "source": "系统发现",
+          "evidence": "合作开始日 2026-12-06"
+        }
+      ],
+      "access": "离职后采购权限应回收。演示数据仍显示合同查阅权限未回收。",
+      "assets": "终端尚未登记归还。",
+      "compliance": "特殊关系报备已提交。报备公司在离职后 6 天开始合作。",
+      "traces": [
+        {
+          "date": "2026-12-08",
+          "text": "画像备注：离职交接清单未闭环"
+        }
+      ],
+      "attendanceRows": [
+        {
+          "item": "离职前窗口出勤",
+          "value": "正常"
+        },
+        {
+          "item": "外出申请",
+          "value": "离职前窗口无新申请"
+        }
+      ],
+      "trips": [],
+      "logins": [
+        {
+          "date": "2026-12-02",
+          "system": "采购系统",
+          "result": "拒绝",
+          "flag": "离职后登录尝试"
+        }
+      ],
+      "permChanges": [
+        {
+          "date": "2026-11-30",
+          "text": "离职后合同查阅权限仍有效"
+        }
+      ],
+      "assetItems": [
+        {
+          "name": "终端",
+          "state": "未归还"
+        },
+        {
+          "name": "门禁",
+          "state": "待回收"
+        },
+        {
+          "name": "备用金 / 借款",
+          "state": "无余额"
+        }
+      ],
+      "complianceItems": [
+        {
+          "item": "特殊关系报备",
+          "result": "已提交",
+          "note": "GX20261206"
+        },
+        {
+          "item": "回避执行",
+          "result": "报备后 6 天开始合作",
+          "note": "嘉兴某包装厂"
+        }
+      ],
+      "cases": [
+        {
+          "no": "JJ20261208",
+          "role": "整改责任人",
+          "status": "未闭环",
+          "date": "2026-12-08",
+          "text": "离职交接清单"
+        }
+      ],
+      "cooccur": [],
+      "signals": {
+        "face": 14,
+        "session": 15,
+        "ticket": 1,
+        "expected": 20,
+        "actual": 18
+      },
+      "gaps": [
+        "观察窗缺 2 个人日",
+        "完整度低于 80%"
+      ],
+      "unconnected": [
+        "资产台账部分未接入"
+      ],
+      "matchRate": "1 / 2",
+      "analysis": {
+        "peer": {
+          "marks": 0.4,
+          "applyCount": 1.5,
+          "paid": 1600,
+          "relations": 1.1,
+          "travel": 1.2
+        },
+        "prev": {
+          "marks": 0,
+          "applyCount": 2,
+          "paid": 2400,
+          "relations": 1,
+          "travel": 1
+        },
+        "after": {
+          "marks": 0,
+          "applyCount": 1,
+          "paid": 1200,
+          "relations": 1,
+          "travel": 1
+        },
+        "patterns": [
+          {
+            "key": "on_site",
+            "days": 16
+          },
+          {
+            "key": "travel",
+            "days": 1
+          },
+          {
+            "key": "unknown",
+            "days": 1
+          }
+        ],
+        "weeks": [
+          {
+            "label": "11-17",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "11-24",
+            "apply": 0,
+            "paid": 80
+          },
+          {
+            "label": "12-01",
+            "apply": 0,
+            "paid": 0
+          },
+          {
+            "label": "12-08",
+            "apply": 0,
+            "paid": 0
+          }
+        ],
+        "expenseMix": [
+          {
+            "name": "市内交通",
+            "apply": 0,
+            "paid": 80
+          }
+        ],
+        "calendar": [
+          {
+            "date": "2026-11-17",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-18",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-19",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-20",
+            "pattern": "travel",
+            "label": "差旅",
+            "mark": "",
+            "city": "嘉兴",
+            "note": ""
+          },
+          {
+            "date": "2026-11-24",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-25",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-26",
+            "pattern": "unknown",
+            "label": "画不出",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-27",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": ""
+          },
+          {
+            "date": "2026-11-28",
+            "pattern": "on_site",
+            "label": "在园",
+            "mark": "",
+            "city": "杭州",
+            "note": "离职前最后在园日"
+          }
+        ],
+        "dayFacts": {
+          "2026-11-20": [
+            "形态：差旅 · 嘉兴",
+            "离职前 90 天经办嘉兴某包装厂"
+          ]
+        }
+      }
+    }
+  ],
+  "homeRisk": {
+    "months": [
+      "7月",
+      "8月",
+      "9月",
+      "10月",
+      "11月",
+      "12月"
+    ],
+    "prevDims": {
+      "P10086": [
+        {
+          "name": "岗位",
+          "level": "高"
+        },
+        {
+          "name": "行为",
+          "level": "低"
+        },
+        {
+          "name": "财务",
+          "level": "中"
+        },
+        {
+          "name": "操作",
+          "level": "中"
+        },
+        {
+          "name": "关联",
+          "level": "中"
+        },
+        {
+          "name": "背景",
+          "level": "低"
+        }
+      ],
+      "P10087": [
+        {
+          "name": "岗位",
+          "level": "中"
+        },
+        {
+          "name": "行为",
+          "level": "低"
+        },
+        {
+          "name": "财务",
+          "level": "中"
+        },
+        {
+          "name": "操作",
+          "level": "低"
+        },
+        {
+          "name": "关联",
+          "level": "低"
+        },
+        {
+          "name": "背景",
+          "level": "低"
+        }
+      ],
+      "P10088": [
+        {
+          "name": "岗位",
+          "level": "高"
+        },
+        {
+          "name": "行为",
+          "level": "低"
+        },
+        {
+          "name": "财务",
+          "level": "中"
+        },
+        {
+          "name": "操作",
+          "level": "中"
+        },
+        {
+          "name": "关联",
+          "level": "低"
+        },
+        {
+          "name": "背景",
+          "level": "低"
+        }
+      ],
+      "P10089": [
+        {
+          "name": "岗位",
+          "level": "高"
+        },
+        {
+          "name": "行为",
+          "level": "中"
+        },
+        {
+          "name": "财务",
+          "level": "中"
+        },
+        {
+          "name": "操作",
+          "level": "中"
+        },
+        {
+          "name": "关联",
+          "level": "中"
+        },
+        {
+          "name": "背景",
+          "level": "低"
+        }
+      ]
+    },
+    "signals": {
+      "P10086": {
+        "marks": [
+          0,
+          1,
+          0,
+          1,
+          1,
+          2
+        ],
+        "rel": [
+          1,
+          0,
+          1,
+          1,
+          2,
+          1
+        ]
+      },
+      "P10087": {
+        "marks": [
+          0,
+          0,
+          1,
+          0,
+          1,
+          1
+        ],
+        "rel": [
+          0,
+          1,
+          0,
+          0,
+          1,
+          0
+        ]
+      },
+      "P10088": {
+        "marks": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "rel": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "P10089": {
+        "marks": [
+          1,
+          0,
+          1,
+          1,
+          0,
+          0
+        ],
+        "rel": [
+          0,
+          1,
+          0,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "patternLabel": {
+    "on_site": "在园",
+    "travel": "差旅",
+    "base_during_travel": "差旅日仍在基地",
+    "short_leave": "短时离园",
+    "unknown": "画不出",
+    "leave_or_rest": "请假或休息",
+    "remote_online": "非内网在线"
+  }
+}

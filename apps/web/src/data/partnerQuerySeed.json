@@ -1,0 +1,2471 @@
+{
+  "summary": {
+    "totalPartners": 5024,
+    "activePartners": 4186,
+    "highRiskCount": 68,
+    "midRiskCount": 247,
+    "lowRiskCount": 4709,
+    "pendingHighAlerts": 19,
+    "totalPendingAlerts": 54,
+    "highRiskClusters": 12,
+    "totalClusters": 43,
+    "exposedVolumeWan": 4860,
+    "totalVolumeWan": 186420,
+    "alignRate": 97.4,
+    "unmatchedCount": 131,
+    "crawlerLastSync": "2026-12-18 02:15",
+    "ruleLastRun": "2026-12-18 03:40",
+    "neo4jStatus": "UP"
+  },
+  "trends": {
+    "6m": {
+      "labels": [
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "newAlerts": [
+        31,
+        28,
+        42,
+        36,
+        49,
+        38
+      ],
+      "closedAlerts": [
+        26,
+        29,
+        35,
+        34,
+        41,
+        29
+      ],
+      "highAlerts": [
+        9,
+        7,
+        14,
+        11,
+        16,
+        12
+      ]
+    },
+    "12m": {
+      "labels": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月"
+      ],
+      "newAlerts": [
+        22,
+        18,
+        29,
+        34,
+        27,
+        35,
+        31,
+        28,
+        42,
+        36,
+        49,
+        38
+      ],
+      "closedAlerts": [
+        19,
+        17,
+        25,
+        31,
+        26,
+        30,
+        26,
+        29,
+        35,
+        34,
+        41,
+        29
+      ],
+      "highAlerts": [
+        6,
+        5,
+        8,
+        10,
+        7,
+        11,
+        9,
+        7,
+        14,
+        11,
+        16,
+        12
+      ]
+    }
+  },
+  "departments": [
+    {
+      "name": "供应链中心",
+      "partners": 1680,
+      "highRisk": 24,
+      "exposedWan": 1980,
+      "totalWan": 78500
+    },
+    {
+      "name": "物流交付中心",
+      "partners": 820,
+      "highRisk": 15,
+      "exposedWan": 1120,
+      "totalWan": 32400
+    },
+    {
+      "name": "整装研发中心",
+      "partners": 640,
+      "highRisk": 11,
+      "exposedWan": 760,
+      "totalWan": 24100
+    },
+    {
+      "name": "渠道运营中心",
+      "partners": 1120,
+      "highRisk": 10,
+      "exposedWan": 540,
+      "totalWan": 29800
+    },
+    {
+      "name": "品牌营销中心",
+      "partners": 490,
+      "highRisk": 5,
+      "exposedWan": 310,
+      "totalWan": 14200
+    },
+    {
+      "name": "行政采购部",
+      "partners": 274,
+      "highRisk": 3,
+      "exposedWan": 150,
+      "totalWan": 7420
+    }
+  ],
+  "ruleHitStats": [
+    {
+      "category": "关联风险",
+      "count": 38,
+      "rules": "R02/R03/R06",
+      "color": "#d44953"
+    },
+    {
+      "category": "实力倒挂",
+      "count": 29,
+      "rules": "R04/R05",
+      "color": "#c87b16"
+    },
+    {
+      "category": "突击/频繁变更",
+      "count": 24,
+      "rules": "R07/R12",
+      "color": "#6b5ed1"
+    },
+    {
+      "category": "体量异动",
+      "count": 21,
+      "rules": "R08/R09",
+      "color": "#2d74c4"
+    },
+    {
+      "category": "隐性弱关联",
+      "count": 18,
+      "rules": "R10",
+      "color": "#00586d"
+    },
+    {
+      "category": "资质/状态异常",
+      "count": 11,
+      "rules": "R01/R11",
+      "color": "#0f8a74"
+    }
+  ],
+  "industries": [
+    {
+      "name": "家具制造与板材",
+      "count": 1420,
+      "high": 22
+    },
+    {
+      "name": "物流仓储与干线",
+      "count": 780,
+      "high": 14
+    },
+    {
+      "name": "五金配件与包材",
+      "count": 690,
+      "high": 11
+    },
+    {
+      "name": "装饰工程与门店施工",
+      "count": 620,
+      "high": 9
+    },
+    {
+      "name": "营销策划与MCN",
+      "count": 480,
+      "high": 5
+    },
+    {
+      "name": "IT软件与数智服务",
+      "count": 390,
+      "high": 3
+    },
+    {
+      "name": "其他综合服务",
+      "count": 644,
+      "high": 4
+    }
+  ],
+  "partners": [
+    {
+      "id": "BP-001",
+      "name": "佛山市恒泰精密五金有限公司",
+      "short": "恒泰五金",
+      "creditCode": "91440605MA58K2910X",
+      "category": "五金配件",
+      "department": "供应链中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "高风险",
+      "riskScore": 92,
+      "volume12m": 685,
+      "volumeTotal": 1420,
+      "orderCount12m": 46,
+      "categoryShare": "14.2%",
+      "established": "2023-08-14",
+      "regCapital": "500万人民币",
+      "paidCapital": "0万人民币",
+      "insuredCount": 1,
+      "legalPerson": "周明远",
+      "personKey": "P-1001",
+      "contact": "林志强",
+      "phoneMasked": "138****4921",
+      "phoneFull": "13825104921",
+      "email": "ht_***@163.com",
+      "address": "佛山市南海区九江镇沙头工业园B区12号",
+      "bankAccountMasked": "4406 **** **** 8821",
+      "bankAccountFull": "4406 8201 0900 1128 8821",
+      "bankName": "中国工商银行佛山南海支行",
+      "onboardDate": "2024-01-10",
+      "crawlTime": "2026-12-18 01:42",
+      "clusterId": "CL-01",
+      "clusterName": "华南恒泰系",
+      "listTags": [
+        "关注列表"
+      ],
+      "hitRules": [
+        "R02",
+        "R05",
+        "R06",
+        "R07"
+      ],
+      "radar": [
+        94,
+        86,
+        90,
+        72,
+        65
+      ],
+      "businessScope": "一般项目：五金产品制造；五金产品批发；金属制品销售；机械零件、零部件加工；家具零配件销售。",
+      "actualCategories": [
+        "缓冲铰链",
+        "三节滑轨",
+        "连接件",
+        "定制包装木架"
+      ],
+      "scopeMismatch": [
+        "定制包装木架"
+      ],
+      "shareholders": [
+        {
+          "name": "周明远",
+          "personKey": "P-1001",
+          "ratio": "65%",
+          "amount": "325万",
+          "type": "自然人股东"
+        },
+        {
+          "name": "佛山瑞鑫贸易商行",
+          "personKey": null,
+          "ratio": "35%",
+          "amount": "175万",
+          "type": "企业股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "周明远",
+          "personKey": "P-1001",
+          "role": "法定代表人、执行董事、经理"
+        },
+        {
+          "name": "陈丽华",
+          "personKey": "P-1002",
+          "role": "监事"
+        }
+      ],
+      "changes": [
+        {
+          "date": "2026-10-18",
+          "item": "投资人（股权）变更",
+          "before": "周明远 100%",
+          "after": "周明远 65%、佛山瑞鑫贸易商行 35%",
+          "sensitive": true,
+          "note": "变更后 12 天签订 210 万元年度框架补充协议"
+        },
+        {
+          "date": "2026-06-03",
+          "item": "联络员/电话变更",
+          "before": "139****1102",
+          "after": "138****4921",
+          "sensitive": false,
+          "note": "与「鑫源家居配件厂」登记电话一致"
+        },
+        {
+          "date": "2025-11-22",
+          "item": "注册地址变更",
+          "before": "南海区狮山镇A栋3楼",
+          "after": "南海区九江镇沙头工业园B区12号",
+          "sensitive": false,
+          "note": ""
+        }
+      ],
+      "monthlyVolume": [
+        38,
+        42,
+        45,
+        51,
+        48,
+        56,
+        62,
+        58,
+        64,
+        72,
+        81,
+        68
+      ],
+      "evidence": [
+        {
+          "rule": "R02",
+          "level": "高",
+          "title": "共用收款银行账号",
+          "detail": "收款账号 4406****8821 与同品类合作商「佛山鑫源家居配件有限公司」完全一致，两家近 12 月合计合作 1,105 万元。"
+        },
+        {
+          "rule": "R05",
+          "level": "高",
+          "title": "低实缴/零参保承接高体量",
+          "detail": "实缴资本 0 万、社保参保仅 1 人，近 12 月承接五金订单 685 万元（46 笔）。"
+        },
+        {
+          "rule": "R06",
+          "level": "中高",
+          "title": "同部门强关联团伙",
+          "detail": "法人周明远同时控股/任职于 3 家供应链中心五金/包材合作商，属「华南恒泰系」。"
+        },
+        {
+          "rule": "R07",
+          "level": "中高",
+          "title": "大额签约前突击股权变更",
+          "detail": "2026-10-18 引入新股东后 12 天即签订 210 万元补充协议。"
+        }
+      ],
+      "logs": [
+        {
+          "time": "2026-12-16 14:20",
+          "user": "李明（监察专员）",
+          "action": "加入关注列表",
+          "detail": "发现与鑫源配件共用收款账户，待进一步核对合同与银行回单。"
+        },
+        {
+          "time": "2026-12-12 09:05",
+          "user": "系统引擎",
+          "action": "风险等级升为高风险",
+          "detail": "命中 R02/R05/R06/R07，综合评分由 71 升至 92。"
+        }
+      ]
+    },
+    {
+      "id": "BP-002",
+      "name": "佛山鑫源家居配件有限公司",
+      "short": "鑫源配件",
+      "creditCode": "91440605MA59L1042A",
+      "category": "五金配件",
+      "department": "供应链中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "高风险",
+      "riskScore": 88,
+      "volume12m": 420,
+      "volumeTotal": 590,
+      "orderCount12m": 29,
+      "categoryShare": "8.7%",
+      "established": "2024-03-02",
+      "regCapital": "200万人民币",
+      "paidCapital": "0万人民币",
+      "insuredCount": 0,
+      "legalPerson": "陈丽华",
+      "personKey": "P-1002",
+      "contact": "林志强",
+      "phoneMasked": "138****4921",
+      "phoneFull": "13825104921",
+      "email": "xy_***@163.com",
+      "address": "佛山市南海区九江镇沙头工业园B区12号之二",
+      "bankAccountMasked": "4406 **** **** 8821",
+      "bankAccountFull": "4406 8201 0900 1128 8821",
+      "bankName": "中国工商银行佛山南海支行",
+      "onboardDate": "2024-06-15",
+      "crawlTime": "2026-12-18 01:44",
+      "clusterId": "CL-01",
+      "clusterName": "华南恒泰系",
+      "listTags": [],
+      "hitRules": [
+        "R02",
+        "R05",
+        "R06",
+        "R10"
+      ],
+      "radar": [
+        92,
+        84,
+        48,
+        60,
+        50
+      ],
+      "businessScope": "家具零配件生产与销售；五金产品零售；包装材料销售。",
+      "actualCategories": [
+        "缓冲铰链",
+        "拉手",
+        "三节滑轨"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "陈丽华",
+          "personKey": "P-1002",
+          "ratio": "80%",
+          "amount": "160万",
+          "type": "自然人股东"
+        },
+        {
+          "name": "周明远",
+          "personKey": "P-1001",
+          "ratio": "20%",
+          "amount": "40万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "陈丽华",
+          "personKey": "P-1002",
+          "role": "法定代表人、经理"
+        }
+      ],
+      "changes": [
+        {
+          "date": "2026-03-11",
+          "item": "注册地址变更",
+          "before": "南海区西樵镇",
+          "after": "南海区九江镇沙头工业园B区12号之二",
+          "sensitive": false,
+          "note": ""
+        }
+      ],
+      "monthlyVolume": [
+        20,
+        25,
+        28,
+        30,
+        32,
+        35,
+        38,
+        40,
+        42,
+        45,
+        43,
+        42
+      ],
+      "evidence": [
+        {
+          "rule": "R02",
+          "level": "高",
+          "title": "共用收款银行账号",
+          "detail": "与「佛山市恒泰精密五金有限公司」共用同一工行收款账户。"
+        },
+        {
+          "rule": "R05",
+          "level": "高",
+          "title": "零参保承接高体量",
+          "detail": "实缴资本 0 万、参保人数 0，近 12 月合作 420 万元。"
+        },
+        {
+          "rule": "R10",
+          "level": "中",
+          "title": "多重弱特征重合",
+          "detail": "与恒泰五金共用联系电话、对接联系人及相邻注册地址。"
+        }
+      ],
+      "logs": [
+        {
+          "time": "2026-12-12 09:05",
+          "user": "系统引擎",
+          "action": "风险等级升为高风险",
+          "detail": "识别为华南恒泰系核心关联成员。"
+        }
+      ]
+    },
+    {
+      "id": "BP-003",
+      "name": "广州盛达快运物流有限公司",
+      "short": "盛达物流",
+      "creditCode": "91440101MA57P9011K",
+      "category": "干线物流",
+      "department": "物流交付中心",
+      "coopStatus": "合作中",
+      "icStatus": "吊销，未注销",
+      "riskLevel": "高风险",
+      "riskScore": 95,
+      "volume12m": 510,
+      "volumeTotal": 1280,
+      "orderCount12m": 62,
+      "categoryShare": "6.4%",
+      "established": "2021-05-19",
+      "regCapital": "1000万人民币",
+      "paidCapital": "200万人民币",
+      "insuredCount": 12,
+      "legalPerson": "张伟",
+      "personKey": "P-2001",
+      "contact": "张伟",
+      "phoneMasked": "136****7740",
+      "phoneFull": "13602487740",
+      "email": "sd_***@qq.com",
+      "address": "广州市白云区太和镇大源北路物流园C8",
+      "bankAccountMasked": "4401 **** **** 3319",
+      "bankAccountFull": "4401 0500 8821 0094 3319",
+      "bankName": "中国建设银行广州白云支行",
+      "onboardDate": "2022-02-18",
+      "crawlTime": "2026-12-18 01:50",
+      "clusterId": "CL-02",
+      "clusterName": "盛达物流系",
+      "listTags": [
+        "关注列表"
+      ],
+      "hitRules": [
+        "R01",
+        "R11",
+        "R12"
+      ],
+      "radar": [
+        74,
+        42,
+        82,
+        70,
+        98
+      ],
+      "businessScope": "道路货物运输（不含危险货物）；国内货物运输代理；普通货物仓储服务。",
+      "actualCategories": [
+        "华南-华东干线运输",
+        "临时仓储"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "张伟",
+          "personKey": "P-2001",
+          "ratio": "70%",
+          "amount": "700万",
+          "type": "自然人股东"
+        },
+        {
+          "name": "赵强",
+          "personKey": "P-2002",
+          "ratio": "30%",
+          "amount": "300万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "张伟",
+          "personKey": "P-2001",
+          "role": "法定代表人、执行董事"
+        },
+        {
+          "name": "赵强",
+          "personKey": "P-2002",
+          "role": "监事"
+        }
+      ],
+      "changes": [
+        {
+          "date": "2026-11-04",
+          "item": "登记状态变更",
+          "before": "存续",
+          "after": "吊销，未注销",
+          "sensitive": true,
+          "note": "被吊销后仍有 4 笔运费结算合计 38.6 万元"
+        },
+        {
+          "date": "2026-08-19",
+          "item": "经营异常",
+          "before": "正常",
+          "after": "通过登记的住所或者经营场所无法联系",
+          "sensitive": true,
+          "note": ""
+        },
+        {
+          "date": "2026-07-02",
+          "item": "高级管理人员变更",
+          "before": "王敏（经理）",
+          "after": "张伟（经理）",
+          "sensitive": false,
+          "note": ""
+        }
+      ],
+      "monthlyVolume": [
+        46,
+        44,
+        48,
+        52,
+        49,
+        45,
+        42,
+        40,
+        44,
+        41,
+        35,
+        24
+      ],
+      "evidence": [
+        {
+          "rule": "R01",
+          "level": "高",
+          "title": "异常经营状态仍在合作",
+          "detail": "2026-11-04 工商状态变更为「吊销，未注销」，但 11-12 月仍发生 4 笔运输结算，金额 38.6 万元。"
+        },
+        {
+          "rule": "R11",
+          "level": "中",
+          "title": "列入经营异常名录",
+          "detail": "因无法通过登记住所联系被列入异常名录，尚未移出。"
+        },
+        {
+          "rule": "R12",
+          "level": "中低",
+          "title": "近期频繁工商变更",
+          "detail": "近 180 天累计发生 3 次关键登记/人员变更。"
+        }
+      ],
+      "logs": [
+        {
+          "time": "2026-12-17 11:30",
+          "user": "王芳（监察专员）",
+          "action": "开始核查",
+          "detail": "已联系财务暂缓 12 月尾款 14.2 万元支付，待物流交付中心说明情况。"
+        }
+      ]
+    },
+    {
+      "id": "BP-004",
+      "name": "东莞市迅捷通供应链有限公司",
+      "short": "迅捷通物流",
+      "creditCode": "91441900MA5CK8831M",
+      "category": "干线物流",
+      "department": "物流交付中心",
+      "coopStatus": "合作中",
+      "icStatus": "在业",
+      "riskLevel": "高风险",
+      "riskScore": 86,
+      "volume12m": 195,
+      "volumeTotal": 195,
+      "orderCount12m": 14,
+      "categoryShare": "2.5%",
+      "established": "2026-08-22",
+      "regCapital": "300万人民币",
+      "paidCapital": "0万人民币",
+      "insuredCount": 0,
+      "legalPerson": "赵强",
+      "personKey": "P-2002",
+      "contact": "赵强",
+      "phoneMasked": "136****7740",
+      "phoneFull": "13602487740",
+      "email": "xjt_***@qq.com",
+      "address": "东莞市麻涌镇新沙港物流区19号",
+      "bankAccountMasked": "4419 **** **** 5502",
+      "bankAccountFull": "4419 1002 3381 9204 5502",
+      "bankName": "招商银行东莞分行",
+      "onboardDate": "2026-09-18",
+      "crawlTime": "2026-12-18 01:55",
+      "clusterId": "CL-02",
+      "clusterName": "盛达物流系",
+      "listTags": [],
+      "hitRules": [
+        "R04",
+        "R05",
+        "R06"
+      ],
+      "radar": [
+        82,
+        88,
+        35,
+        76,
+        40
+      ],
+      "businessScope": "供应链管理服务；国内货物运输代理；装卸搬运。",
+      "actualCategories": [
+        "华南-华东干线运输"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "赵强",
+          "personKey": "P-2002",
+          "ratio": "100%",
+          "amount": "300万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "赵强",
+          "personKey": "P-2002",
+          "role": "法定代表人、执行董事"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        22,
+        48,
+        61,
+        64
+      ],
+      "evidence": [
+        {
+          "rule": "R04",
+          "level": "高",
+          "title": "成立短期即获大额合作",
+          "detail": "成立仅 118 天（2026-08-22），准入后 3 个月即获 195 万元干线运输订单。"
+        },
+        {
+          "rule": "R06",
+          "level": "中高",
+          "title": "疑似盛达物流“换壳承接”",
+          "detail": "法人赵强为已吊销「盛达物流」30% 股东，且两家共用联系电话 136****7740。"
+        }
+      ],
+      "logs": []
+    },
+    {
+      "id": "BP-005",
+      "name": "佛山市星耀环保板材有限公司",
+      "short": "星耀板材",
+      "creditCode": "91440606MA56G4120B",
+      "category": "人造板材",
+      "department": "供应链中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "高风险",
+      "riskScore": 84,
+      "volume12m": 920,
+      "volumeTotal": 2150,
+      "orderCount12m": 38,
+      "categoryShare": "11.8%",
+      "established": "2020-11-08",
+      "regCapital": "1500万人民币",
+      "paidCapital": "500万人民币",
+      "insuredCount": 28,
+      "legalPerson": "刘建国",
+      "personKey": "P-3001",
+      "contact": "刘建国",
+      "phoneMasked": "139****2088",
+      "phoneFull": "13929902088",
+      "email": "xybc_***@126.com",
+      "address": "佛山市顺德区龙江镇家具材料城D座402",
+      "bankAccountMasked": "4406 **** **** 7120",
+      "bankAccountFull": "4406 6001 4412 8890 7120",
+      "bankName": "中国农业银行顺德龙江支行",
+      "onboardDate": "2021-04-12",
+      "crawlTime": "2026-12-18 02:01",
+      "clusterId": "CL-03",
+      "clusterName": "星耀板材系",
+      "listTags": [],
+      "hitRules": [
+        "R03",
+        "R08"
+      ],
+      "radar": [
+        88,
+        32,
+        40,
+        86,
+        45
+      ],
+      "businessScope": "人造板制造；人造板销售；木材销售；建筑装饰材料销售。",
+      "actualCategories": [
+        "E0级颗粒板",
+        "多层实木板",
+        "密度板"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "刘建国",
+          "personKey": "P-3001",
+          "ratio": "60%",
+          "amount": "900万",
+          "type": "自然人股东"
+        },
+        {
+          "name": "吴晓梅",
+          "personKey": "P-3002",
+          "ratio": "40%",
+          "amount": "600万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "刘建国",
+          "personKey": "P-3001",
+          "role": "法定代表人、经理"
+        }
+      ],
+      "changes": [
+        {
+          "date": "2026-09-05",
+          "item": "章程备案",
+          "before": "旧章程",
+          "after": "新章程",
+          "sensitive": false,
+          "note": ""
+        }
+      ],
+      "monthlyVolume": [
+        45,
+        50,
+        48,
+        52,
+        55,
+        60,
+        58,
+        62,
+        65,
+        130,
+        145,
+        150
+      ],
+      "evidence": [
+        {
+          "rule": "R03",
+          "level": "高",
+          "title": "1 跳关联黑名单企业",
+          "detail": "股东吴晓梅曾任已拉黑企业「顺德宏发木业有限公司」（2025年因以次充好拉黑）法定代表人。"
+        },
+        {
+          "rule": "R08",
+          "level": "中",
+          "title": "合作体量短期骤增",
+          "detail": "近 90 天合作 425 万元，较前 9 个月季均 165 万元增长 158%（单月峰值 150 万）。"
+        }
+      ],
+      "logs": []
+    },
+    {
+      "id": "BP-006",
+      "name": "顺德宏发木业有限公司",
+      "short": "宏发木业",
+      "creditCode": "91440606MA52F8821Y",
+      "category": "人造板材",
+      "department": "供应链中心",
+      "coopStatus": "已拉黑",
+      "icStatus": "存续",
+      "riskLevel": "高风险",
+      "riskScore": 96,
+      "volume12m": 0,
+      "volumeTotal": 840,
+      "orderCount12m": 0,
+      "categoryShare": "0%",
+      "established": "2018-04-10",
+      "regCapital": "500万人民币",
+      "paidCapital": "100万人民币",
+      "insuredCount": 4,
+      "legalPerson": "吴晓梅",
+      "personKey": "P-3002",
+      "contact": "吴晓梅",
+      "phoneMasked": "137****6612",
+      "phoneFull": "13702916612",
+      "email": "hf_***@qq.com",
+      "address": "佛山市顺德区乐从镇木业市场8号",
+      "bankAccountMasked": "4406 **** **** 1904",
+      "bankAccountFull": "4406 6001 9920 1102 1904",
+      "bankName": "中国银行顺德支行",
+      "onboardDate": "2019-06-01",
+      "crawlTime": "2026-12-18 02:02",
+      "clusterId": "CL-03",
+      "clusterName": "星耀板材系",
+      "listTags": [
+        "黑名单"
+      ],
+      "hitRules": [
+        "R03"
+      ],
+      "radar": [
+        85,
+        65,
+        55,
+        10,
+        95
+      ],
+      "businessScope": "木材加工；人造板销售。",
+      "actualCategories": [
+        "颗粒板（已停采）"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "吴晓梅",
+          "personKey": "P-3002",
+          "ratio": "100%",
+          "amount": "500万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "吴晓梅",
+          "personKey": "P-3002",
+          "role": "法定代表人"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        {
+          "rule": "R03",
+          "level": "高",
+          "title": "黑名单主体风险传导",
+          "detail": "2025-07-15 因板材环保抽检不合格且伪造质检报告列入永久黑名单，当前向「星耀板材」传导风险。"
+        }
+      ],
+      "logs": [
+        {
+          "time": "2025-07-15 16:40",
+          "user": "陈总监（监察负责人）",
+          "action": "审批纳入黑名单",
+          "detail": "永久禁入，禁止任何子公司或关联主体承接板材订单。"
+        }
+      ]
+    },
+    {
+      "id": "BP-007",
+      "name": "广州启明空间装饰工程有限公司",
+      "short": "启明装饰",
+      "creditCode": "91440106MA59X3312E",
+      "category": "门店施工",
+      "department": "整装研发中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "高风险",
+      "riskScore": 81,
+      "volume12m": 380,
+      "volumeTotal": 610,
+      "orderCount12m": 11,
+      "categoryShare": "9.1%",
+      "established": "2022-09-20",
+      "regCapital": "500万人民币",
+      "paidCapital": "50万人民币",
+      "insuredCount": 6,
+      "legalPerson": "张伟",
+      "personKey": "P-2099",
+      "contact": "黄磊",
+      "phoneMasked": "135****9103",
+      "phoneFull": "13533109103",
+      "email": "qm_***@163.com",
+      "address": "广州市天河区科韵路信息港A栋508",
+      "bankAccountMasked": "4401 **** **** 6640",
+      "bankAccountFull": "4401 0600 4412 0081 6640",
+      "bankName": "浦发银行广州天河支行",
+      "onboardDate": "2023-03-11",
+      "crawlTime": "2026-12-18 02:05",
+      "clusterId": "CL-04",
+      "clusterName": "启明设计系",
+      "listTags": [],
+      "hitRules": [
+        "R04",
+        "R07",
+        "R09"
+      ],
+      "radar": [
+        70,
+        58,
+        78,
+        72,
+        35
+      ],
+      "businessScope": "住宅室内装饰装修；专业设计服务；建筑材料销售。",
+      "actualCategories": [
+        "直营门店装修",
+        "展厅软装搭建",
+        "IT弱电布线"
+      ],
+      "scopeMismatch": [
+        "IT弱电布线"
+      ],
+      "shareholders": [
+        {
+          "name": "张伟",
+          "personKey": "P-2099",
+          "ratio": "55%",
+          "amount": "275万",
+          "type": "自然人股东"
+        },
+        {
+          "name": "黄磊",
+          "personKey": "P-4002",
+          "ratio": "45%",
+          "amount": "225万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "张伟",
+          "personKey": "P-2099",
+          "role": "法定代表人"
+        }
+      ],
+      "changes": [
+        {
+          "date": "2026-10-02",
+          "item": "法定代表人变更",
+          "before": "黄磊",
+          "after": "张伟",
+          "sensitive": true,
+          "note": "变更后 18 天中标 160 万元华东旗舰店装修"
+        }
+      ],
+      "monthlyVolume": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        40,
+        110,
+        120,
+        110
+      ],
+      "evidence": [
+        {
+          "rule": "R09",
+          "level": "中",
+          "title": "沉睡合作商突然激活",
+          "detail": "此前连续 14 个月无合作记录，2026 年 9 月起突然承接 380 万元门店装修项目。"
+        },
+        {
+          "rule": "R07",
+          "level": "中高",
+          "title": "中标前突击变更法人",
+          "detail": "2026-10-02 法人由黄磊变更为张伟，18 天后拿下 160 万旗舰店项目。"
+        }
+      ],
+      "logs": []
+    },
+    {
+      "id": "BP-008",
+      "name": "深圳市云帆品牌营销策划有限公司",
+      "short": "云帆营销",
+      "creditCode": "91440300MA58R7721Q",
+      "category": "营销策划",
+      "department": "品牌营销中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "中风险",
+      "riskScore": 68,
+      "volume12m": 260,
+      "volumeTotal": 490,
+      "orderCount12m": 18,
+      "categoryShare": "5.3%",
+      "established": "2023-02-14",
+      "regCapital": "100万人民币",
+      "paidCapital": "0万人民币",
+      "insuredCount": 1,
+      "legalPerson": "郑婷",
+      "personKey": "P-5001",
+      "contact": "郑婷",
+      "phoneMasked": "158****3310",
+      "phoneFull": "15814023310",
+      "email": "yf_***@qq.com",
+      "address": "深圳市南山区粤海街道科技园创客空间3楼B12（集群注册）",
+      "bankAccountMasked": "4403 **** **** 9012",
+      "bankAccountFull": "4403 0100 2291 3340 9012",
+      "bankName": "招商银行深圳高新园支行",
+      "onboardDate": "2023-09-01",
+      "crawlTime": "2026-12-18 02:08",
+      "clusterId": null,
+      "clusterName": null,
+      "listTags": [],
+      "hitRules": [
+        "R05",
+        "R10"
+      ],
+      "radar": [
+        45,
+        76,
+        30,
+        52,
+        30
+      ],
+      "businessScope": "市场营销策划；广告设计、代理；企业形象策划；图文设计制作。",
+      "actualCategories": [
+        "小红书达人投放",
+        "双11短视频拍摄"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "郑婷",
+          "personKey": "P-5001",
+          "ratio": "100%",
+          "amount": "100万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "郑婷",
+          "personKey": "P-5001",
+          "role": "法定代表人"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        12,
+        15,
+        18,
+        20,
+        16,
+        22,
+        19,
+        21,
+        24,
+        38,
+        35,
+        20
+      ],
+      "evidence": [
+        {
+          "rule": "R05",
+          "level": "高",
+          "title": "低参保承接高体量",
+          "detail": "参保人数 1 人，近 12 月广告投放与拍摄合作 260 万元。"
+        },
+        {
+          "rule": "R10",
+          "level": "中",
+          "title": "弱特征重合（疑似集群地址）",
+          "detail": "注册地址与另外 2 家合作商一致，疑似创客空间集群注册，建议核实后加入去噪白名单。"
+        }
+      ],
+      "logs": []
+    },
+    {
+      "id": "BP-009",
+      "name": "佛山市安捷包装材料厂",
+      "short": "安捷包材",
+      "creditCode": "91440605MA5AM5510C",
+      "category": "包装材料",
+      "department": "供应链中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "中风险",
+      "riskScore": 64,
+      "volume12m": 145,
+      "volumeTotal": 230,
+      "orderCount12m": 31,
+      "categoryShare": "3.1%",
+      "established": "2024-01-19",
+      "regCapital": "50万人民币",
+      "paidCapital": "50万人民币",
+      "insuredCount": 5,
+      "legalPerson": "周明远",
+      "personKey": "P-1001",
+      "contact": "周明远",
+      "phoneMasked": "138****4921",
+      "phoneFull": "13825104921",
+      "email": "aj_***@163.com",
+      "address": "佛山市南海区九江镇沙头工业园C区3号",
+      "bankAccountMasked": "4406 **** **** 4401",
+      "bankAccountFull": "4406 8201 7742 1190 4401",
+      "bankName": "顺德农商银行九江支行",
+      "onboardDate": "2024-05-08",
+      "crawlTime": "2026-12-18 02:10",
+      "clusterId": "CL-01",
+      "clusterName": "华南恒泰系",
+      "listTags": [],
+      "hitRules": [
+        "R06"
+      ],
+      "radar": [
+        80,
+        35,
+        25,
+        42,
+        20
+      ],
+      "businessScope": "纸制品制造；包装材料及制品销售；塑料包装箱及容器制造。",
+      "actualCategories": [
+        "瓦楞纸箱",
+        "珍珠棉护角"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "周明远",
+          "personKey": "P-1001",
+          "ratio": "100%",
+          "amount": "50万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "周明远",
+          "personKey": "P-1001",
+          "role": "法定代表人"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        10,
+        11,
+        12,
+        13,
+        11,
+        12,
+        14,
+        13,
+        12,
+        13,
+        12,
+        12
+      ],
+      "evidence": [
+        {
+          "rule": "R06",
+          "level": "中高",
+          "title": "同部门强关联团伙",
+          "detail": "与恒泰五金共法人（周明远），同属「华南恒泰系」。"
+        }
+      ],
+      "logs": []
+    },
+    {
+      "id": "BP-010",
+      "name": "杭州极光数智科技有限公司",
+      "short": "极光数智",
+      "creditCode": "91330108MA2K88412N",
+      "category": "IT服务",
+      "department": "渠道运营中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "中风险",
+      "riskScore": 56,
+      "volume12m": 180,
+      "volumeTotal": 320,
+      "orderCount12m": 6,
+      "categoryShare": "7.4%",
+      "established": "2021-07-30",
+      "regCapital": "1000万人民币",
+      "paidCapital": "300万人民币",
+      "insuredCount": 42,
+      "legalPerson": "张伟",
+      "personKey": "P-2188",
+      "contact": "孙悦",
+      "phoneMasked": "186****5519",
+      "phoneFull": "18668015519",
+      "email": "jg_***@jiguang.cn",
+      "address": "杭州市滨江区网商路699号2号楼",
+      "bankAccountMasked": "3301 **** **** 2218",
+      "bankAccountFull": "3301 0800 1124 8830 2218",
+      "bankName": "中国银行杭州滨江支行",
+      "onboardDate": "2024-02-20",
+      "crawlTime": "2026-12-18 02:11",
+      "clusterId": null,
+      "clusterName": null,
+      "listTags": [],
+      "hitRules": [
+        "R08"
+      ],
+      "radar": [
+        22,
+        18,
+        25,
+        68,
+        15
+      ],
+      "businessScope": "软件开发；信息技术咨询服务；数据处理和存储支持服务。",
+      "actualCategories": [
+        "门店小程序开发",
+        "导购CRM运维"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "张伟",
+          "personKey": "P-2188",
+          "ratio": "72%",
+          "amount": "720万",
+          "type": "自然人股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "张伟",
+          "personKey": "P-2188",
+          "role": "法定代表人"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        15,
+        25,
+        30,
+        30
+      ],
+      "evidence": [
+        {
+          "rule": "R08",
+          "level": "中",
+          "title": "体量短期增长",
+          "detail": "Q4 集中验收 CRM 二期模块，金额环比上升。"
+        }
+      ],
+      "logs": []
+    },
+    {
+      "id": "BP-011",
+      "name": "广东万华生态新材料股份有限公司",
+      "short": "万华生态",
+      "creditCode": "91440000798821045U",
+      "category": "人造板材",
+      "department": "供应链中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "低风险",
+      "riskScore": 14,
+      "volume12m": 2850,
+      "volumeTotal": 9600,
+      "orderCount12m": 84,
+      "categoryShare": "36.5%",
+      "established": "2006-12-26",
+      "regCapital": "50000万人民币",
+      "paidCapital": "50000万人民币",
+      "insuredCount": 860,
+      "legalPerson": "郭兴田",
+      "personKey": "P-9001",
+      "contact": "陈经理",
+      "phoneMasked": "138****0011",
+      "phoneFull": "13800130011",
+      "email": "wh_***@wanhua.com",
+      "address": "广东省广州市黄埔区科学大道18号",
+      "bankAccountMasked": "4401 **** **** 0009",
+      "bankAccountFull": "4401 1200 0001 2290 0009",
+      "bankName": "中国工商银行广州分行",
+      "onboardDate": "2018-01-15",
+      "crawlTime": "2026-12-18 02:14",
+      "clusterId": null,
+      "clusterName": null,
+      "listTags": [
+        "白名单"
+      ],
+      "hitRules": [],
+      "radar": [
+        12,
+        8,
+        10,
+        20,
+        5
+      ],
+      "businessScope": "新型环保板材研发、生产与销售；聚氨酯胶黏剂制造。",
+      "actualCategories": [
+        "无醛禾香板",
+        "环保饰面板"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "万华实业集团有限公司",
+          "personKey": null,
+          "ratio": "58%",
+          "amount": "29000万",
+          "type": "企业股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "郭兴田",
+          "personKey": "P-9001",
+          "role": "董事长、法定代表人"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        220,
+        210,
+        235,
+        240,
+        230,
+        250,
+        245,
+        238,
+        255,
+        240,
+        248,
+        239
+      ],
+      "evidence": [],
+      "logs": []
+    },
+    {
+      "id": "BP-012",
+      "name": "顺丰速运（佛山）有限公司",
+      "short": "佛山顺丰",
+      "creditCode": "91440600663319028T",
+      "category": "快递物流",
+      "department": "物流交付中心",
+      "coopStatus": "合作中",
+      "icStatus": "存续",
+      "riskLevel": "低风险",
+      "riskScore": 11,
+      "volume12m": 1640,
+      "volumeTotal": 5400,
+      "orderCount12m": 120,
+      "categoryShare": "20.8%",
+      "established": "2007-06-12",
+      "regCapital": "10000万人民币",
+      "paidCapital": "10000万人民币",
+      "insuredCount": 1520,
+      "legalPerson": "何总",
+      "personKey": "P-9002",
+      "contact": "梁客户经理",
+      "phoneMasked": "139****0022",
+      "phoneFull": "13900130022",
+      "email": "sf_***@sf-express.com",
+      "address": "佛山市禅城区季华五路36号",
+      "bankAccountMasked": "4406 **** **** 0018",
+      "bankAccountFull": "4406 0400 0009 8812 0018",
+      "bankName": "招商银行佛山分行",
+      "onboardDate": "2017-08-01",
+      "crawlTime": "2026-12-18 02:15",
+      "clusterId": null,
+      "clusterName": null,
+      "listTags": [
+        "白名单"
+      ],
+      "hitRules": [],
+      "radar": [
+        10,
+        5,
+        8,
+        15,
+        5
+      ],
+      "businessScope": "国际、国内快递服务；道路货物运输；仓储服务。",
+      "actualCategories": [
+        "大件快递",
+        "样品寄递"
+      ],
+      "scopeMismatch": [],
+      "shareholders": [
+        {
+          "name": "顺丰控股股份有限公司",
+          "personKey": null,
+          "ratio": "100%",
+          "amount": "10000万",
+          "type": "企业股东"
+        }
+      ],
+      "keyPersons": [
+        {
+          "name": "何总",
+          "personKey": "P-9002",
+          "role": "法定代表人"
+        }
+      ],
+      "changes": [],
+      "monthlyVolume": [
+        130,
+        125,
+        135,
+        140,
+        132,
+        138,
+        142,
+        136,
+        140,
+        145,
+        140,
+        137
+      ],
+      "evidence": [],
+      "logs": []
+    }
+  ],
+  "alerts": [
+    {
+      "id": "AL-202612-001",
+      "partnerId": "BP-003",
+      "partnerName": "广州盛达快运物流有限公司",
+      "department": "物流交付中心",
+      "priorityScore": 96,
+      "urgent": true,
+      "riskLevel": "高风险",
+      "volumeWan": 510,
+      "rules": [
+        "R01",
+        "R11",
+        "R12"
+      ],
+      "title": "工商已吊销未注销，但近 45 天仍有 4 笔运输结算（38.6万）",
+      "status": "核查中",
+      "owner": "王芳",
+      "createdAt": "2026-12-17 03:40",
+      "clueRef": null,
+      "checklist": [
+        "核实 2026-11-04 吊销后的 4 笔运费发票抬头与实际承运方",
+        "联系财务部确认 12 月待付尾款 14.2 万元是否已冻结",
+        "比对同期新引入的「东莞迅捷通物流」（股东赵强重合）是否承接原线路",
+        "约谈物流交付中心该线路采购对接人，了解异常未上报原因"
+      ],
+      "notes": [
+        {
+          "time": "2026-12-17 11:30",
+          "user": "王芳",
+          "text": "已电话通知财务暂缓 12 月尾款支付，并向物流交付中心调取 11 月运单签收记录。"
+        }
+      ]
+    },
+    {
+      "id": "AL-202612-002",
+      "partnerId": "BP-001",
+      "partnerName": "佛山市恒泰精密五金有限公司",
+      "department": "供应链中心",
+      "priorityScore": 93,
+      "urgent": true,
+      "riskLevel": "高风险",
+      "volumeWan": 685,
+      "rules": [
+        "R02",
+        "R05",
+        "R06",
+        "R07"
+      ],
+      "title": "与同品类合作商「鑫源配件」共用收款账户，且 1 人参保承接 685 万",
+      "status": "待研判",
+      "owner": "李明",
+      "createdAt": "2026-12-16 03:40",
+      "clueRef": null,
+      "checklist": [
+        "调取恒泰五金与鑫源配件近 12 个月银行付款回单及合同原件",
+        "核查两家是否参与过同一批次五金件询价/比价",
+        "穿透新入股企业「佛山瑞鑫贸易商行」实际控制人",
+        "核实 1 人参保企业的实际生产工厂地址与送货单，排查转包/壳公司"
+      ],
+      "notes": []
+    },
+    {
+      "id": "AL-202612-003",
+      "partnerId": "BP-005",
+      "partnerName": "佛山市星耀环保板材有限公司",
+      "department": "供应链中心",
+      "priorityScore": 89,
+      "urgent": false,
+      "riskLevel": "高风险",
+      "volumeWan": 920,
+      "rules": [
+        "R03",
+        "R08"
+      ],
+      "title": "1 跳关联黑名单企业「宏发木业」，且 Q4 采购体量骤增 158%",
+      "status": "待研判",
+      "owner": "未分派",
+      "createdAt": "2026-12-15 03:40",
+      "clueRef": null,
+      "checklist": [
+        "核实股东吴晓梅在星耀板材的实际决策权与分红情况",
+        "抽检星耀板材 Q4 供货批次的环保检测报告与入库质检记录",
+        "核查 Q4 体量骤增是否承接了原宏发木业的采购份额"
+      ],
+      "notes": []
+    },
+    {
+      "id": "AL-202612-004",
+      "partnerId": "BP-004",
+      "partnerName": "东莞市迅捷通供应链有限公司",
+      "department": "物流交付中心",
+      "priorityScore": 85,
+      "urgent": false,
+      "riskLevel": "高风险",
+      "volumeWan": 195,
+      "rules": [
+        "R04",
+        "R05",
+        "R06"
+      ],
+      "title": "成立 118 天零参保即获 195 万订单，疑似已吊销「盛达物流」换壳",
+      "status": "待研判",
+      "owner": "王芳",
+      "createdAt": "2026-12-14 03:40",
+      "clueRef": null,
+      "checklist": [
+        "调取迅捷通 2026-09 准入审批单与资质审核记录",
+        "对比盛达物流与迅捷通的报价单、承运线路及车牌号"
+      ],
+      "notes": []
+    },
+    {
+      "id": "AL-202612-005",
+      "partnerId": "BP-007",
+      "partnerName": "广州启明空间装饰工程有限公司",
+      "department": "整装研发中心",
+      "priorityScore": 79,
+      "urgent": false,
+      "riskLevel": "高风险",
+      "volumeWan": 380,
+      "rules": [
+        "R07",
+        "R09"
+      ],
+      "title": "沉睡 14 个月突然激活 380 万装修订单，中标前 18 天变更法人",
+      "status": "持续观察",
+      "owner": "李明",
+      "createdAt": "2026-12-10 03:40",
+      "clueRef": null,
+      "checklist": [
+        "核实华东旗舰店装修项目的招标/比价记录与预算偏差",
+        "确认新法人张伟（P-2099，与盛达物流张伟已消歧为不同人）背景"
+      ],
+      "notes": [
+        {
+          "time": "2026-12-11 16:00",
+          "user": "李明",
+          "text": "已核实新法人张伟与盛达物流张伟非同一人；待华东店竣工决算审计后复核。"
+        }
+      ]
+    },
+    {
+      "id": "AL-202612-006",
+      "partnerId": "BP-008",
+      "partnerName": "深圳市云帆品牌营销策划有限公司",
+      "department": "品牌营销中心",
+      "priorityScore": 63,
+      "urgent": false,
+      "riskLevel": "中风险",
+      "volumeWan": 260,
+      "rules": [
+        "R05",
+        "R10"
+      ],
+      "title": "1 人参保承接 260 万营销投放，且与 2 家企业共用集群注册地址",
+      "status": "待研判",
+      "owner": "未分派",
+      "createdAt": "2026-12-09 03:40",
+      "clueRef": null,
+      "checklist": [
+        "核实广告投放达人结算明细及实际执行团队人数",
+        "确认「南山区创客空间3楼B12」是否为公共集群注册地址，若是可加入去噪白名单"
+      ],
+      "notes": []
+    },
+    {
+      "id": "AL-202612-007",
+      "partnerId": "BP-010",
+      "partnerName": "杭州极光数智科技有限公司",
+      "department": "渠道运营中心",
+      "priorityScore": 51,
+      "urgent": false,
+      "riskLevel": "中风险",
+      "volumeWan": 180,
+      "rules": [
+        "R08"
+      ],
+      "title": "Q4 合作金额环比增长显著（CRM 二期集中验收）",
+      "status": "误报排除",
+      "owner": "王芳",
+      "createdAt": "2026-12-04 03:40",
+      "falseReason": "正常项目里程碑集中验收",
+      "clueRef": null,
+      "checklist": [
+        "核对 CRM 二期立项与验收单"
+      ],
+      "notes": [
+        {
+          "time": "2026-12-05 10:15",
+          "user": "王芳",
+          "text": "已核对 CIO 签批的二期验收单，属正常里程碑结算，排除异常。"
+        }
+      ]
+    }
+  ],
+  "clusters": [
+    {
+      "id": "CL-01",
+      "name": "华南恒泰系",
+      "riskLevel": "高风险",
+      "memberCount": 3,
+      "combinedVolumeWan": 1250,
+      "departments": [
+        "供应链中心"
+      ],
+      "categories": [
+        "五金配件",
+        "包装材料"
+      ],
+      "keyLinks": [
+        "共用收款账号",
+        "共法人（周明远）",
+        "共联系电话",
+        "相邻地址"
+      ],
+      "corePerson": "周明远（P-1001）",
+      "members": [
+        "BP-001",
+        "BP-002",
+        "BP-009"
+      ],
+      "suspicion": "3 家合作商均归属供应链中心，其中恒泰五金与鑫源配件为同品类且共用同一工行收款账户，存在高度拆单/围标嫌疑。"
+    },
+    {
+      "id": "CL-02",
+      "name": "盛达物流系",
+      "riskLevel": "高风险",
+      "memberCount": 2,
+      "combinedVolumeWan": 705,
+      "departments": [
+        "物流交付中心"
+      ],
+      "categories": [
+        "干线物流"
+      ],
+      "keyLinks": [
+        "共股东/高管（赵强）",
+        "共联系电话"
+      ],
+      "corePerson": "赵强（P-2002）",
+      "members": [
+        "BP-003",
+        "BP-004"
+      ],
+      "suspicion": "盛达物流于 2026-11 被吊销前，其股东赵强于 2026-08 新设迅捷通物流并迅速承接同类干线线路，疑似“换壳承接”。"
+    },
+    {
+      "id": "CL-03",
+      "name": "星耀板材系",
+      "riskLevel": "高风险",
+      "memberCount": 2,
+      "combinedVolumeWan": 920,
+      "departments": [
+        "供应链中心"
+      ],
+      "categories": [
+        "人造板材"
+      ],
+      "keyLinks": [
+        "共自然人（吴晓梅）",
+        "含黑名单主体"
+      ],
+      "corePerson": "吴晓梅（P-3002）",
+      "members": [
+        "BP-005",
+        "BP-006"
+      ],
+      "suspicion": "宏发木业已于 2025 年拉黑，其法人吴晓梅持有在合作商星耀板材 40% 股权，且星耀板材近期采购体量骤增。"
+    },
+    {
+      "id": "CL-04",
+      "name": "启明设计系",
+      "riskLevel": "中风险",
+      "memberCount": 2,
+      "combinedVolumeWan": 445,
+      "departments": [
+        "整装研发中心",
+        "品牌营销中心"
+      ],
+      "categories": [
+        "门店施工",
+        "展厅设计"
+      ],
+      "keyLinks": [
+        "共高管（黄磊）",
+        "历史法人变更"
+      ],
+      "corePerson": "黄磊（P-4002）",
+      "members": [
+        "BP-007"
+      ],
+      "suspicion": "含 1 家在合作商与 1 家外部非合作关联设计公司，建议结合旗舰店决算复核。"
+    }
+  ],
+  "persons": [
+    {
+      "personKey": "P-1001",
+      "name": "周明远",
+      "disambigHint": "主要活动区域：广东佛山 · 关联 3 家在合作商",
+      "phoneMasked": "138****4921",
+      "riskLevel": "高风险",
+      "partnerCount": 3,
+      "externalCount": 1,
+      "totalVolumeWan": 1250,
+      "relations": [
+        {
+          "companyId": "BP-001",
+          "companyName": "佛山市恒泰精密五金有限公司",
+          "isPartner": true,
+          "role": "法定代表人 / 股东（65%）",
+          "volumeWan": 685,
+          "dept": "供应链中心",
+          "status": "存续"
+        },
+        {
+          "companyId": "BP-002",
+          "companyName": "佛山鑫源家居配件有限公司",
+          "isPartner": true,
+          "role": "股东（20%）",
+          "volumeWan": 420,
+          "dept": "供应链中心",
+          "status": "存续"
+        },
+        {
+          "companyId": "BP-009",
+          "companyName": "佛山市安捷包装材料厂",
+          "isPartner": true,
+          "role": "法定代表人 / 股东（100%）",
+          "volumeWan": 145,
+          "dept": "供应链中心",
+          "status": "存续"
+        },
+        {
+          "companyId": "EXT-01",
+          "companyName": "佛山瑞鑫贸易商行",
+          "isPartner": false,
+          "role": "疑似实控人",
+          "volumeWan": 0,
+          "dept": "非合作企业",
+          "status": "存续"
+        }
+      ]
+    },
+    {
+      "personKey": "P-2001",
+      "name": "张伟",
+      "disambigHint": "人物ID #P-2001 · 广东广州（物流行业）· 手机尾号 7740",
+      "phoneMasked": "136****7740",
+      "riskLevel": "高风险",
+      "partnerCount": 1,
+      "externalCount": 0,
+      "totalVolumeWan": 510,
+      "relations": [
+        {
+          "companyId": "BP-003",
+          "companyName": "广州盛达快运物流有限公司",
+          "isPartner": true,
+          "role": "法定代表人 / 股东（70%）",
+          "volumeWan": 510,
+          "dept": "物流交付中心",
+          "status": "吊销，未注销"
+        }
+      ]
+    },
+    {
+      "personKey": "P-2099",
+      "name": "张伟",
+      "disambigHint": "人物ID #P-2099 · 广东广州（装饰工程）· 与 P-2001 已消歧（不同人）",
+      "phoneMasked": "135****8820",
+      "riskLevel": "中风险",
+      "partnerCount": 1,
+      "externalCount": 1,
+      "totalVolumeWan": 380,
+      "relations": [
+        {
+          "companyId": "BP-007",
+          "companyName": "广州启明空间装饰工程有限公司",
+          "isPartner": true,
+          "role": "法定代表人 / 股东（55%）",
+          "volumeWan": 380,
+          "dept": "整装研发中心",
+          "status": "存续"
+        },
+        {
+          "companyId": "EXT-02",
+          "companyName": "广州铭筑软装设计工作室",
+          "isPartner": false,
+          "role": "经营者",
+          "volumeWan": 0,
+          "dept": "非合作企业",
+          "status": "存续"
+        }
+      ]
+    },
+    {
+      "personKey": "P-2188",
+      "name": "张伟",
+      "disambigHint": "人物ID #P-2188 · 浙江杭州（IT软件）· 已消歧（不同人）",
+      "phoneMasked": "186****1024",
+      "riskLevel": "低风险",
+      "partnerCount": 1,
+      "externalCount": 0,
+      "totalVolumeWan": 180,
+      "relations": [
+        {
+          "companyId": "BP-010",
+          "companyName": "杭州极光数智科技有限公司",
+          "isPartner": true,
+          "role": "法定代表人 / 股东（72%）",
+          "volumeWan": 180,
+          "dept": "渠道运营中心",
+          "status": "存续"
+        }
+      ]
+    },
+    {
+      "personKey": "P-3002",
+      "name": "吴晓梅",
+      "disambigHint": "主要活动区域：广东佛山顺德 · 涉及黑名单企业",
+      "phoneMasked": "137****6612",
+      "riskLevel": "高风险",
+      "partnerCount": 2,
+      "externalCount": 0,
+      "totalVolumeWan": 920,
+      "relations": [
+        {
+          "companyId": "BP-005",
+          "companyName": "佛山市星耀环保板材有限公司",
+          "isPartner": true,
+          "role": "股东（40%）",
+          "volumeWan": 920,
+          "dept": "供应链中心",
+          "status": "存续"
+        },
+        {
+          "companyId": "BP-006",
+          "companyName": "顺德宏发木业有限公司",
+          "isPartner": true,
+          "role": "法定代表人 / 股东（100%）",
+          "volumeWan": 0,
+          "dept": "供应链中心（已拉黑）",
+          "status": "存续"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "code": "R01",
+      "cat": "资质异常",
+      "name": "异常经营状态仍在合作",
+      "level": "高",
+      "weight": 95,
+      "enabled": true,
+      "hits": 3,
+      "paramDesc": "工商状态 ∈ {注销/吊销/清算/停业} 且近 90 天有交易",
+      "threshold": "90天"
+    },
+    {
+      "code": "R02",
+      "cat": "关联风险",
+      "name": "共用收款银行账号",
+      "level": "高",
+      "weight": 95,
+      "enabled": true,
+      "hits": 4,
+      "paramDesc": "≥ 2 家不同合作商登记相同收款银行账号",
+      "threshold": "2家"
+    },
+    {
+      "code": "R03",
+      "cat": "关联风险",
+      "name": "关联黑名单企业",
+      "level": "高",
+      "weight": 90,
+      "enabled": true,
+      "hits": 6,
+      "paramDesc": "与黑名单合作商存在 1–2 跳强关联",
+      "threshold": "2跳"
+    },
+    {
+      "code": "R04",
+      "cat": "实力倒挂",
+      "name": "成立短期即获大额合作",
+      "level": "高",
+      "weight": 85,
+      "enabled": true,
+      "hits": 11,
+      "paramDesc": "成立 < 180 天 且 累计合作 ≥ 50 万元",
+      "threshold": "180天 / 50万"
+    },
+    {
+      "code": "R05",
+      "cat": "实力倒挂",
+      "name": "低实缴/零参保承接高体量",
+      "level": "高",
+      "weight": 80,
+      "enabled": true,
+      "hits": 18,
+      "paramDesc": "实缴 < 10 万 且 参保 ≤ 1 人 且 近 12 月 ≥ 100 万",
+      "threshold": "1人 / 100万"
+    },
+    {
+      "code": "R06",
+      "cat": "关联风险",
+      "name": "同品类/同部门强关联团伙",
+      "level": "中高",
+      "weight": 75,
+      "enabled": true,
+      "hits": 28,
+      "paramDesc": "共法人或共控股股东(≥25%) 且同部门/同品类",
+      "threshold": "持股25%"
+    },
+    {
+      "code": "R07",
+      "cat": "突击变更",
+      "name": "合作节点前后突击变更法人/股东",
+      "level": "中高",
+      "weight": 75,
+      "enabled": true,
+      "hits": 9,
+      "paramDesc": "首次合作/大额订单前后 30 天内发生法人或股东变更",
+      "threshold": "30天"
+    },
+    {
+      "code": "R08",
+      "cat": "体量异动",
+      "name": "合作体量短期骤增",
+      "level": "中",
+      "weight": 65,
+      "enabled": true,
+      "hits": 14,
+      "paramDesc": "近 90 天较过去 12 月均值增长 ≥ 150% 且增量 ≥ 50 万",
+      "threshold": "150% / 50万"
+    },
+    {
+      "code": "R09",
+      "cat": "体量异动",
+      "name": "沉睡合作商突然激活",
+      "level": "中",
+      "weight": 60,
+      "enabled": true,
+      "hits": 7,
+      "paramDesc": "连续 ≥ 12 个月无合作，近期突然发生 ≥ 30 万合作",
+      "threshold": "12月 / 30万"
+    },
+    {
+      "code": "R10",
+      "cat": "隐性关联",
+      "name": "多重弱特征重合",
+      "level": "中",
+      "weight": 60,
+      "enabled": true,
+      "hits": 18,
+      "paramDesc": "排除去噪白名单后同时命中 ≥ 2 项弱特征",
+      "threshold": "2项"
+    },
+    {
+      "code": "R11",
+      "cat": "资质异常",
+      "name": "列入经营异常/严重违法",
+      "level": "中",
+      "weight": 55,
+      "enabled": true,
+      "hits": 8,
+      "paramDesc": "爬虫库存在未移出的经营异常或严重违法记录",
+      "threshold": "未移出"
+    },
+    {
+      "code": "R12",
+      "cat": "变更异常",
+      "name": "近期频繁工商变更",
+      "level": "中低",
+      "weight": 45,
+      "enabled": false,
+      "hits": 15,
+      "paramDesc": "近 180 天内累计发生 ≥ 3 次关键信息变更",
+      "threshold": "180天 / 3次"
+    }
+  ],
+  "noiseFilters": [
+    {
+      "id": "NF-1",
+      "type": "地址",
+      "value": "佛山市顺德区乐从镇家具城集群注册托管中心",
+      "reason": "政府认证园区集群注册地址",
+      "affected": 46,
+      "addedBy": "陈总监",
+      "date": "2026-08-12"
+    },
+    {
+      "id": "NF-2",
+      "type": "地址",
+      "value": "广州市天河区珠江新城众创空间A座",
+      "reason": "联合办公公共地址",
+      "affected": 19,
+      "addedBy": "李明",
+      "date": "2026-09-21"
+    },
+    {
+      "id": "NF-3",
+      "type": "电话",
+      "value": "0757-28801114",
+      "reason": "第三方代账公司总机",
+      "affected": 31,
+      "addedBy": "王芳",
+      "date": "2026-10-05"
+    },
+    {
+      "id": "NF-4",
+      "type": "邮箱",
+      "value": "kefu@fsdaizhang.cn",
+      "reason": "代账机构公共报税邮箱",
+      "affected": 24,
+      "addedBy": "王芳",
+      "date": "2026-10-05"
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "BP-001",
+        "name": "恒泰五金",
+        "fullName": "佛山市恒泰精密五金有限公司",
+        "category": "partner_high",
+        "volume": "685万",
+        "risk": 92,
+        "cluster": "CL-01"
+      },
+      {
+        "id": "BP-002",
+        "name": "鑫源配件",
+        "fullName": "佛山鑫源家居配件有限公司",
+        "category": "partner_high",
+        "volume": "420万",
+        "risk": 88,
+        "cluster": "CL-01"
+      },
+      {
+        "id": "BP-009",
+        "name": "安捷包材",
+        "fullName": "佛山市安捷包装材料厂",
+        "category": "partner_mid",
+        "volume": "145万",
+        "risk": 64,
+        "cluster": "CL-01"
+      },
+      {
+        "id": "EXT-01",
+        "name": "瑞鑫贸易商行",
+        "fullName": "佛山瑞鑫贸易商行（非合作）",
+        "category": "external",
+        "volume": "-",
+        "risk": "-",
+        "cluster": "CL-01"
+      },
+      {
+        "id": "P-1001",
+        "name": "周明远",
+        "fullName": "周明远（自然人 #P-1001）",
+        "category": "person",
+        "volume": "关联1250万",
+        "risk": "高"
+      },
+      {
+        "id": "P-1002",
+        "name": "陈丽华",
+        "fullName": "陈丽华（自然人 #P-1002）",
+        "category": "person",
+        "volume": "关联420万",
+        "risk": "中"
+      },
+      {
+        "id": "BANK-8821",
+        "name": "工行*8821",
+        "fullName": "收款账号 4406****8821",
+        "category": "bank",
+        "volume": "2家共用",
+        "risk": "高"
+      },
+      {
+        "id": "TEL-4921",
+        "name": "138****4921",
+        "fullName": "联系电话 138****4921",
+        "category": "phone",
+        "volume": "3家共用",
+        "risk": "中"
+      },
+      {
+        "id": "ADDR-B12",
+        "name": "九江沙头B12",
+        "fullName": "佛山南海九江沙头工业园B区12号",
+        "category": "address",
+        "volume": "2家相邻",
+        "risk": "低"
+      },
+      {
+        "id": "BP-003",
+        "name": "盛达物流(吊销)",
+        "fullName": "广州盛达快运物流有限公司",
+        "category": "partner_high",
+        "volume": "510万",
+        "risk": 95,
+        "cluster": "CL-02"
+      },
+      {
+        "id": "BP-004",
+        "name": "迅捷通物流",
+        "fullName": "东莞市迅捷通供应链有限公司",
+        "category": "partner_high",
+        "volume": "195万",
+        "risk": 86,
+        "cluster": "CL-02"
+      },
+      {
+        "id": "P-2001",
+        "name": "张伟(#2001)",
+        "fullName": "张伟（自然人 #P-2001 · 物流）",
+        "category": "person",
+        "volume": "关联510万",
+        "risk": "高"
+      },
+      {
+        "id": "P-2002",
+        "name": "赵强",
+        "fullName": "赵强（自然人 #P-2002）",
+        "category": "person",
+        "volume": "关联705万",
+        "risk": "高"
+      },
+      {
+        "id": "TEL-7740",
+        "name": "136****7740",
+        "fullName": "联系电话 136****7740",
+        "category": "phone",
+        "volume": "2家共用",
+        "risk": "中"
+      },
+      {
+        "id": "BP-005",
+        "name": "星耀板材",
+        "fullName": "佛山市星耀环保板材有限公司",
+        "category": "partner_high",
+        "volume": "920万",
+        "risk": 84,
+        "cluster": "CL-03"
+      },
+      {
+        "id": "BP-006",
+        "name": "宏发木业(黑名单)",
+        "fullName": "顺德宏发木业有限公司",
+        "category": "blacklist",
+        "volume": "已停采",
+        "risk": 96,
+        "cluster": "CL-03"
+      },
+      {
+        "id": "P-3002",
+        "name": "吴晓梅",
+        "fullName": "吴晓梅（自然人 #P-3002）",
+        "category": "person",
+        "volume": "关联920万",
+        "risk": "高"
+      },
+      {
+        "id": "P-3001",
+        "name": "刘建国",
+        "fullName": "刘建国（自然人 #P-3001）",
+        "category": "person",
+        "volume": "关联920万",
+        "risk": "中"
+      }
+    ],
+    "edges": [
+      {
+        "source": "P-1001",
+        "target": "BP-001",
+        "type": "OWNS",
+        "label": "法人/持股65%"
+      },
+      {
+        "source": "P-1001",
+        "target": "BP-002",
+        "type": "OWNS",
+        "label": "持股20%"
+      },
+      {
+        "source": "P-1001",
+        "target": "BP-009",
+        "type": "OWNS",
+        "label": "法人/持股100%"
+      },
+      {
+        "source": "P-1001",
+        "target": "EXT-01",
+        "type": "CONTROLS",
+        "label": "疑似实控"
+      },
+      {
+        "source": "EXT-01",
+        "target": "BP-001",
+        "type": "INVESTS",
+        "label": "持股35%(突击)"
+      },
+      {
+        "source": "P-1002",
+        "target": "BP-001",
+        "type": "EMPLOYS",
+        "label": "监事"
+      },
+      {
+        "source": "P-1002",
+        "target": "BP-002",
+        "type": "OWNS",
+        "label": "法人/持股80%"
+      },
+      {
+        "source": "BP-001",
+        "target": "BANK-8821",
+        "type": "BANK",
+        "label": "收款账户"
+      },
+      {
+        "source": "BP-002",
+        "target": "BANK-8821",
+        "type": "BANK",
+        "label": "收款账户"
+      },
+      {
+        "source": "BP-001",
+        "target": "TEL-4921",
+        "type": "PHONE",
+        "label": "联系电话"
+      },
+      {
+        "source": "BP-002",
+        "target": "TEL-4921",
+        "type": "PHONE",
+        "label": "联系电话"
+      },
+      {
+        "source": "BP-009",
+        "target": "TEL-4921",
+        "type": "PHONE",
+        "label": "联系电话"
+      },
+      {
+        "source": "BP-001",
+        "target": "ADDR-B12",
+        "type": "ADDR",
+        "label": "注册地址"
+      },
+      {
+        "source": "BP-002",
+        "target": "ADDR-B12",
+        "type": "ADDR",
+        "label": "相邻地址"
+      },
+      {
+        "source": "P-2001",
+        "target": "BP-003",
+        "type": "OWNS",
+        "label": "法人/持股70%"
+      },
+      {
+        "source": "P-2002",
+        "target": "BP-003",
+        "type": "OWNS",
+        "label": "持股30%/监事"
+      },
+      {
+        "source": "P-2002",
+        "target": "BP-004",
+        "type": "OWNS",
+        "label": "法人/持股100%"
+      },
+      {
+        "source": "BP-003",
+        "target": "TEL-7740",
+        "type": "PHONE",
+        "label": "联系电话"
+      },
+      {
+        "source": "BP-004",
+        "target": "TEL-7740",
+        "type": "PHONE",
+        "label": "联系电话"
+      },
+      {
+        "source": "P-3001",
+        "target": "BP-005",
+        "type": "OWNS",
+        "label": "法人/持股60%"
+      },
+      {
+        "source": "P-3002",
+        "target": "BP-005",
+        "type": "OWNS",
+        "label": "持股40%"
+      },
+      {
+        "source": "P-3002",
+        "target": "BP-006",
+        "type": "OWNS",
+        "label": "法人/持股100%"
+      }
+    ]
+  }
+}

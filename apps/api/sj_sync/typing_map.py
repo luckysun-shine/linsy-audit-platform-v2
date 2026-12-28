@@ -73,6 +73,7 @@ def map_oracle_type(data_type: str, precision=None, scale=None, length=None):
         if number_scale > 0:
             used_precision = min(number_precision, 65)
             used_scale = min(number_scale, 30)
+            used_precision = max(used_precision, used_scale)
             warning = None
             if number_precision > 65 or number_scale > 30:
                 warning = "精度已截到 MySQL 允许的上限"
