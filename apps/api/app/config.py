@@ -31,7 +31,8 @@ class BaseConfig:
         "CORS_ORIGINS", "http://127.0.0.1:8082,http://localhost:8082"
     )
     JSON_AS_ASCII = False
-    MAX_CONTENT_LENGTH = 20 * 1024 * 1024
+    PRESENCE_IMPORT_MAX_SIZE = int(os.getenv("PRESENCE_IMPORT_MAX_SIZE", str(120 * 1024 * 1024)))
+    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(PRESENCE_IMPORT_MAX_SIZE)))
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", SECRET_KEY)
     PARAMETER_ENCRYPTION_KEY = os.getenv("PARAMETER_ENCRYPTION_KEY", "")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_MINUTES", "30")))

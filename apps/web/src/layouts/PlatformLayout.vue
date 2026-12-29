@@ -537,7 +537,7 @@ const allMenuGroups: MenuGroup[] = [
       { label: '员工风险评估配置', icon: Operation, path: '/system/employee-risk', permission: 'system:config:read', keywords: '员工 评估 配置' },
       { label: '系统参数管理', icon: Setting, path: '/system/parameters', permission: 'system:config:read', keywords: '参数 设置' },
       { label: '上线准备中心', icon: Setting, path: '/system/release-readiness', permission: 'release:read', keywords: '上线 检查 演练' },
-      { label: '数据同步', icon: Connection, path: '/system/data-sync', adminOnly: true, keywords: 'Oracle MySQL ETL 流水线' },
+      { label: '数据同步', icon: Connection, path: '/system/data-sync', adminOnly: true, keywords: 'Oracle MySQL ETL 流水线 轨迹底表 开门 设备 车场' },
     ],
   },
 ]

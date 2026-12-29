@@ -341,10 +341,11 @@ class SupervisionWorkspaceService:
         extension = Path(original_name).suffix.lower().lstrip(".")
         if not original_name or extension not in current_app.config["ALLOWED_UPLOAD_EXTENSIONS"]:
             raise AppError("FILE_TYPE_NOT_ALLOWED", "仅支持文档、表格、图片或 ZIP 证据包", 415)
-        content = file.read(current_app.config["MAX_CONTENT_LENGTH"] + 1)
+        max_size = int(current_app.config.get("MAX_IMPORT_FILE_SIZE", 20 * 1024 * 1024))
+        content = file.read(max_size + 1)
         if not content:
             raise AppError("EMPTY_FILE", "案件文件内容为空", 422)
-        if len(content) > current_app.config["MAX_CONTENT_LENGTH"]:
+        if len(content) > max_size:
             raise AppError("FILE_TOO_LARGE", "单个案件文件不能超过 20 MB", 422)
         category = str(data["category"]).strip()
         previous = db.session.scalar(db.select(BizAttachment).where(

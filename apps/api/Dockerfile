@@ -48,4 +48,4 @@ RUN mkdir -p /app/instance/uploads /app/instance/sj_sync \
 EXPOSE 5001
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["gunicorn", "--bind", "0.0.0.0:5001", "--workers", "2", "--threads", "4", "--timeout", "120", "wsgi:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5001", "--workers", "2", "--threads", "4", "--timeout", "300", "wsgi:app"]

@@ -4,7 +4,7 @@
       <div>
         <p>DATA SYNC</p>
         <h1>数据同步</h1>
-        <span>从生产 Oracle 抽取指定表到本地 MySQL，再按流水线调用存储过程。平台只读取 Oracle，不回写源库。</span>
+        <span>从生产 Oracle 抽取指定表到本地 MySQL，再按流水线调用存储过程。轨迹底表可在本页上传维护。平台只读取 Oracle，不回写源库。</span>
       </div>
     </header>
     <nav class="sync-tabs" aria-label="数据同步">
@@ -16,6 +16,7 @@
     <SyncPipelines v-else-if="tab === 'pipelines'" :create="create" @ran="openRun" @open="open" />
     <SyncRuns v-else-if="tab === 'runs'" :run-id="runId" @open-run="openRun" />
     <PartnerAlignQuality v-else-if="tab === 'partner-align'" />
+    <SyncPresenceStaging v-else-if="tab === 'presence-staging'" />
     <SyncSettings v-else />
   </section>
 </template>
@@ -30,6 +31,7 @@ import SyncPipelines from './sync/SyncPipelines.vue'
 import SyncRuns from './sync/SyncRuns.vue'
 import SyncSettings from './sync/SyncSettings.vue'
 import PartnerAlignQuality from './sync/PartnerAlignQuality.vue'
+import SyncPresenceStaging from './sync/SyncPresenceStaging.vue'
 
 const tabs = [
   { key: 'home', label: '工作台' },
@@ -38,6 +40,7 @@ const tabs = [
   { key: 'pipelines', label: '流水线' },
   { key: 'runs', label: '运行记录' },
   { key: 'partner-align', label: '合作商三库对齐' },
+  { key: 'presence-staging', label: '轨迹底表' },
   { key: 'settings', label: '运行限制' },
 ]
 

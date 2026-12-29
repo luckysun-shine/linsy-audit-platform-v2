@@ -1,19 +1,33 @@
-"""员工轨迹只读查询、回源单据与备注。"""
+"""员工轨迹只读查询、回源单据、备注与底表导入。"""
 
 from __future__ import annotations
 
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 
+from app.common.audit import write_operation
 from app.common.errors import AppError
 from app.common.response import success
 from app.common.security import current_user, permission_required
+from app.extensions import db
 from app.services.presence_audit import add_note, delete_note, health, list_data_issues, load_bundle, load_source_doc
+from app.services.presence_audit import staging_import
+from app.sync_workspace import _require_admin
 
 presence_bp = Blueprint("presence", __name__)
 
 
 def _warehouse_error(exc: Exception) -> AppError:
     return AppError("PRESENCE_WAREHOUSE_UNAVAILABLE", f"轨迹仓暂不可用：{exc}", 503)
+
+
+def _require_staging_admin():
+    return _require_admin()
+
+
+def _truthy(value: str | None, default: bool = True) -> bool:
+    if value is None or value == "":
+        return default
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
 @presence_bp.get("/health")
@@ -90,3 +104,103 @@ def presence_data_issues():
     except Exception as exc:
         raise _warehouse_error(exc) from exc
     return success({"items": items, "total": len(items)})
+
+
+@presence_bp.get("/staging")
+def presence_staging_overview():
+    _require_staging_admin()
+    try:
+        return success(staging_import.list_sources())
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+
+
+@presence_bp.get("/staging/jobs/<job_id>")
+def presence_staging_job(job_id: str):
+    _require_staging_admin()
+    try:
+        job = staging_import.get_job(job_id)
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+    if not job:
+        raise AppError("NOT_FOUND", "未找到导入任务", 404)
+    return success(job)
+
+
+@presence_bp.post("/staging/import")
+def presence_staging_import():
+    user = _require_staging_admin()
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        raise AppError("VALIDATION_ERROR", "请选择要上传的底表文件", 422)
+    max_size = int(current_app.config.get("PRESENCE_IMPORT_MAX_SIZE", 120 * 1024 * 1024))
+    content = upload.read(max_size + 1)
+    if len(content) > max_size:
+        raise AppError("VALIDATION_ERROR", f"文件超过 {max_size // (1024 * 1024)}MB 上限", 422)
+    source = (request.form.get("source") or "").strip()
+    mode = (request.form.get("mode") or "incremental").strip()
+    rebuild = _truthy(request.form.get("rebuild"), True)
+    try:
+        job = staging_import.start_import_job(
+            source=source,
+            mode=mode,
+            filename=upload.filename,
+            content=content,
+            rebuild=rebuild,
+            actor=user.name or user.username,
+            upload_root=str(current_app.config["UPLOAD_ROOT"]),
+        )
+    except ValueError as exc:
+        raise AppError("VALIDATION_ERROR", str(exc), 422) from exc
+    except RuntimeError as exc:
+        raise AppError("CONFLICT", str(exc), 409) from exc
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+    write_operation(user.id, "import", "presence_staging", None, {"jobId": job["id"], "source": source, "mode": mode})
+    db.session.commit()
+    return success(job, "底表导入任务已开始", 202)
+
+
+@presence_bp.post("/staging/compact")
+def presence_staging_compact():
+    user = _require_staging_admin()
+    try:
+        job = staging_import.start_compact_job(user.name or user.username)
+    except RuntimeError as exc:
+        raise AppError("CONFLICT", str(exc), 409) from exc
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+    write_operation(user.id, "compact", "presence_staging", None, {"jobId": job["id"]})
+    db.session.commit()
+    return success(job, "重复底表清理任务已开始", 202)
+
+
+@presence_bp.post("/staging/warehouse")
+def presence_staging_warehouse():
+    user = _require_staging_admin()
+    body = request.get_json(silent=True) or {}
+    action = str(body.get("action") or "full").strip()
+    date_from = str(body.get("dateFrom") or body.get("from") or "").strip() or None
+    date_to = str(body.get("dateTo") or body.get("to") or "").strip() or None
+    try:
+        job = staging_import.start_warehouse_job(
+            action=action,
+            actor=user.name or user.username,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except ValueError as exc:
+        raise AppError("VALIDATION_ERROR", str(exc), 422) from exc
+    except RuntimeError as exc:
+        raise AppError("CONFLICT", str(exc), 409) from exc
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+    write_operation(
+        user.id,
+        "warehouse_run",
+        "presence_staging",
+        None,
+        {"jobId": job["id"], "action": action, "dateFrom": date_from, "dateTo": date_to},
+    )
+    db.session.commit()
+    return success(job, "轨迹仓更新任务已开始", 202)

@@ -129,6 +129,64 @@ export interface PresenceDataIssue {
 
 const BASE = '/v2/presence'
 
+export interface PresenceStagingSource {
+  key: string
+  label: string
+  table: string
+  accept: string[]
+  hint: string
+  rowCount: number
+  dateFrom?: string | null
+  dateTo?: string | null
+  batchCount: number
+  lastLoad?: string | null
+}
+
+export interface PresenceStagingJob {
+  id: string
+  type?: string
+  status: string
+  startedAt?: string | null
+  finishedAt?: string | null
+  source?: string
+  mode?: string
+  filename?: string
+  step?: string
+  error?: string
+  parsed?: number
+  inserted?: number
+  deleted?: number
+  after?: number
+  rebuiltDays?: number
+  action?: string
+  dateFrom?: string | null
+  dateTo?: string | null
+  current?: number
+  total?: number
+  percent?: number
+  currentDate?: string
+  tables?: Record<string, { before: number; after: number; removed: number }>
+}
+
+export interface PresenceWarehouseStatus {
+  dwsFrom?: string | null
+  dwsTo?: string | null
+  dwsDays: number
+  dwsRows: number
+  attendanceFrom?: string | null
+  attendanceTo?: string | null
+  suggestedFrom: string
+  suggestedTo: string
+  actions: Array<{ key: string; label: string }>
+}
+
+export interface PresenceStagingOverview {
+  sources: PresenceStagingSource[]
+  jobs: PresenceStagingJob[]
+  running: boolean
+  warehouse?: PresenceWarehouseStatus
+}
+
 export const presenceApi = {
   health: () => request.get<unknown, Envelope<PresenceHealth>>(`${BASE}/health`, { silentError: true } as never),
   bundle: (params: { from?: string; to?: string } = {}) =>
@@ -139,4 +197,17 @@ export const presenceApi = {
     request.post<unknown, Envelope<PresenceNote>>(`${BASE}/notes`, payload),
   deleteNote: (noteId: string) => request.delete<unknown, Envelope<{ id: string }>>(`${BASE}/notes/${encodeURIComponent(noteId)}`),
   dataIssues: () => request.get<unknown, Envelope<{ items: PresenceDataIssue[]; total: number }>>(`${BASE}/data-issues`),
+  staging: () => request.get<unknown, Envelope<PresenceStagingOverview>>(`${BASE}/staging`),
+  stagingJob: (jobId: string) => request.get<unknown, Envelope<PresenceStagingJob>>(`${BASE}/staging/jobs/${encodeURIComponent(jobId)}`),
+  importStaging: (payload: { source: string; mode: 'full' | 'incremental'; rebuild: boolean; file: File }) => {
+    const form = new FormData()
+    form.append('source', payload.source)
+    form.append('mode', payload.mode)
+    form.append('rebuild', payload.rebuild ? 'true' : 'false')
+    form.append('file', payload.file)
+    return request.post<unknown, Envelope<{ id: string; status: string }>>(`${BASE}/staging/import`, form, { timeout: 300000 } as never)
+  },
+  compactStaging: () => request.post<unknown, Envelope<{ id: string; status: string }>>(`${BASE}/staging/compact`),
+  runWarehouse: (payload: { action: string; dateFrom?: string; dateTo?: string }) =>
+    request.post<unknown, Envelope<{ id: string; status: string }>>(`${BASE}/staging/warehouse`, payload),
 }
