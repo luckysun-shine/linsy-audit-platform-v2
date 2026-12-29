@@ -13,6 +13,14 @@ from urllib.parse import unquote, urlparse
 import pymysql
 
 DEDUP_WINDOW_SEC = 60
+_READ_INDEX_READY = False
+_READ_INDEXES = (
+    ("dws_employee_day", "idx_eday_biz_date", "biz_date, employee_no"),
+    ("dws_trajectory_segment", "idx_seg_biz_date_emp", "biz_date, employee_no, seq_no"),
+    ("dws_trajectory_mark", "idx_mark_biz_date", "biz_date, employee_no"),
+    ("app_trajectory_note", "idx_note_biz_date", "biz_date, employee_no"),
+    ("dwd_work_session", "idx_sess_biz_date", "biz_date, session_id"),
+)
 
 
 def presence_db_config() -> dict[str, Any]:
@@ -49,6 +57,38 @@ def presence_db_config() -> dict[str, Any]:
 
 def connect():
     return pymysql.connect(**presence_db_config())
+
+
+def ensure_read_indexes(conn) -> None:
+    """Create date-range indexes used by the trajectory page if they are missing."""
+
+    global _READ_INDEX_READY
+    if _READ_INDEX_READY:
+        return
+    try:
+        with conn.cursor() as cur:
+            for table, name, columns in _READ_INDEXES:
+                cur.execute(
+                    """
+                    SELECT 1
+                      FROM information_schema.statistics
+                     WHERE table_schema = DATABASE()
+                       AND table_name = %s
+                       AND index_name = %s
+                     LIMIT 1
+                    """,
+                    (table, name),
+                )
+                if cur.fetchone():
+                    continue
+                cur.execute(f"CREATE INDEX `{name}` ON `{table}` ({columns})")
+        conn.commit()
+        _READ_INDEX_READY = True
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
 
 
 def json_default(o):
@@ -298,7 +338,12 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
 
         cur.execute(
             """
-            SELECT * FROM dws_employee_day
+            SELECT employee_no, biz_date, org_name, employee_name, expect_type, expect_doc_no,
+                   companions_text, punch_in_time, punch_out_time, punch_count, face_pass_count,
+                   session_bound, active_minutes, remote_session, ticket_link_status,
+                   travel_city, travel_request_no, mark_text, trajectory_pattern, trajectory_text,
+                   start_place_name, end_place_name, city_path
+              FROM dws_employee_day
              WHERE biz_date BETWEEN %s AND %s
              ORDER BY biz_date, org_name, employee_no
             """,
@@ -308,7 +353,9 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
 
         cur.execute(
             """
-            SELECT * FROM dws_trajectory_segment
+            SELECT segment_id, employee_no, biz_date, seq_no, track, segment_type, start_time, end_time,
+                   place_name, city, source_system, source_record_id, label
+              FROM dws_trajectory_segment
              WHERE biz_date BETWEEN %s AND %s
              ORDER BY employee_no, biz_date, seq_no, start_time
             """,
@@ -373,24 +420,12 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
                     if no not in source_docs:
                         source_docs[no] = format_travel_doc(legs)
 
-    # 轻量附带：门禁是否含照片 + 终端会话IP/账号/MAC/是否内网（避免大字段撑爆 bundle）
-    face_photo_ids: set[str] = set()
+    # 轻量附带：终端会话是否内网（避免大字段撑爆 bundle）
     session_meta: dict[str, dict] = {}
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT source_record_id FROM ods_face_pass
-             WHERE biz_date BETWEEN %s AND %s
-               AND image_url IS NOT NULL AND image_url <> ''
-            """,
-            (date_from, date_to),
-        )
-        face_photo_ids = {str(r["source_record_id"]) for r in cur.fetchall() if r.get("source_record_id")}
-
-        cur.execute(
-            """
-            SELECT session_id, employee_account, terminal_user, terminal_name,
-                   terminal_ip, mac_addr, remote_flag
+            SELECT session_id, remote_flag
               FROM dwd_work_session
              WHERE biz_date BETWEEN %s AND %s
             """,
@@ -977,6 +1012,7 @@ def health() -> dict[str, Any]:
     except Exception as exc:
         return {"status": "DOWN", "configured": True, "message": f"轨迹仓不可用：{exc}"}
     try:
+        ensure_read_indexes(conn)
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) AS n, MIN(biz_date) AS d1, MAX(biz_date) AS d2 FROM dws_employee_day")
             row = cur.fetchone() or {}
@@ -1007,9 +1043,29 @@ def default_range() -> tuple[str, str]:
         conn.close()
 
 
-def load_bundle(date_from: str | None = None, date_to: str | None = None) -> dict[str, Any]:
+def _empty_segments() -> dict[str, list]:
+    return {"timeline": [], "declared": [], "observed": [], "support": []}
+
+
+def slim_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Drop per-row timelines from the list payload; the page loads them on expand."""
+
+    for row in bundle.get("ROWS") or []:
+        row["segments"] = _empty_segments()
+        row["segmentsLoaded"] = False
+    bundle["SOURCE_DOCS"] = {}
+    return bundle
+
+
+def load_bundle(
+    date_from: str | None = None,
+    date_to: str | None = None,
+    *,
+    include_segments: bool = False,
+) -> dict[str, Any]:
     conn = connect()
     try:
+        ensure_read_indexes(conn)
         if not date_from or not date_to:
             date_from, date_to = default_range()
         start = date.fromisoformat(date_from)
@@ -1021,7 +1077,31 @@ def load_bundle(date_from: str | None = None, date_to: str | None = None) -> dic
         bundle = build_bundle(conn, date_from, date_to)
         bundle["dateFrom"] = date_from
         bundle["dateTo"] = date_to
+        if not include_segments:
+            slim_bundle(bundle)
         return bundle
+    finally:
+        conn.close()
+
+
+def load_day_timeline(employee_no: str, biz_date: str) -> dict[str, Any]:
+    employee_no = (employee_no or "").strip()
+    biz_date = (biz_date or "").strip()
+    if not employee_no or not biz_date:
+        raise ValueError("需要工号与日期")
+    date.fromisoformat(biz_date)
+    conn = connect()
+    try:
+        ensure_read_indexes(conn)
+        bundle = build_bundle(conn, biz_date, biz_date)
+        for row in bundle.get("ROWS") or []:
+            if row.get("employeeNo") == employee_no and str(row.get("date")) == biz_date:
+                return {
+                    "employeeNo": employee_no,
+                    "bizDate": biz_date,
+                    "timeline": (row.get("segments") or {}).get("timeline") or [],
+                }
+        return {"employeeNo": employee_no, "bizDate": biz_date, "timeline": []}
     finally:
         conn.close()
 

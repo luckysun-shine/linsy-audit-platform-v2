@@ -207,7 +207,10 @@ def test_presence_loaders(monkeypatch):
     conn.tables["app_data_issue"] = [{"id": 1, "day": DAY}]
     monkeypatch.setattr(presence, "connect", lambda: conn)
     assert presence.health()["status"] == "UP"
-    assert presence.load_bundle()["dateFrom"] == "2026-12-04"
+    slim = presence.load_bundle()
+    assert slim["dateFrom"] == "2026-12-04"
+    assert slim["ROWS"][0]["segments"]["timeline"] == []
+    assert presence.load_day_timeline("E1", "2026-12-10")["timeline"]
     with pytest.raises(ValueError):
         presence.load_bundle("2026-12-10", "2026-12-01")
     with pytest.raises(ValueError):
@@ -235,7 +238,13 @@ def test_presence_api(client, auth_headers, monkeypatch):
     monkeypatch.setattr(presence, "connect", lambda: conn)
     base = "/api/v2/presence"
     assert client.get(f"{base}/health", headers=auth_headers).status_code == 200
-    assert client.get(f"{base}/bundle?from=2026-12-10&to=2026-12-10", headers=auth_headers).status_code == 200
+    bundle = client.get(f"{base}/bundle?from=2026-12-10&to=2026-12-10", headers=auth_headers)
+    assert bundle.status_code == 200
+    assert bundle.get_json()["data"]["ROWS"][0]["segments"]["timeline"] == []
+    timeline = client.get(f"{base}/day-timeline?employeeNo=E1&date=2026-12-10", headers=auth_headers)
+    assert timeline.status_code == 200
+    assert timeline.get_json()["data"]["timeline"]
+    assert client.get(f"{base}/day-timeline", headers=auth_headers).status_code == 422
     assert client.get(f"{base}/bundle?from=2026-12-11&to=2026-12-10", headers=auth_headers).status_code == 422
     assert client.get(f"{base}/source-doc", headers=auth_headers).status_code == 422
     assert client.get(f"{base}/source-doc?source=差旅申请&id=T1", headers=auth_headers).status_code == 200
@@ -257,7 +266,8 @@ def test_presence_api(client, auth_headers, monkeypatch):
         raise OSError("down")
 
     monkeypatch.setattr(presence, "connect", down)
-    for method, path in (("get", "bundle"), ("get", "source-doc?source=a&id=1"), ("post", "notes"),
+    for method, path in (("get", "bundle"), ("get", "day-timeline?employeeNo=E1&date=2026-12-10"),
+                         ("get", "source-doc?source=a&id=1"), ("post", "notes"),
                          ("delete", "notes/N1"), ("get", "data-issues")):
         response = getattr(client, method)(f"{base}/{path}", json=note, headers=auth_headers)
         assert response.status_code == 503

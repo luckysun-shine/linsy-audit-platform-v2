@@ -67,10 +67,11 @@ export interface PresenceRow {
   travelCity?: string
   segments: {
     timeline: PresenceSegment[]
-    declared: PresenceSegment[]
-    observed: PresenceSegment[]
-    support: PresenceSegment[]
+    declared?: PresenceSegment[]
+    observed?: PresenceSegment[]
+    support?: PresenceSegment[]
   }
+  segmentsLoaded?: boolean
   notes: PresenceNote[]
 }
 
@@ -191,6 +192,11 @@ export const presenceApi = {
   health: () => request.get<unknown, Envelope<PresenceHealth>>(`${BASE}/health`, { silentError: true } as never),
   bundle: (params: { from?: string; to?: string } = {}) =>
     request.get<unknown, Envelope<PresenceBundle>>(`${BASE}/bundle`, { params, timeout: 180000 } as never),
+  dayTimeline: (employeeNo: string, date: string) =>
+    request.get<unknown, Envelope<{ employeeNo: string; bizDate: string; timeline: PresenceSegment[] }>>(
+      `${BASE}/day-timeline`,
+      { params: { employeeNo, date } },
+    ),
   sourceDoc: (source: string, id: string) =>
     request.get<unknown, Envelope<PresenceSourceDoc>>(`${BASE}/source-doc`, { params: { source, id } }),
   addNote: (payload: { employeeNo: string; bizDate: string; content: string; author?: string }) =>

@@ -292,18 +292,22 @@ class TravelComplianceStore:
 
         dates = sorted(f["eventDate"] for f in findings if f["eventDate"])
         batch_meta = {"batchId": "", "etlTime": ""}
-        cursor.execute(
-            """
-            SELECT batch_id, etl_time FROM (
-              SELECT batch_id, etl_time FROM ads_share_finding
-              UNION ALL SELECT batch_id, etl_time FROM ads_other_finding
-              UNION ALL SELECT batch_id, etl_time FROM ads_duty_finding
-            ) x WHERE etl_time IS NOT NULL ORDER BY etl_time DESC LIMIT 1
-            """
-        )
-        row = cursor.fetchone()
-        if row:
-            batch_meta = {"batchId": row[0] or "", "etlTime": _ser(row[1]) or ""}
+        latest = None
+        for table in ("ads_share_finding", "ads_other_finding", "ads_duty_finding"):
+            cursor.execute(
+                f"""
+                SELECT batch_id, etl_time
+                  FROM {table}
+                 WHERE etl_time IS NOT NULL
+                 ORDER BY etl_time DESC
+                 LIMIT 1
+                """
+            )
+            row = cursor.fetchone()
+            if row and (latest is None or (row[1] and (latest[1] is None or row[1] > latest[1]))):
+                latest = row
+        if latest:
+            batch_meta = {"batchId": latest[0] or "", "etlTime": _ser(latest[1]) or ""}
 
         by_id = {f["findingId"]: f for f in findings}
         by_emp: Dict[str, List[Dict[str, Any]]] = defaultdict(list)

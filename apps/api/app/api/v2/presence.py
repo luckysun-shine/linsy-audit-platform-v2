@@ -9,7 +9,15 @@ from app.common.errors import AppError
 from app.common.response import success
 from app.common.security import current_user, permission_required
 from app.extensions import db
-from app.services.presence_audit import add_note, delete_note, health, list_data_issues, load_bundle, load_source_doc
+from app.services.presence_audit import (
+    add_note,
+    delete_note,
+    health,
+    list_data_issues,
+    load_bundle,
+    load_day_timeline,
+    load_source_doc,
+)
 from app.services.presence_audit import staging_import
 from app.sync_workspace import _require_admin
 
@@ -41,8 +49,22 @@ def presence_health():
 def presence_bundle():
     date_from = (request.args.get("from") or request.args.get("dateFrom") or "").strip() or None
     date_to = (request.args.get("to") or request.args.get("dateTo") or "").strip() or None
+    include_segments = (request.args.get("includeSegments") or "").strip().lower() in {"1", "true", "yes"}
     try:
-        return success(load_bundle(date_from, date_to))
+        return success(load_bundle(date_from, date_to, include_segments=include_segments))
+    except ValueError as exc:
+        raise AppError("VALIDATION_ERROR", str(exc), 422) from exc
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+
+
+@presence_bp.get("/day-timeline")
+@permission_required("supervision:profile:read")
+def presence_day_timeline():
+    employee_no = (request.args.get("employeeNo") or request.args.get("employee_no") or "").strip()
+    biz_date = (request.args.get("date") or request.args.get("bizDate") or "").strip()
+    try:
+        return success(load_day_timeline(employee_no, biz_date))
     except ValueError as exc:
         raise AppError("VALIDATION_ERROR", str(exc), 422) from exc
     except Exception as exc:

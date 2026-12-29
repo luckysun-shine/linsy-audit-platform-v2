@@ -36,7 +36,7 @@ class FakeDb:
         if "CONCAT(COUNT(*)" in sql:
             self.rows = [("1|", "1|", "1|")]
             return
-        if "UNION ALL" in sql:
+        if "UNION ALL" in sql or "ORDER BY etl_time DESC" in sql:
             self.rows = [("B1", datetime(2026, 1, 20, 8))] if self.tables else []
             return
         select, table = re.search(r"SELECT\s+(.*?)\s+FROM\s+(\w+)", sql, re.S).groups()

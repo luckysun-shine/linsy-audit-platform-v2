@@ -15,6 +15,18 @@ from app.services.report_sources.db import connect_schema, sources_enabled
 from app.services.report_sources.registry import ReportSource, get_report_source
 
 logger = logging.getLogger(__name__)
+_REPORT_INDEX_READY: set[str] = set()
+_REPORT_INDEXES = {
+    ("考勤分析", "员工报告-员工月度全面考勤详情"): ("idx_rpt_att_month_emp", "`月份`, `工号`"),
+    ("考勤分析", "员工外出详情"): ("idx_rpt_out_date", "`日期`"),
+    ("考勤分析", "林氏总部在场车辆统计"): ("idx_rpt_veh_date", "`日期`"),
+    ("考勤分析", "考勤报告-考勤汇总月报表"): ("idx_rpt_flex_month", "`月份`"),
+    ("考勤分析", "员工补卡异常详情"): ("idx_rpt_makeup_date", "`日期`"),
+    ("linsy_risk_dealer", "store_detail_with_competitor_and_violation"): ("idx_rpt_lead_month", "`统计月份`"),
+    ("linsy_risk_dealer", "经销商私设网点订单详情"): ("idx_rpt_outlet_ship", "`发货时间`"),
+    ("ods_bi", "scm_t_purchase_bom_chang"): ("idx_rpt_bom_time", "`采购时间`"),
+    ("ls", "线下经销采购订单_已发货"): ("idx_rpt_aftersale_ship", "`发货时间`"),
+}
 
 
 def normalize_month(value: Any) -> str:
@@ -32,6 +44,19 @@ def normalize_month_dashed(value: Any) -> str:
     if len(compact) == 6 and compact.isdigit():
         return f"{compact[:4]}-{compact[4:6]}"
     return str(value or "").strip()
+
+
+def _month_bounds(compact: str) -> tuple[str, str]:
+    if len(compact) == 6 and compact.isdigit():
+        year = int(compact[:4])
+        month = int(compact[4:6])
+        start = date(year, month, 1)
+        if month == 12:
+            end = date(year + 1, 1, 1)
+        else:
+            end = date(year, month + 1, 1)
+        return start.isoformat(), end.isoformat()
+    return compact, compact
 
 
 def _serialize(value: Any) -> Any:
@@ -54,6 +79,34 @@ def _filter_value(filters: dict[str, Any], keys: tuple[str, ...]) -> Any:
     return None
 
 
+def _ensure_report_index(conn, source: ReportSource) -> None:
+    spec = _REPORT_INDEXES.get((source.schema, source.table))
+    if not spec:
+        return
+    name, columns = spec
+    key = f"{source.schema}.{source.table}.{name}"
+    if key in _REPORT_INDEX_READY:
+        return
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT 1
+                  FROM information_schema.statistics
+                 WHERE table_schema = %s
+                   AND table_name = %s
+                   AND index_name = %s
+                 LIMIT 1
+                """,
+                (source.schema, source.table, name),
+            )
+            if not cursor.fetchone():
+                cursor.execute(f"CREATE INDEX `{name}` ON `{source.table}` ({columns})")
+        _REPORT_INDEX_READY.add(key)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("报表索引准备失败 %s.%s: %s", source.schema, source.table, exc)
+
+
 def build_where(source: ReportSource, filters: dict[str, Any]) -> tuple[str, list[Any]]:
     conditions: list[str] = []
     params: list[Any] = []
@@ -69,11 +122,15 @@ def build_where(source: ReportSource, filters: dict[str, Any]) -> tuple[str, lis
             conditions.append(f"{column} LIKE %s")
             params.append(f"%{raw}%")
         elif spec.mode == "month":
-            # Support both YYYYMM and YYYY-MM storage styles.
+            # Keep predicates sargable: exact match, prefix match, then month range.
             compact = normalize_month(raw)
             dashed = normalize_month_dashed(raw)
-            conditions.append(f"({column} = %s OR {column} = %s OR DATE_FORMAT({column}, '%%Y%%m') = %s OR DATE_FORMAT({column}, '%%Y-%%m') = %s)")
-            params.extend([compact, dashed, compact, dashed])
+            month_start, next_month = _month_bounds(compact)
+            conditions.append(
+                f"({column} = %s OR {column} = %s OR {column} LIKE %s OR {column} LIKE %s"
+                f" OR ({column} >= %s AND {column} < %s))"
+            )
+            params.extend([compact, dashed, f"{compact}%", f"{dashed}%", month_start, next_month])
         elif spec.mode == "date_from":
             conditions.append(f"{column} >= %s")
             params.append(raw)
@@ -108,6 +165,7 @@ def query_report(
 
     try:
         conn = connect_schema(source.schema)
+        _ensure_report_index(conn, source)
     except Exception as exc:  # noqa: BLE001
         logger.warning("报表数据源连接失败 %s: %s", report_id, exc)
         return {"available": False, "reason": "connect_failed", "error": str(exc), "reportId": report_id, "total": 0, "rows": []}

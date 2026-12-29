@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from flask import Flask
+import gzip
+
+from flask import Flask, request
 
 from app.api.v2 import api_v2
 from app.common.errors import register_error_handlers
@@ -32,8 +34,11 @@ def create_app(config_override: dict | None = None) -> Flask:
         app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 
     _validate_security_config(app)
+    app.config["JSONIFY_PRETTYPRINT_REGULAR"] = False
+    app.json.compact = True
     _init_extensions(app)
     register_request_tracing(app)
+    _register_gzip(app)
     _register_security_headers(app)
     register_error_handlers(app)
     app.register_blueprint(api_v2, url_prefix="/api/v2")
@@ -84,6 +89,29 @@ def _register_jwt_handlers() -> None:
     @jwt.revoked_token_loader
     def revoked_token(_header, _payload):
         return failure("TOKEN_REVOKED", "登录凭证已失效", 401)
+
+
+def _register_gzip(app: Flask) -> None:
+    @app.after_request
+    def compress_response(response):
+        if response.direct_passthrough or response.status_code < 200 or response.status_code >= 300:
+            return response
+        if response.headers.get("Content-Encoding"):
+            return response
+        if "gzip" not in (request.headers.get("Accept-Encoding") or "").lower():
+            return response
+        mimetype = response.mimetype or ""
+        if not (mimetype.startswith("application/json") or mimetype.startswith("text/")):
+            return response
+        payload = response.get_data()
+        if len(payload) < 1024:
+            return response
+        compressed = gzip.compress(payload, compresslevel=5)
+        response.set_data(compressed)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = str(len(compressed))
+        response.headers["Vary"] = "Accept-Encoding"
+        return response
 
 
 def _register_security_headers(app: Flask) -> None:

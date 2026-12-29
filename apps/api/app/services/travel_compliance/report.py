@@ -261,28 +261,36 @@ class TravelComplianceReport:
                 other_map[item["apply_no"]].append(item)
 
             # 精确匹配 + 逗号列表匹配（F5）
-            cursor.execute(
-                f"""
+            duty_sql = """
                 SELECT finding_id, rule_code, rule_name, risk_level, emp_k, emp_no, emp_name,
                        event_date, event_time, apply_no, order_no, transport_mode,
                        from_place, to_place, hit_side, hit_keyword, amount, freq_30d,
                        link_strength, cluster_key, remark
                 FROM ads_duty_finding
-                WHERE apply_no IN ({placeholders})
-                   OR apply_no LIKE '%%,%%'
-                """,
+            """
+            cursor.execute(f"{duty_sql} WHERE apply_no IN ({placeholders})", apply_nos)
+            duty_rows = list(cursor.fetchall())
+            duty_cols = [d[0] for d in cursor.description]
+            find_sql = " OR ".join(["FIND_IN_SET(%s, REPLACE(apply_no, ' ', ''))"] * len(apply_nos))
+            cursor.execute(
+                f"{duty_sql} WHERE apply_no LIKE '%%,%%' AND ({find_sql})",
                 apply_nos,
             )
-            cols = [d[0] for d in cursor.description]
+            duty_rows.extend(cursor.fetchall())
             apply_set = set(apply_nos)
-            for row in cursor.fetchall():
-                item = {cols[i]: self._serialize_value(row[i]) for i in range(len(cols))}
+            seen_duty: set[tuple[str, str]] = set()
+            for row in duty_rows:
+                item = {duty_cols[i]: self._serialize_value(row[i]) for i in range(len(duty_cols))}
                 raw = str(item.get("apply_no") or "")
                 parts = [p.strip() for p in raw.split(",") if p.strip()]
                 matched = [p for p in parts if p in apply_set]
                 if not matched and raw in apply_set:
                     matched = [raw]
                 for ano in matched:
+                    key = (str(item.get("finding_id") or ""), ano)
+                    if key in seen_duty:
+                        continue
+                    seen_duty.add(key)
                     duty_map[ano].append(item)
 
         return share_map, other_map, duty_map
@@ -352,29 +360,29 @@ class TravelComplianceReport:
         if not conn:
             return {"batchId": "", "etlTime": ""}
         try:
+            latest = None
             with conn.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT batch_id, etl_time FROM (
-                      SELECT batch_id, etl_time FROM dws_trip_wide WHERE etl_time IS NOT NULL
-                      UNION ALL
-                      SELECT batch_id, etl_time FROM ads_share_finding WHERE etl_time IS NOT NULL
-                      UNION ALL
-                      SELECT batch_id, etl_time FROM ads_other_finding WHERE etl_time IS NOT NULL
-                      UNION ALL
-                      SELECT batch_id, etl_time FROM ads_duty_finding WHERE etl_time IS NOT NULL
-                    ) x
-                    ORDER BY etl_time DESC
-                    LIMIT 1
-                    """
-                )
-                row = cursor.fetchone()
-                if not row:
-                    return {"batchId": "", "etlTime": ""}
-                return {
-                    "batchId": row[0] or "",
-                    "etlTime": self._serialize_value(row[1]) or "",
-                }
+                for table in ("dws_trip_wide", "ads_share_finding", "ads_other_finding", "ads_duty_finding"):
+                    cursor.execute(
+                        f"""
+                        SELECT batch_id, etl_time
+                          FROM {table}
+                         WHERE etl_time IS NOT NULL
+                         ORDER BY etl_time DESC
+                         LIMIT 1
+                        """
+                    )
+                    row = cursor.fetchone()
+                    if not row:
+                        continue
+                    if latest is None or (row[1] and (latest[1] is None or row[1] > latest[1])):
+                        latest = row
+            if not latest:
+                return {"batchId": "", "etlTime": ""}
+            return {
+                "batchId": latest[0] or "",
+                "etlTime": self._serialize_value(latest[1]) or "",
+            }
         except Exception as exc:
             logger.error("读取差旅合规批次信息失败: %s", exc)
             return {"batchId": "", "etlTime": ""}

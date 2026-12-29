@@ -25,6 +25,8 @@ def test_build_where_supports_chinese_ui_labels_and_month():
     assert "`月份`" in where_sql and "`一级部门`" in where_sql
     assert normalize_month("2026-07") == "202607"
     assert "202607" in params
+    assert "DATE_FORMAT" not in where_sql
+    assert "2026-07-01" in params
 
 
 def test_query_report_disabled_under_testing_flag():

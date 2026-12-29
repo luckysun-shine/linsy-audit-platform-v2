@@ -407,8 +407,9 @@
                         <div class="focus-meta">{{ focusRow(row).name }} · {{ focusRow(row).date }} · {{ focusRow(row).expectText }}</div>
                         <div class="track-block">
                           <h4>轨迹明细（按时间顺序：打卡 / 人脸 / 终端 / 车辆 / 外出 / 差旅） · 点击段查看原始单据</h4>
+                          <p v-if="timelineLoading === focusRow(row).id" class="presence-muted empty-inline">正在加载轨迹明细…</p>
                           <button
-                            v-for="seg in focusRow(row).segments.timeline"
+                            v-for="seg in focusRow(row).segments?.timeline || []"
                             :key="seg.sourceId + seg.time + seg.label"
                             class="seg"
                             :class="{ marked: seg.marked }"
@@ -427,7 +428,7 @@
                             </div>
                             <span class="seg-action">原始单据 →</span>
                           </button>
-                          <p v-if="!focusRow(row).segments.timeline.length" class="presence-muted empty-inline">当日暂无轨迹明细</p>
+                          <p v-if="timelineLoading !== focusRow(row).id && !(focusRow(row).segments?.timeline || []).length" class="presence-muted empty-inline">当日暂无轨迹明细</p>
                         </div>
                         <div class="notes">
                           <h4>备注{{ focusRow(row).notes.length ? `（${focusRow(row).notes.length}）` : '' }}</h4>
@@ -509,7 +510,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { ECElementEvent, EChartsCoreOption } from 'echarts/core'
 import AppEChart from '@/components/charts/AppEChart.vue'
@@ -541,7 +542,8 @@ const router = useRouter()
 const loading = ref(false)
 const error = ref('')
 const health = ref<PresenceHealth | null>(null)
-const bundle = ref<PresenceBundle | null>(null)
+const bundle = shallowRef<PresenceBundle | null>(null)
+const timelineLoading = ref('')
 const loadedFrom = ref('')
 const loadedTo = ref('')
 const dateFrom = ref('')
@@ -1065,7 +1067,7 @@ function mergeBundles(parts: PresenceBundle[]): PresenceBundle {
     meta: {
       rowCount: rows.length,
       orgCount: new Set(orgDaysMerged.map((item) => item.org)).size,
-      segmentCount: rows.reduce((sum, row) => sum + (row.segments.timeline?.length || 0), 0),
+      segmentCount: parts.reduce((sum, item) => sum + (item.meta?.segmentCount || 0), 0),
       markCount: rows.reduce((sum, row) => sum + row.marks.length, 0),
     },
   }
@@ -1091,7 +1093,7 @@ async function loadBundle(from?: string, to?: string) {
   loading.value = true
   error.value = ''
   try {
-    bundle.value = await fetchBundleRange(nextFrom, nextTo)
+    bundle.value = markRaw(await fetchBundleRange(nextFrom, nextTo))
     loadedFrom.value = nextFrom
     loadedTo.value = nextTo
     selectedOrgs.value = [...orgOptions.value]
@@ -1262,10 +1264,34 @@ async function scrollToOpenRow() {
   await nextTick()
   document.querySelector('#presence-ledger tr.row-main.open')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
+function touchBundle() {
+  if (bundle.value) bundle.value = markRaw({ ...bundle.value, ROWS: bundle.value.ROWS })
+}
+async function ensureTimeline(row: PresenceRow) {
+  if (row.segmentsLoaded || (row.segments?.timeline || []).length) {
+    row.segmentsLoaded = true
+    return
+  }
+  timelineLoading.value = row.id
+  try {
+    const res = await presenceApi.dayTimeline(row.employeeNo, row.date)
+    row.segments = { timeline: res.data.timeline || [], declared: [], observed: [], support: [] }
+    row.segmentsLoaded = true
+    touchBundle()
+  } catch {
+    row.segments = { timeline: [], declared: [], observed: [], support: [] }
+    showToast('轨迹明细加载失败')
+  } finally {
+    if (timelineLoading.value === row.id) timelineLoading.value = ''
+  }
+}
 function toggleRow(row: PresenceRow) {
   openId.value = openId.value === row.id ? '' : row.id
   focusDateByEmp.value = { ...focusDateByEmp.value, [row.employeeNo]: row.date }
-  if (openId.value) void scrollToOpenRow()
+  if (openId.value) {
+    void ensureTimeline(focusRow(row))
+    void scrollToOpenRow()
+  }
 }
 function openPersonDay(no: string, date: string) {
   const target = rows.value.find((item) => item.employeeNo === no && item.date === date)
@@ -1280,6 +1306,7 @@ function openPersonDay(no: string, date: string) {
     if (current) openId.value = current.id
     showToast(`已切换到 ${date.slice(5)} 的同人轨迹`)
   }
+  void ensureTimeline(target)
   void scrollToOpenRow()
 }
 function openPortrait(row: PresenceRow) {
@@ -1305,12 +1332,14 @@ async function saveNote(row: PresenceRow) {
   const res = await presenceApi.addNote({ employeeNo: row.employeeNo, bizDate: row.date, content: noteDraft.value, author: noteAuthor.value })
   row.notes.push(res.data)
   noteDraft.value = ''
+  touchBundle()
   showToast('备注已保存到数据库')
 }
 async function removeNote(row: PresenceRow, noteId: string) {
   if (!window.confirm('确认删除这条备注吗？')) return
   await presenceApi.deleteNote(noteId)
   row.notes = row.notes.filter((item) => item.id !== noteId)
+  touchBundle()
 }
 
 function confirmExport() {
