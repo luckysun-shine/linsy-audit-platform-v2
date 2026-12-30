@@ -1,13 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { authStore } from '@/stores/auth'
 
-const feature = (path: string, name: string, title: string, module: string, pageKey = name): RouteRecordRaw => ({
-  path, name,
-  component: () => import('@/views/workspace/FeatureWorkspace.vue'),
-  props: { pageKey },
-  meta: { title, module }
-})
-
 const children: RouteRecordRaw[] = [
   { path: '', name: 'management-dashboard', component: () => import('@/views/cockpit/ManagementDashboard.vue'), meta: { title: '管理看板', module: '管理驾驶舱', permission: 'management:dashboard:read' } },
   { path: 'management/department-ledger', name: 'department-ledger', component: () => import('@/views/management/DepartmentLedgerMatrix.vue'), meta: { title: '部门管理台账', module: '管理驾驶舱', permission: 'management:ledger:read' } },

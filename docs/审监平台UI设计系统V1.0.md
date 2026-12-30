@@ -1,7 +1,7 @@
 # 审监平台 UI 设计系统 V1.0
 
 > 状态：正式基线  
-> 生效范围：`frontend-v2` 全部页面  
+> 生效范围：`apps/web` 全部页面  
 > 品牌主题：林氏元气绿 `#3AEFD0`、沉浸蓝 `#00586D`  
 > 原则：清晰、克制、可信、可操作、可追溯
 
@@ -176,7 +176,7 @@
 5. 禁止在模板中硬编码品牌色；图表配置也应从 CSS 变量或主题映射读取。
 6. 每次合并前运行 `npm run ui:check`、`npm run type-check` 和 `npm run build`。
 
-设计令牌位于 `frontend-v2/src/styles/tokens.css`，全局组件规则位于 `frontend-v2/src/styles/ui-standard.css`。
+设计令牌位于 `apps/web/src/styles/tokens.css`，全局组件规则位于 `apps/web/src/styles/ui-standard.css`。
 
 ## 13. UI 验收清单
 
