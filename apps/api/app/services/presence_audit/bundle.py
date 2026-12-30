@@ -116,6 +116,18 @@ def org_l1(org_name: str | None) -> str:
     return s.split(",")[0].strip() or "未分部门"
 
 
+def _doc_text(value) -> str:
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, time):
+        return value.strftime("%H:%M:%S")
+    return str(value)
+
+
 def fmt_hm(dt) -> str:
     if not dt:
         return ""
@@ -312,12 +324,24 @@ def seg_sort_key(item: dict):
 
 
 def plate_mask(plate: str | None) -> str:
+    """Match the historical DWS plate token so stored labels can be restored."""
     if not plate:
         return "—"
     p = str(plate)
     if len(p) >= 4:
         return f"{p[:2]}·{p[2:4]}***"
     return p
+
+
+def restore_plate_in_label(label: str, plate: str | None) -> str:
+    text = label or ""
+    raw = str(plate or "").strip()
+    if not text or not raw:
+        return text
+    masked = plate_mask(raw)
+    if masked and masked != "—" and masked in text:
+        return text.replace(masked, raw)
+    return text
 
 
 def build_bundle(conn, date_from: str, date_to: str) -> dict:
@@ -362,6 +386,31 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
             (date_from, date_to),
         )
         segs = cur.fetchall()
+
+        plate_map: dict[str, str] = {}
+        vehicle_ids = sorted(
+            {
+                str(s.get("source_record_id"))
+                for s in segs
+                if s.get("segment_type") == "vehicle" and s.get("source_record_id")
+            }
+        )
+        if vehicle_ids:
+            for i in range(0, len(vehicle_ids), 200):
+                chunk = vehicle_ids[i : i + 200]
+                placeholders = ",".join(["%s"] * len(chunk))
+                cur.execute(
+                    f"""
+                    SELECT stg_id, plate_no
+                      FROM stg_parking_access
+                     WHERE stg_id IN ({placeholders})
+                    """,
+                    chunk,
+                )
+                for parking in cur.fetchall():
+                    plate = str(parking.get("plate_no") or "").strip()
+                    if plate:
+                        plate_map[str(parking["stg_id"])] = plate
 
         cur.execute(
             """
@@ -550,7 +599,10 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
                 "time": time_txt,
                 "sortTime": sort_time or "99:99:99",
                 "seq": s.get("seq_no") or 0,
-                "label": upgrade_label_hms(s.get("label") or "", stype, start_hms, end_hms),
+                "label": restore_plate_in_label(
+                    upgrade_label_hms(s.get("label") or "", stype, start_hms, end_hms),
+                    plate_map.get(str(s.get("source_record_id") or "")) if stype == "vehicle" else None,
+                ),
                 "place": s.get("place_name") or s.get("city") or "—",
                 "source": src,
                 "sourceId": sid,
@@ -759,9 +811,17 @@ def classify_ip_note(conn, ip: str | None) -> tuple[str, str]:
     return ("否（非内网）", "未命中 RFC1918 或公司出口IP白名单（dim_intranet_ip）")
 
 
-def fetch_source_doc(conn, source: str, record_id: str) -> dict | None:
+def fetch_source_doc(
+    conn,
+    source: str,
+    record_id: str,
+    employee_no: str = "",
+    biz_date: str = "",
+) -> dict | None:
     if not record_id:
         return None
+    employee_no = (employee_no or "").strip()
+    biz_date = (biz_date or "").strip()
     with conn.cursor() as cur:
         if source in ("人脸", "door_open"):
             stg_id = record_id[3:] if record_id.startswith("FP-") else record_id
@@ -866,7 +926,7 @@ def fetch_source_doc(conn, source: str, record_id: str) -> dict | None:
                 "fields": [
                     ["记录号", str(v["stg_id"])],
                     ["停车场", v.get("parking_lot") or "—"],
-                    ["车牌号码", plate_mask(v.get("plate_no"))],
+                    ["车牌号码", v.get("plate_no") or "—"],
                     ["车主姓名", v.get("owner_name") or "—"],
                     ["进场时间 / 通道", f"{v.get('enter_time') or '—'} / {v.get('enter_gate') or '—'}"],
                     ["出场时间 / 通道", f"{v.get('leave_time') or '—'} / {v.get('leave_gate') or '—'}"],
@@ -961,14 +1021,16 @@ def fetch_source_doc(conn, source: str, record_id: str) -> dict | None:
                 return None
             return {
                 "type": "打车订单",
-                "title": "用车记录（已脱敏）",
-                "subtitle": "来源 · linsy_risk_travle_db.dwd_taxi_order（视图 · 不含详细门牌地址）",
+                "title": "用车记录",
+                "subtitle": "来源 · linsy_risk_travle_db.dwd_taxi_order（视图）",
                 "fields": [
                     ["订单号", r["order_no"]],
                     ["乘车人", f"{r.get('employee_no') or '—'} / {r.get('passenger_name') or '—'}"],
                     ["上车时间", str(r.get("dep_time") or "—")],
                     ["下车时间", str(r.get("arr_time") or "—")],
                     ["城市", f"{r.get('from_city') or '—'} → {r.get('to_city') or '—'}"],
+                    ["上车地点", r.get("from_poi") or "—"],
+                    ["下车地点", r.get("to_poi") or "—"],
                     ["费用类型 / 金额", f"{r.get('fee_type') or '—'} · ¥{r.get('amount') if r.get('amount') is not None else '—'}"],
                     ["关联差旅单", r.get("apply_no") or "未关联"],
                 ],
@@ -1000,6 +1062,118 @@ def fetch_source_doc(conn, source: str, record_id: str) -> dict | None:
                     ["入住 / 离店", f"{r.get('check_in') or '—'} ~ {r.get('check_out') or '—'}（{r.get('nights') if r.get('nights') is not None else '—'} 晚）"],
                     ["金额", f"¥{r.get('amount') if r.get('amount') is not None else '—'}"],
                     ["关联差旅单", r.get("apply_no") or "未关联"],
+                ],
+            }
+
+        if source in ("打卡", "kq_punch", "punch"):
+            cur.execute(
+                """
+                SELECT source_record_id, employee_no, biz_date, punch_time, punch_type,
+                       site_code, device_code, ods_id
+                  FROM ods_attendance_punch
+                 WHERE source_record_id = %s OR ods_id = %s
+                 LIMIT 1
+                """,
+                (record_id, record_id),
+            )
+            punch = cur.fetchone()
+            if not punch:
+                return None
+            punch_type = str(punch.get("punch_type") or "")
+            direction = "上班" if punch_type == "in" else ("下班" if punch_type == "out" else (punch_type or "—"))
+            return {
+                "type": "打卡",
+                "title": "考勤打卡详情",
+                "subtitle": "来源 · ods_attendance_punch",
+                "fields": [
+                    ["记录号", punch.get("source_record_id") or punch.get("ods_id") or record_id],
+                    ["工号", punch.get("employee_no") or "—"],
+                    ["业务日期", _doc_text(punch.get("biz_date"))],
+                    ["打卡时间", _doc_text(punch.get("punch_time"))],
+                    ["打卡类型", direction],
+                    ["站点", punch.get("site_code") or "考勤机"],
+                ],
+            }
+
+        if source in ("排班", "shift", "kq_shift", "请假", "leave"):
+            shift = None
+            if employee_no and biz_date:
+                cur.execute(
+                    """
+                    SELECT employee_no, schedule_date, shift_code, shift_name, site_code,
+                           plan_start, plan_end, cross_day, schedule_status, source_record_id
+                      FROM ods_shift_schedule
+                     WHERE employee_no = %s AND schedule_date = %s
+                     ORDER BY plan_start
+                     LIMIT 1
+                    """,
+                    (employee_no, biz_date),
+                )
+                shift = cur.fetchone()
+            if not shift:
+                cur.execute(
+                    """
+                    SELECT employee_no, schedule_date, shift_code, shift_name, site_code,
+                           plan_start, plan_end, cross_day, schedule_status, source_record_id
+                      FROM ods_shift_schedule
+                     WHERE source_record_id = %s OR ods_id = %s
+                     LIMIT 1
+                    """,
+                    (record_id, record_id),
+                )
+                shift = cur.fetchone()
+            if not shift:
+                return None
+            is_leave = source in ("请假", "leave") or "休息" in str(shift.get("shift_name") or "") or "假" in str(shift.get("shift_name") or "")
+            return {
+                "type": "请假" if is_leave else "排班",
+                "title": "请假/休息安排" if is_leave else "排班详情",
+                "subtitle": "来源 · ods_shift_schedule",
+                "fields": [
+                    ["工号", shift.get("employee_no") or employee_no or "—"],
+                    ["排班日期", _doc_text(shift.get("schedule_date"))],
+                    ["班次", shift.get("shift_name") or record_id or "—"],
+                    ["计划开始", _doc_text(shift.get("plan_start"))],
+                    ["计划结束", _doc_text(shift.get("plan_end"))],
+                    ["站点", shift.get("site_code") or "—"],
+                    ["状态", shift.get("schedule_status") or "—"],
+                    ["记录号", shift.get("source_record_id") or record_id],
+                ],
+            }
+
+        if source in ("外出", "kq_out", "field_out", "field_in"):
+            cur.execute(
+                """
+                SELECT source_record_id, employee_no, biz_date, event_time, event_kind,
+                       seq_no, duration_min, abnormal_flag, ods_id
+                  FROM ods_campus_out
+                 WHERE source_record_id = %s OR ods_id = %s
+                 LIMIT 1
+                """,
+                (record_id, record_id),
+            )
+            event = cur.fetchone()
+            if not event:
+                return None
+            kind = str(event.get("event_kind") or "")
+            kind_label = {
+                "out": "外出",
+                "in": "回园",
+                "leave_start": "请假开始",
+                "leave_end": "请假结束",
+            }.get(kind, kind or "—")
+            return {
+                "type": "外出",
+                "title": "外出/回园记录",
+                "subtitle": "来源 · ods_campus_out",
+                "fields": [
+                    ["记录号", event.get("source_record_id") or event.get("ods_id") or record_id],
+                    ["工号", event.get("employee_no") or "—"],
+                    ["业务日期", _doc_text(event.get("biz_date"))],
+                    ["事件时间", _doc_text(event.get("event_time"))],
+                    ["事件类型", kind_label],
+                    ["次序", str(event.get("seq_no") if event.get("seq_no") is not None else "—")],
+                    ["时长（分钟）", str(event.get("duration_min") if event.get("duration_min") is not None else "—")],
                 ],
             }
     return None
@@ -1084,6 +1258,140 @@ def load_bundle(
         conn.close()
 
 
+def _fallback_timeline_from_ods(conn, employee_no: str, biz_date: str) -> list[dict[str, Any]]:
+    """Rebuild a day timeline from ODS when DWS segments are missing."""
+
+    items: list[dict[str, Any]] = []
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT shift_name, plan_start, plan_end, source_record_id, schedule_status
+              FROM ods_shift_schedule
+             WHERE employee_no = %s AND schedule_date = %s
+             ORDER BY plan_start
+            """,
+            (employee_no, biz_date),
+        )
+        for shift in cur.fetchall():
+            name = shift.get("shift_name") or "未命名班次"
+            is_leave = "休息" in name or "假" in name
+            start_hms = fmt_hms(shift.get("plan_start"))
+            end_hms = fmt_hms(shift.get("plan_end"))
+            items.append(
+                {
+                    "track": "declared",
+                    "trackLabel": TRACK_LABEL["declared"],
+                    "segmentType": "leave" if is_leave else "shift",
+                    "time": fmt_range(shift.get("plan_start"), shift.get("plan_end")) or "全天",
+                    "sortTime": start_hms or "00:00:00",
+                    "seq": 1,
+                    "label": f"请假/休息 · {name}" if is_leave else f"排班：{name}",
+                    "place": "—",
+                    "source": "请假" if is_leave else "排班",
+                    "sourceId": shift.get("source_record_id") or name,
+                    "marked": False,
+                }
+            )
+
+        cur.execute(
+            """
+            SELECT source_record_id, punch_time, punch_type, site_code
+              FROM ods_attendance_punch
+             WHERE employee_no = %s AND biz_date = %s
+             ORDER BY punch_time
+            """,
+            (employee_no, biz_date),
+        )
+        for index, punch in enumerate(cur.fetchall(), start=2):
+            start_hms = fmt_hms(punch.get("punch_time"))
+            punch_type = str(punch.get("punch_type") or "")
+            direction = "上班打卡" if punch_type == "in" else ("下班打卡" if punch_type == "out" else "打卡")
+            items.append(
+                {
+                    "track": "declared",
+                    "trackLabel": TRACK_LABEL["declared"],
+                    "segmentType": "punch",
+                    "time": start_hms or "—",
+                    "sortTime": start_hms or "99:99:99",
+                    "seq": index,
+                    "label": f"{start_hms} {direction}".strip(),
+                    "place": punch.get("site_code") or "考勤机",
+                    "source": "打卡",
+                    "sourceId": punch.get("source_record_id") or "",
+                    "marked": False,
+                }
+            )
+
+        cur.execute(
+            """
+            SELECT source_record_id, event_time, event_kind, seq_no
+              FROM ods_campus_out
+             WHERE employee_no = %s AND biz_date = %s
+             ORDER BY event_time
+            """,
+            (employee_no, biz_date),
+        )
+        for event in cur.fetchall():
+            start_hms = fmt_hms(event.get("event_time"))
+            kind = str(event.get("event_kind") or "")
+            if kind == "out":
+                stype, label = "field_out", f"{start_hms} 外出第{event.get('seq_no') or 1}次"
+            elif kind == "in":
+                stype, label = "field_in", f"{start_hms} 回园"
+            elif kind.startswith("leave"):
+                stype, label = "leave", f"{start_hms} 请假"
+            else:
+                stype, label = "field_out", f"{start_hms} {kind or '外出'}"
+            items.append(
+                {
+                    "track": "declared",
+                    "trackLabel": TRACK_LABEL["declared"],
+                    "segmentType": stype,
+                    "time": start_hms or "—",
+                    "sortTime": start_hms or "99:99:99",
+                    "seq": 20,
+                    "label": label.strip(),
+                    "place": "—",
+                    "source": "请假" if stype == "leave" else "外出",
+                    "sourceId": event.get("source_record_id") or "",
+                    "marked": False,
+                }
+            )
+
+        cur.execute(
+            """
+            SELECT source_record_id, pass_time, direction, gate_code
+              FROM ods_face_pass
+             WHERE employee_no = %s AND biz_date = %s
+             ORDER BY pass_time
+            """,
+            (employee_no, biz_date),
+        )
+        for face in cur.fetchall():
+            start_hms = fmt_hms(face.get("pass_time"))
+            direction = str(face.get("direction") or "")
+            stype = "on_site" if direction == "in" else "leave_site"
+            gate = face.get("gate_code") or "门禁"
+            items.append(
+                {
+                    "track": "observed",
+                    "trackLabel": TRACK_LABEL["observed"],
+                    "segmentType": stype,
+                    "time": start_hms or "—",
+                    "sortTime": start_hms or "99:99:99",
+                    "seq": 30,
+                    "label": f"{start_hms} {gate} {'进入' if stype == 'on_site' else '离开'}".strip(),
+                    "place": gate,
+                    "source": "人脸",
+                    "sourceId": str(face.get("source_record_id") or ""),
+                    "marked": False,
+                }
+            )
+
+    items.sort(key=seg_sort_key)
+    return dedup_segments(items)
+
+
 def load_day_timeline(employee_no: str, biz_date: str) -> dict[str, Any]:
     employee_no = (employee_no or "").strip()
     biz_date = (biz_date or "").strip()
@@ -1094,22 +1402,27 @@ def load_day_timeline(employee_no: str, biz_date: str) -> dict[str, Any]:
     try:
         ensure_read_indexes(conn)
         bundle = build_bundle(conn, biz_date, biz_date)
+        timeline: list[dict[str, Any]] = []
         for row in bundle.get("ROWS") or []:
-            if row.get("employeeNo") == employee_no and str(row.get("date")) == biz_date:
-                return {
-                    "employeeNo": employee_no,
-                    "bizDate": biz_date,
-                    "timeline": (row.get("segments") or {}).get("timeline") or [],
-                }
-        return {"employeeNo": employee_no, "bizDate": biz_date, "timeline": []}
+            if str(row.get("employeeNo") or "").strip() == employee_no and str(row.get("date")) == biz_date:
+                timeline = (row.get("segments") or {}).get("timeline") or []
+                break
+        if not timeline:
+            timeline = _fallback_timeline_from_ods(conn, employee_no, biz_date)
+        return {"employeeNo": employee_no, "bizDate": biz_date, "timeline": timeline}
     finally:
         conn.close()
 
 
-def load_source_doc(source: str, record_id: str) -> dict[str, Any] | None:
+def load_source_doc(
+    source: str,
+    record_id: str,
+    employee_no: str = "",
+    biz_date: str = "",
+) -> dict[str, Any] | None:
     conn = connect()
     try:
-        return fetch_source_doc(conn, source, record_id)
+        return fetch_source_doc(conn, source, record_id, employee_no, biz_date)
     finally:
         conn.close()
 

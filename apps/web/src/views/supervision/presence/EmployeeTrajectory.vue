@@ -414,7 +414,7 @@
                             class="seg"
                             :class="{ marked: seg.marked }"
                             type="button"
-                            @click.stop="openSource(seg)"
+                            @click.stop="openSource(seg, focusRow(row))"
                           >
                             <time>{{ seg.time }}</time>
                             <div>
@@ -490,7 +490,7 @@
           <div v-for="field in drawer.fields" :key="field[0]"><dt>{{ field[0] }}</dt><dd>{{ field[1] }}</dd></div>
         </dl>
       </div>
-      <p class="drawer-foot">只读回源 · 不展示抓拍照片、终端账号、手机号与打车详细地址</p>
+      <p class="drawer-foot">只读回源 · 不展示抓拍照片、终端账号与手机号</p>
     </aside>
 
     <div v-if="exportOpen" class="modal-mask" @click.self="exportOpen = false">
@@ -1074,14 +1074,14 @@ function mergeBundles(parts: PresenceBundle[]): PresenceBundle {
 }
 async function fetchBundleRange(from: string, to: string) {
   if (rangeDays(from, to) <= 31) {
-    const res = await presenceApi.bundle({ from, to })
+    const res = await presenceApi.bundle({ from, to, includeSegments: 0 })
     return res.data
   }
   const parts: PresenceBundle[] = []
   let cursor = from
   while (cursor <= to) {
     const chunkEnd = addDays(cursor, 30) < to ? addDays(cursor, 30) : to
-    const res = await presenceApi.bundle({ from: cursor, to: chunkEnd })
+    const res = await presenceApi.bundle({ from: cursor, to: chunkEnd, includeSegments: 0 })
     parts.push(res.data)
     cursor = addDays(chunkEnd, 1)
   }
@@ -1275,7 +1275,13 @@ async function ensureTimeline(row: PresenceRow) {
   timelineLoading.value = row.id
   try {
     const res = await presenceApi.dayTimeline(row.employeeNo, row.date)
-    row.segments = { timeline: res.data.timeline || [], declared: [], observed: [], support: [] }
+    let timeline = res.data.timeline || []
+    if (!timeline.length) {
+      const fallback = await presenceApi.bundle({ from: row.date, to: row.date, includeSegments: 1 })
+      const hit = (fallback.data.ROWS || []).find((item) => item.employeeNo === row.employeeNo && item.date === row.date)
+      timeline = hit?.segments?.timeline || []
+    }
+    row.segments = { timeline, declared: [], observed: [], support: [] }
     row.segmentsLoaded = true
     touchBundle()
   } catch {
@@ -1314,12 +1320,15 @@ function openPortrait(row: PresenceRow) {
   router.push(demo ? `/supervision/employees/${demo.id}` : `/supervision/employees?keyword=${encodeURIComponent(row.name)}`)
 }
 
-async function openSource(seg: PresenceSegment) {
+async function openSource(seg: PresenceSegment, row?: PresenceRow) {
   drawerSeg.value = seg
   const cached = bundle.value?.SOURCE_DOCS?.[seg.sourceId]
   if (cached) { drawer.value = cached; return }
   try {
-    const res = await presenceApi.sourceDoc(seg.source, String(seg.sourceId))
+    const res = await presenceApi.sourceDoc(seg.source, String(seg.sourceId), {
+      employeeNo: row?.employeeNo,
+      date: row?.date,
+    })
     drawer.value = res.data
   } catch {
     drawer.value = { type: seg.source, title: `${seg.source} 原始单据`, subtitle: '当前片段暂未能回源，仅展示台账字段', fields: [['时间', seg.time], ['文案', seg.label], ['地点', seg.place], ['来源', seg.source], ['记录号', String(seg.sourceId)]] }

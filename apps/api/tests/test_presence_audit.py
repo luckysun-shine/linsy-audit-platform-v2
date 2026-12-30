@@ -132,6 +132,8 @@ def test_presence_helpers(monkeypatch):
     assert presence.plate_mask(None) == "—"
     assert presence.plate_mask("AB") == "AB"
     assert presence.plate_mask("粤A12345") == "粤A·12***"
+    assert presence.restore_plate_in_label("08:23 粤E·06*** 入场", "粤E06F17") == "08:23 粤E06F17 入场"
+    assert presence.restore_plate_in_label("08:23 粤E06F17 入场", "粤E06F17") == "08:23 粤E06F17 入场"
 
     for stype, labels in (("vehicle", ("入场", "出场", "停")), ("punch", ("上班", "下班", "卡"))):
         assert [presence._dedup_key({"segmentType": stype, "label": label})[1] for label in labels] == ["in", "out", "unk"]
@@ -170,6 +172,16 @@ def test_build_bundle():
     assert fallback["orgs"][0] == "产品中心"
     assert "无完成时间" in fallback["BATCH_LABEL"]
 
+    plated = warehouse()
+    plated.tables["dws_trajectory_segment"][3].update(
+        source_record_id="341",
+        label="08:23 粤E·06*** 入场 · 侧门入口2（旁证）",
+    )
+    plated.tables["stg_parking_access"] = [{"stg_id": 341, "plate_no": "粤E06F17"}]
+    restored = presence.build_bundle(plated, "2026-12-10", "2026-12-10")
+    assert "粤E06F17" in restored["ROWS"][0]["trajectory"]
+    assert "粤E·06***" not in restored["ROWS"][0]["trajectory"]
+
 
 @pytest.mark.parametrize("source,table,row,kind", [
     ("人脸", "stg_door_open", {"stg_id": 1, "gate_name": "东门入口", "image_url": "photo"}, "人脸通行"),
@@ -179,14 +191,21 @@ def test_build_bundle():
     ("差旅申请", "v_ods_travel_request", {"request_no": "1"}, "差旅申请"),
     ("机票", "v_dwd_air_order", {"order_no": "1"}, "机票订单"),
     ("火车票", "v_dwd_train_order", {"order_no": "1"}, "火车票订单"),
-    ("打车", "v_dwd_taxi_order", {"order_no": "1", "from_poi": "photo"}, "打车订单"),
+    ("打车", "v_dwd_taxi_order", {"order_no": "1", "from_poi": "酒店门口", "to_poi": "园区"}, "打车订单"),
     ("酒店", "v_dwd_hotel_order", {"order_no": "1", "room_type": "大床"}, "酒店订单"),
+    ("打卡", "ods_attendance_punch", {"source_record_id": "1", "employee_no": "E1", "punch_type": "in", "punch_time": at(8, 30), "biz_date": DAY}, "打卡"),
+    ("外出", "ods_campus_out", {"source_record_id": "1", "employee_no": "E1", "event_kind": "out", "event_time": at(12), "biz_date": DAY}, "外出"),
 ])
 def test_source_docs(source, table, row, kind):
     conn = FakeConn({table: [row], "ods_endpoint_event": [{"terminal_ip": "8.8.8.8", "remote_flag": "yes"}]})
     doc = presence.fetch_source_doc(conn, source, "1")
     assert doc["type"] == kind
     assert "photo" not in str(doc)
+    if source == "车辆":
+        assert ["车牌号码", "粤A12345"] in doc["fields"]
+    if source == "打车":
+        assert ["上车地点", "酒店门口"] in doc["fields"]
+        assert ["下车地点", "园区"] in doc["fields"]
     assert presence.fetch_source_doc(FakeConn(), source, "1") is None
 
 
@@ -196,6 +215,20 @@ def test_source_doc_edges():
     assert presence.fetch_source_doc(conn, "人脸", "FP-x") is None
     assert presence.fetch_source_doc(conn, "车辆", "x") is None
     assert presence.fetch_source_doc(conn, "未知", "1") is None
+    shift_conn = FakeConn({
+        "ods_shift_schedule": [{
+            "employee_no": "E1", "schedule_date": DAY, "shift_name": "上班",
+            "plan_start": at(8, 45), "plan_end": at(18, 15), "source_record_id": "E1|2026-12-10|S1",
+        }],
+    })
+    assert presence.fetch_source_doc(shift_conn, "排班", "上班", "E1", "2026-12-10")["type"] == "排班"
+    leave_conn = FakeConn({
+        "ods_shift_schedule": [{
+            "employee_no": "E1", "schedule_date": DAY, "shift_name": "休息",
+            "plan_start": at(0), "plan_end": at(23, 59), "source_record_id": "休息",
+        }],
+    })
+    assert presence.fetch_source_doc(leave_conn, "请假", "休息", "E1", "2026-12-10")["type"] == "请假"
     assert presence.classify_ip_note(conn, "")[0] == "未知（无IP）"
     assert presence.classify_ip_note(conn, "10.0.0.1")[0] == "是（内网）"
     hit = FakeConn({"dim_intranet_ip": [{"site_name": "总部", "ip_pattern": "8.8.8.8"}]})
@@ -211,6 +244,22 @@ def test_presence_loaders(monkeypatch):
     assert slim["dateFrom"] == "2026-12-04"
     assert slim["ROWS"][0]["segments"]["timeline"] == []
     assert presence.load_day_timeline("E1", "2026-12-10")["timeline"]
+    empty = warehouse()
+    empty.tables["dws_trajectory_segment"] = []
+    empty.tables["ods_attendance_punch"] = [{
+        "employee_no": "E1", "biz_date": DAY, "punch_time": at(8, 30, 22),
+        "punch_type": "in", "source_record_id": "E1|2026-12-10|in", "site_code": None,
+    }]
+    empty.tables["ods_shift_schedule"] = [{
+        "employee_no": "E1", "schedule_date": DAY, "shift_name": "上班",
+        "plan_start": at(8, 45), "plan_end": at(18, 15), "source_record_id": "上班",
+    }]
+    empty.tables["ods_campus_out"] = []
+    empty.tables["ods_face_pass"] = []
+    monkeypatch.setattr(presence, "connect", lambda: empty)
+    fallback = presence.load_day_timeline("E1", "2026-12-10")["timeline"]
+    assert any(item["source"] == "打卡" for item in fallback)
+    monkeypatch.setattr(presence, "connect", lambda: conn)
     with pytest.raises(ValueError):
         presence.load_bundle("2026-12-10", "2026-12-01")
     with pytest.raises(ValueError):
@@ -240,7 +289,10 @@ def test_presence_api(client, auth_headers, monkeypatch):
     assert client.get(f"{base}/health", headers=auth_headers).status_code == 200
     bundle = client.get(f"{base}/bundle?from=2026-12-10&to=2026-12-10", headers=auth_headers)
     assert bundle.status_code == 200
-    assert bundle.get_json()["data"]["ROWS"][0]["segments"]["timeline"] == []
+    assert bundle.get_json()["data"]["ROWS"][0]["segments"]["timeline"]
+    slim = client.get(f"{base}/bundle?from=2026-12-10&to=2026-12-10&includeSegments=0", headers=auth_headers)
+    assert slim.status_code == 200
+    assert slim.get_json()["data"]["ROWS"][0]["segments"]["timeline"] == []
     timeline = client.get(f"{base}/day-timeline?employeeNo=E1&date=2026-12-10", headers=auth_headers)
     assert timeline.status_code == 200
     assert timeline.get_json()["data"]["timeline"]

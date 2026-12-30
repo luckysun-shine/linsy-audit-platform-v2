@@ -32,12 +32,6 @@ def _require_staging_admin():
     return _require_admin()
 
 
-def _truthy(value: str | None, default: bool = True) -> bool:
-    if value is None or value == "":
-        return default
-    return str(value).strip().lower() in {"1", "true", "yes", "on"}
-
-
 @presence_bp.get("/health")
 @permission_required("supervision:profile:read")
 def presence_health():
@@ -49,7 +43,12 @@ def presence_health():
 def presence_bundle():
     date_from = (request.args.get("from") or request.args.get("dateFrom") or "").strip() or None
     date_to = (request.args.get("to") or request.args.get("dateTo") or "").strip() or None
-    include_segments = (request.args.get("includeSegments") or "").strip().lower() in {"1", "true", "yes"}
+    raw_include = request.args.get("includeSegments")
+    # Old pages expect segments in the bundle. Slim only when the client asks for it.
+    if raw_include is None or str(raw_include).strip() == "":
+        include_segments = True
+    else:
+        include_segments = str(raw_include).strip().lower() in {"1", "true", "yes", "on"}
     try:
         return success(load_bundle(date_from, date_to, include_segments=include_segments))
     except ValueError as exc:
@@ -76,10 +75,12 @@ def presence_day_timeline():
 def presence_source_doc():
     source = (request.args.get("source") or "").strip()
     record_id = (request.args.get("id") or request.args.get("recordId") or "").strip()
+    employee_no = (request.args.get("employeeNo") or request.args.get("employee_no") or "").strip()
+    biz_date = (request.args.get("date") or request.args.get("bizDate") or "").strip()
     if not source or not record_id:
         raise AppError("VALIDATION_ERROR", "需要 source 与 id", 422)
     try:
-        doc = load_source_doc(source, record_id)
+        doc = load_source_doc(source, record_id, employee_no, biz_date)
     except Exception as exc:
         raise _warehouse_error(exc) from exc
     if not doc:
@@ -161,14 +162,12 @@ def presence_staging_import():
         raise AppError("VALIDATION_ERROR", f"文件超过 {max_size // (1024 * 1024)}MB 上限", 422)
     source = (request.form.get("source") or "").strip()
     mode = (request.form.get("mode") or "incremental").strip()
-    rebuild = _truthy(request.form.get("rebuild"), True)
     try:
         job = staging_import.start_import_job(
             source=source,
             mode=mode,
             filename=upload.filename,
             content=content,
-            rebuild=rebuild,
             actor=user.name or user.username,
             upload_root=str(current_app.config["UPLOAD_ROOT"]),
         )

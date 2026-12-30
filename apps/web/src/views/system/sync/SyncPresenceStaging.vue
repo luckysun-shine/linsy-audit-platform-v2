@@ -18,7 +18,7 @@
         <header class="sync-head">
           <div>
             <h2>仓更新</h2>
-            <p class="sync-note">上传底表后，可在这里执行存储过程。整体更新会依次提升贴源、刷新主数据、同步考勤，并按日重算轨迹。</p>
+            <p class="sync-note">请先把需要维护的底表都更新完，再在这里执行仓更新。整体更新会按当前底表重建贴源、刷新主数据、同步考勤，并按日重算轨迹。</p>
           </div>
         </header>
         <div class="sync-form">
@@ -37,7 +37,7 @@
               <input v-model="dateTo" class="sync-input" type="date" :disabled="busy">
             </label>
           </div>
-          <p class="sync-alert is-warn">整体更新和按日重算会按所选日期逐天执行。日期跨度较大时会持续较长时间，可在右侧查看当前步骤和完成进度。</p>
+          <p class="sync-alert is-warn">上传或清理底表不会自动触发后续计算。全部底表更新完成后，再执行整体更新。日期跨度较大时会持续较长时间，可在右侧查看当前步骤和完成进度。</p>
           <div class="sync-actions">
             <button class="sync-btn primary" type="button" :disabled="busy" @click="runWarehouse('full')">整体更新</button>
             <button class="sync-btn" type="button" :disabled="busy" @click="runWarehouse('promote')">提升贴源</button>
@@ -71,7 +71,7 @@
         <header class="sync-head">
           <div>
             <h2>上传底表</h2>
-            <p class="sync-note">每次导入后，同一张底表只保留当前快照。批号只标记这一次处理，历史副本会被覆盖或按业务键合并，避免重复占库。</p>
+            <p class="sync-note">每次导入只更新这张底表快照，不会立刻提升贴源或重算轨迹。全部底表都更新完后，再到上方执行仓更新。</p>
           </div>
         </header>
         <form class="sync-form" @submit.prevent="submit">
@@ -94,14 +94,10 @@
               <input ref="fileInput" class="sync-input staging-file" type="file" :accept="accept" :disabled="busy" @change="onFile">
               <small class="sync-note">{{ current?.hint || '请选择底表后再上传' }}。员工设备记录 CSV 可能超过 80MB，请直接上传原文件。</small>
             </label>
-            <label class="sync-switch staging-rebuild">
-              <input v-model="rebuild" type="checkbox" :disabled="busy">
-              <span>导入后重算受影响日期的轨迹。全量更新会同时重算被替换掉的旧日期。</span>
-            </label>
           </div>
           <p class="sync-alert" :class="mode === 'full' ? 'is-warn' : ''">
             {{ mode === 'full'
-              ? '全量更新会清空这张底表及对应贴源数据，再写入本次文件。适合整表重导。'
+              ? '全量更新会清空这张底表，再写入本次文件。贴源和轨迹会等你执行仓更新后再对齐。'
               : '增量更新按业务键覆盖相同记录，并追加新记录。适合按月或按日补数。' }}
           </p>
           <div class="sync-actions">
@@ -137,7 +133,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { authApi } from '@/api/auth'
 import { presenceApi, type PresenceStagingJob, type PresenceStagingSource, type PresenceWarehouseStatus } from '@/api/presence'
+import { setToken } from '@/utils/auth'
 
 const ACTION_LABEL: Record<string, string> = {
   full: '整体更新',
@@ -152,7 +150,6 @@ const jobs = ref<PresenceStagingJob[]>([])
 const warehouse = ref<PresenceWarehouseStatus | null>(null)
 const source = ref('door')
 const mode = ref<'full' | 'incremental'>('incremental')
-const rebuild = ref(true)
 const file = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const dateFrom = ref('')
@@ -162,6 +159,7 @@ const submitting = ref(false)
 const error = ref('')
 const activeJob = ref<PresenceStagingJob | null>(null)
 let timer: number | undefined
+let pollTicks = 0
 
 const current = computed(() => sources.value.find(item => item.key === source.value) || sources.value[0])
 const accept = computed(() => (current.value?.accept || ['.xlsx', '.csv']).join(','))
@@ -212,6 +210,32 @@ function jobSummary(item: PresenceStagingJob) {
   return parts.join(' · ') || item.step || '—'
 }
 
+function normalizeJob(item: PresenceStagingJob | null) {
+  if (!item) return null
+  if (item.total == null && item.rebuildTotal) return { ...item, total: item.rebuildTotal }
+  return item
+}
+
+async function refreshTokenQuiet() {
+  try {
+    const { data } = await authApi.refresh()
+    setToken(data.accessToken)
+  } catch {
+    // Keep polling; the next overview load can surface login expiry.
+  }
+}
+
+async function refreshOverviewQuiet() {
+  try {
+    const response = await presenceApi.staging()
+    sources.value = response.data.sources
+    jobs.value = response.data.jobs
+    warehouse.value = response.data.warehouse || warehouse.value
+  } catch {
+    // Job polling remains the source of truth while overview refresh is slow.
+  }
+}
+
 function select(key: string) {
   source.value = key
   file.value = null
@@ -229,13 +253,13 @@ async function load() {
   try {
     const response = await presenceApi.staging()
     sources.value = response.data.sources
-    jobs.value = response.data.jobs
+    jobs.value = response.data.jobs.map(item => normalizeJob(item) as PresenceStagingJob)
     warehouse.value = response.data.warehouse || null
     if (!dateFrom.value && warehouse.value?.suggestedFrom) dateFrom.value = warehouse.value.suggestedFrom
     if (!dateTo.value && warehouse.value?.suggestedTo) dateTo.value = warehouse.value.suggestedTo
     if (!sources.value.some(item => item.key === source.value) && sources.value[0]) source.value = sources.value[0].key
     const running = response.data.jobs.find(item => item.status === 'running')
-    activeJob.value = running || (activeJob.value && activeJob.value.status === 'running' ? activeJob.value : response.data.jobs[0] || null)
+    activeJob.value = normalizeJob(running || (activeJob.value && activeJob.value.status === 'running' ? activeJob.value : response.data.jobs[0] || null))
     if (running) startPoll(running.id)
   } catch (err) {
     error.value = err instanceof Error ? err.message : '轨迹底表状态暂时无法读取'
@@ -246,19 +270,29 @@ async function load() {
 
 function startPoll(jobId: string) {
   stopPoll()
+  pollTicks = 0
   timer = window.setInterval(async () => {
+    pollTicks += 1
     try {
+      if (pollTicks % 60 === 0) await refreshTokenQuiet()
       const response = await presenceApi.stagingJob(jobId)
-      activeJob.value = response.data
+      activeJob.value = normalizeJob(response.data)
+      if (pollTicks % 5 === 0) await refreshOverviewQuiet()
       if (response.data.status !== 'running') {
         stopPoll()
         submitting.value = false
         await load()
         if (response.data.status === 'success') ElMessage.success(response.data.step || '任务完成')
+        else if (response.data.status === 'failed') ElMessage.error(response.data.error || response.data.step || '任务失败')
       }
     } catch {
-      stopPoll()
-      submitting.value = false
+      await refreshTokenQuiet()
+      await load()
+      if (activeJob.value?.status === 'running' && activeJob.value.id) startPoll(activeJob.value.id)
+      else {
+        stopPoll()
+        submitting.value = false
+      }
     }
   }, 2000)
 }
@@ -272,7 +306,7 @@ async function submit() {
   if (!file.value || !current.value) return
   if (mode.value === 'full') {
     try {
-      await ElMessageBox.confirm(`全量更新会清空 ${current.value.table} 及对应贴源数据，再写入「${file.value.name}」。确定继续吗？`, '全量更新确认', {
+      await ElMessageBox.confirm(`全量更新会清空 ${current.value.table}，再写入「${file.value.name}」。贴源和轨迹请在全部底表更新完成后，再到仓更新中执行。确定继续吗？`, '全量更新确认', {
         confirmButtonText: '开始全量更新',
         cancelButtonText: '取消',
         type: 'warning',
@@ -283,7 +317,7 @@ async function submit() {
   }
   submitting.value = true
   try {
-    const response = await presenceApi.importStaging({ source: source.value, mode: mode.value, rebuild: rebuild.value, file: file.value })
+    const response = await presenceApi.importStaging({ source: source.value, mode: mode.value, file: file.value })
     activeJob.value = { id: response.data.id, status: 'running', step: '已接收文件，开始导入', filename: file.value.name, mode: mode.value }
     startPoll(response.data.id)
     ElMessage.success('导入任务已开始')
@@ -294,7 +328,7 @@ async function submit() {
 
 async function compact() {
   try {
-    await ElMessageBox.confirm('将按业务键去掉四张底表中的历史重复行，并统一为当前快照。贴源表会按去重后的底表重新对齐。确定清理吗？', '清理历史重复', {
+    await ElMessageBox.confirm('将按业务键去掉四张底表中的历史重复行，并统一为当前快照。这次只清理底表，贴源和轨迹请随后在仓更新中执行。确定清理吗？', '清理历史重复', {
       confirmButtonText: '开始清理',
       cancelButtonText: '取消',
       type: 'warning',
@@ -321,10 +355,14 @@ async function runWarehouse(action: string) {
   const label = ACTION_LABEL[action] || '仓更新'
   const days = needsDates ? Math.round((Date.parse(dateTo.value) - Date.parse(dateFrom.value)) / 86400000) + 1 : 0
   const detail = action === 'full'
-    ? `将按 ${dateFrom.value} 至 ${dateTo.value} 执行提升贴源、刷新主数据、同步考勤，并重算 ${days} 天轨迹。`
-    : needsDates
-      ? `将执行「${label}」，日期范围 ${dateFrom.value} 至 ${dateTo.value}，共 ${days} 天。`
-      : `将执行「${label}」。`
+    ? `将按当前底表重建贴源，再刷新主数据、同步 ${dateFrom.value} 至 ${dateTo.value} 的考勤，并重算 ${days} 天轨迹。请确认底表已经全部更新完成。`
+    : action === 'promote'
+      ? '将按当前底表重建贴源表。请确认需要维护的底表已经全部更新完成。'
+      : action === 'build_days'
+        ? `将按当前贴源数据重算 ${dateFrom.value} 至 ${dateTo.value}，共 ${days} 天。如果刚更新过底表，请先提升贴源或执行整体更新。`
+        : needsDates
+          ? `将执行「${label}」，日期范围 ${dateFrom.value} 至 ${dateTo.value}，共 ${days} 天。`
+          : `将执行「${label}」。`
   try {
     await ElMessageBox.confirm(`${detail}任务开始后可在右侧查看进度。确定继续吗？`, label, {
       confirmButtonText: `开始${label}`,
@@ -353,8 +391,6 @@ onUnmounted(stopPoll)
 .staging-card { cursor: pointer; }
 .staging-card.active { outline: 2px solid var(--linsy-immersive); }
 .staging-file { padding: 6px 11px; }
-.staging-rebuild { align-items: flex-start; }
-.staging-rebuild span { line-height: 1.55; }
 .staging-job { display: grid; gap: 8px; }
 .staging-job p { margin: 0; }
 .staging-cover { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--color-text-secondary); font-size: 12px; }

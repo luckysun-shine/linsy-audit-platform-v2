@@ -159,6 +159,9 @@ export interface PresenceStagingJob {
   deleted?: number
   after?: number
   rebuiltDays?: number
+  rebuild?: boolean
+  rebuildTotal?: number
+  heartbeatAt?: string
   action?: string
   dateFrom?: string | null
   dateTo?: string | null
@@ -190,26 +193,25 @@ export interface PresenceStagingOverview {
 
 export const presenceApi = {
   health: () => request.get<unknown, Envelope<PresenceHealth>>(`${BASE}/health`, { silentError: true } as never),
-  bundle: (params: { from?: string; to?: string } = {}) =>
+  bundle: (params: { from?: string; to?: string; includeSegments?: number | boolean } = {}) =>
     request.get<unknown, Envelope<PresenceBundle>>(`${BASE}/bundle`, { params, timeout: 180000 } as never),
   dayTimeline: (employeeNo: string, date: string) =>
     request.get<unknown, Envelope<{ employeeNo: string; bizDate: string; timeline: PresenceSegment[] }>>(
       `${BASE}/day-timeline`,
       { params: { employeeNo, date } },
     ),
-  sourceDoc: (source: string, id: string) =>
-    request.get<unknown, Envelope<PresenceSourceDoc>>(`${BASE}/source-doc`, { params: { source, id } }),
+  sourceDoc: (source: string, id: string, extra: { employeeNo?: string; date?: string } = {}) =>
+    request.get<unknown, Envelope<PresenceSourceDoc>>(`${BASE}/source-doc`, { params: { source, id, ...extra } }),
   addNote: (payload: { employeeNo: string; bizDate: string; content: string; author?: string }) =>
     request.post<unknown, Envelope<PresenceNote>>(`${BASE}/notes`, payload),
   deleteNote: (noteId: string) => request.delete<unknown, Envelope<{ id: string }>>(`${BASE}/notes/${encodeURIComponent(noteId)}`),
   dataIssues: () => request.get<unknown, Envelope<{ items: PresenceDataIssue[]; total: number }>>(`${BASE}/data-issues`),
   staging: () => request.get<unknown, Envelope<PresenceStagingOverview>>(`${BASE}/staging`),
-  stagingJob: (jobId: string) => request.get<unknown, Envelope<PresenceStagingJob>>(`${BASE}/staging/jobs/${encodeURIComponent(jobId)}`),
-  importStaging: (payload: { source: string; mode: 'full' | 'incremental'; rebuild: boolean; file: File }) => {
+  stagingJob: (jobId: string) => request.get<unknown, Envelope<PresenceStagingJob>>(`${BASE}/staging/jobs/${encodeURIComponent(jobId)}`, { silentError: true } as never),
+  importStaging: (payload: { source: string; mode: 'full' | 'incremental'; file: File }) => {
     const form = new FormData()
     form.append('source', payload.source)
     form.append('mode', payload.mode)
-    form.append('rebuild', payload.rebuild ? 'true' : 'false')
     form.append('file', payload.file)
     return request.post<unknown, Envelope<{ id: string; status: string }>>(`${BASE}/staging/import`, form, { timeout: 300000 } as never)
   },

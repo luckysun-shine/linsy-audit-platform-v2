@@ -1,4 +1,5 @@
 import io
+import json
 from datetime import datetime
 
 from openpyxl import Workbook
@@ -71,6 +72,50 @@ def test_parse_rejects_unknown_source():
         assert "不支持" in str(exc)
 
 
+def test_import_and_compact_only_update_staging():
+    import inspect
+
+    import_src = inspect.getsource(staging._run_import_job)
+    compact_src = inspect.getsource(staging._run_compact_job)
+    warehouse_src = inspect.getsource(staging._run_warehouse_job)
+    for src in (import_src, compact_src):
+        assert "sp_promote_stg_to_ods" not in src
+        assert "sp_refresh_dims" not in src
+        assert "sp_build_employee_day" not in src
+        assert "DELETE FROM" not in src
+    assert "reset_ods_snapshot" in warehouse_src
+    assert "sp_promote_stg_to_ods" in warehouse_src
+
+
+def test_job_message_keeps_rebuild_progress():
+    dumped = staging._dump(
+        {
+            "source": "endpoint",
+            "mode": "full",
+            "filename": "endpoint.csv",
+            "step": "底表已导入，正在重算 2026-10-20（3/18）",
+            "parsed": 12,
+            "inserted": 12,
+            "deleted": 572568,
+            "after": 12,
+            "current": 3,
+            "total": 18,
+            "percent": 62,
+            "currentDate": "2026-10-20",
+            "rebuild": True,
+            "rebuildTotal": 18,
+            "heartbeatAt": "2026-12-29 19:20:00",
+            "noise": "x" * 1200,
+        }
+    )
+    payload = json.loads(dumped)
+    assert payload["step"].startswith("底表已导入")
+    assert payload["total"] == 18
+    assert payload["percent"] == 62
+    assert payload["rebuildTotal"] == 18
+    assert staging.JOB_DB_TIMEOUT_SEC >= 2 * 3600
+
+
 def test_staging_api(client, auth_headers, monkeypatch):
     overview = {
         "sources": [{"key": "door", "label": "开门记录", "table": "stg_door_open", "accept": [".xlsx"], "hint": "", "rowCount": 2, "batchCount": 1}],
@@ -97,7 +142,6 @@ def test_staging_api(client, auth_headers, monkeypatch):
     data = {
         "source": "door",
         "mode": "incremental",
-        "rebuild": "false",
         "file": (io.BytesIO(b"xlsx"), "door.xlsx"),
     }
     created = client.post(f"{base}/import", data=data, headers=auth_headers, content_type="multipart/form-data")

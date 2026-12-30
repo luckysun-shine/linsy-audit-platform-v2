@@ -98,11 +98,16 @@ INSERT_SQL = {
 }
 
 
+# Production promote / day rebuild can exceed 30 minutes; keep the job connection
+# alive longer than a single stored procedure.
+JOB_DB_TIMEOUT_SEC = 6 * 3600
+
+
 def connect_long():
     import pymysql
 
     cfg = presence_db_config()
-    cfg.update({"read_timeout": 1800, "write_timeout": 1800, "autocommit": False})
+    cfg.update({"read_timeout": JOB_DB_TIMEOUT_SEC, "write_timeout": JOB_DB_TIMEOUT_SEC, "autocommit": False})
     return pymysql.connect(**cfg)
 
 
@@ -330,8 +335,9 @@ def _dump(detail: dict[str, Any]) -> str:
     slim = {
         key: detail[key]
         for key in (
-            "source", "mode", "filename", "action", "step", "error", "parsed", "inserted", "after",
-            "dateFrom", "dateTo", "current", "total", "percent", "currentDate",
+            "source", "mode", "filename", "action", "step", "error", "parsed", "inserted", "deleted", "after",
+            "dateFrom", "dateTo", "current", "total", "percent", "currentDate", "rebuild", "rebuildTotal",
+            "heartbeatAt",
         )
         if key in detail
     }
@@ -360,6 +366,8 @@ def _job_payload(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _write_job(cur, job_id: str, batch_type: str, status: str, detail: dict[str, Any], finished: bool = False):
+    payload = dict(detail)
+    payload.setdefault("heartbeatAt", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     cur.execute(
         """
         INSERT INTO etl_batch_log(batch_id, batch_type, biz_date, status, message, started_at, finished_at)
@@ -367,7 +375,7 @@ def _write_job(cur, job_id: str, batch_type: str, status: str, detail: dict[str,
         ON DUPLICATE KEY UPDATE status=VALUES(status), message=VALUES(message),
           finished_at=IF(%s, NOW(), finished_at)
         """,
-        (job_id, batch_type, status, _dump(detail), finished, finished),
+        (job_id, batch_type, status, _dump(payload), finished, finished),
     )
 
 
@@ -448,9 +456,33 @@ def list_sources() -> dict[str, Any]:
         conn.close()
 
 
+def _fail_job(conn, job_id: str, batch_type: str, detail: dict[str, Any]) -> None:
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+    try:
+        with conn.cursor() as cur:
+            _write_job(cur, job_id, batch_type, "failed", detail, finished=True)
+        conn.commit()
+        return
+    except Exception:
+        pass
+    fresh = connect_long()
+    try:
+        with fresh.cursor() as cur:
+            _write_job(cur, job_id, batch_type, "failed", detail, finished=True)
+        fresh.commit()
+    except Exception:
+        pass
+    finally:
+        fresh.close()
+
+
 def get_job(job_id: str) -> dict[str, Any] | None:
     conn = connect_long()
     try:
+        _recover_stale_jobs(conn)
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -473,7 +505,6 @@ def start_import_job(
     mode: str,
     filename: str,
     content: bytes,
-    rebuild: bool,
     actor: str,
     upload_root: str,
 ) -> dict[str, Any]:
@@ -506,7 +537,6 @@ def start_import_job(
                     "source": source,
                     "mode": mode,
                     "filename": filename,
-                    "rebuild": rebuild,
                     "actor": actor,
                     "step": "已接收文件，开始导入",
                 },
@@ -526,7 +556,6 @@ def start_import_job(
             "mode": mode,
             "path": str(path),
             "filename": filename,
-            "rebuild": rebuild,
             "actor": actor,
         },
         daemon=True,
@@ -566,81 +595,53 @@ def _call_proc(conn, sql: str, params: tuple) -> None:
     conn.commit()
 
 
-def _run_import_job(conn, job_id: str, source: str, mode: str, path: str, filename: str, rebuild: bool, actor: str):
+def _run_import_job(conn, job_id: str, source: str, mode: str, path: str, filename: str, actor: str):
     spec = source_spec(source)
     try:
-        _update_job(conn, job_id, "file_import", {"step": "正在解析文件", "source": source, "mode": mode, "filename": filename})
-        rows = parse_upload(source, Path(path).read_bytes())
-        if not rows:
-            raise ValueError("文件中没有可导入的数据行")
-        dates = collect_dates(source, rows)
-        old_dates = existing_dates(conn, source) if mode == "full" else dates_for_keys(conn, source, rows)
         _update_job(
             conn,
             job_id,
             "file_import",
-            {"step": f"正在写入 {spec['table']}", "parsed": len(rows), "source": source, "mode": mode, "filename": filename},
+            {"step": "正在解析文件", "source": source, "mode": mode, "filename": filename, "percent": 15},
+        )
+        rows = parse_upload(source, Path(path).read_bytes())
+        if not rows:
+            raise ValueError("文件中没有可导入的数据行")
+        _update_job(
+            conn,
+            job_id,
+            "file_import",
+            {
+                "step": f"正在写入 {spec['table']}",
+                "parsed": len(rows),
+                "source": source,
+                "mode": mode,
+                "filename": filename,
+                "percent": 45,
+            },
         )
         stats = apply_rows(conn, source, mode, rows, job_id)
         stamp_current_batch(conn, source, job_id)
-        if mode == "full" and spec["ods_table"]:
-            with conn.cursor() as cur:
-                cur.execute(f"DELETE FROM {spec['ods_table']}")
-            conn.commit()
-        _update_job(conn, job_id, "file_import", {"step": "正在提升到贴源表", "source": source, "mode": mode, **stats})
-        _call_proc(conn, "CALL sp_promote_stg_to_ods(%s)", (job_id,))
-        _call_proc(conn, "CALL sp_refresh_dims(%s)", (job_id,))
-        rebuilt: list[str] = []
-        if rebuild:
-            targets = sorted(dates | old_dates)
-            if source == "permit":
-                targets = sorted(existing_dates(conn, "parking"))
-            for index, biz in enumerate(targets, start=1):
-                _update_job(
-                    conn,
-                    job_id,
-                    "file_import",
-                    {
-                        "step": f"正在重算 {biz}（{index}/{len(targets)}）",
-                        "source": source,
-                        "mode": mode,
-                        **stats,
-                        "rebuildTotal": len(targets),
-                    },
-                )
-                _call_proc(conn, "CALL sp_build_employee_day(%s, %s)", (biz, job_id))
-                rebuilt.append(biz)
         detail = {
             "source": source,
             "mode": mode,
             "filename": filename,
             "actor": actor,
-            "step": "导入完成",
+            "step": "底表已写入，请在全部底表更新完成后执行仓更新",
             "parsed": len(rows),
             **stats,
-            "rebuiltDays": len(rebuilt),
+            "percent": 100,
         }
         with conn.cursor() as cur:
             _write_job(cur, job_id, "file_import", "success", detail, finished=True)
         conn.commit()
     except Exception as exc:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        try:
-            with conn.cursor() as cur:
-                _write_job(
-                    cur,
-                    job_id,
-                    "file_import",
-                    "failed",
-                    {"source": source, "mode": mode, "filename": filename, "step": "导入失败", "error": str(exc)[:400]},
-                    finished=True,
-                )
-            conn.commit()
-        except Exception:
-            pass
+        _fail_job(
+            conn,
+            job_id,
+            "file_import",
+            {"source": source, "mode": mode, "filename": filename, "step": "导入失败", "error": str(exc)[:400]},
+        )
     finally:
         _release_lock(conn)
         conn.close()
@@ -652,30 +653,25 @@ def _run_import_job(conn, job_id: str, source: str, mode: str, path: str, filena
 
 def _run_compact_job(conn, job_id: str, actor: str):
     try:
+        _update_job(conn, job_id, "compact_stg", {"actor": actor, "step": "正在清理重复底表", "percent": 35})
         summary = compact_staging(conn, job_id)
-        _call_proc(conn, "CALL sp_promote_stg_to_ods(%s)", (job_id,))
-        _call_proc(conn, "CALL sp_refresh_dims(%s)", (job_id,))
         with conn.cursor() as cur:
             _write_job(
                 cur,
                 job_id,
                 "compact_stg",
                 "success",
-                {"actor": actor, "step": "重复底表已清理", "tables": summary},
+                {
+                    "actor": actor,
+                    "step": "重复底表已清理，请在全部底表更新完成后执行仓更新",
+                    "tables": summary,
+                    "percent": 100,
+                },
                 finished=True,
             )
         conn.commit()
     except Exception as exc:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        try:
-            with conn.cursor() as cur:
-                _write_job(cur, job_id, "compact_stg", "failed", {"step": "清理失败", "error": str(exc)[:400]}, finished=True)
-            conn.commit()
-        except Exception:
-            pass
+        _fail_job(conn, job_id, "compact_stg", {"step": "清理失败", "error": str(exc)[:400]})
     finally:
         _release_lock(conn)
         conn.close()
@@ -1125,6 +1121,16 @@ def stamp_all_staging(conn, batch_id: str) -> None:
     conn.commit()
 
 
+def reset_ods_snapshot(conn) -> None:
+    """Rebuild ODS from the current staging snapshot."""
+    with conn.cursor() as cur:
+        for spec in SOURCES.values():
+            table = spec.get("ods_table")
+            if table:
+                cur.execute(f"DELETE FROM {table}")
+    conn.commit()
+
+
 def start_warehouse_job(
     *,
     action: str,
@@ -1187,6 +1193,8 @@ def _run_warehouse_job(conn, job_id: str, action: str, actor: str, date_from: st
             _update_job(conn, job_id, "warehouse_run", {"action": action, "step": "正在统一当前底表批号", "percent": 5})
             stamp_all_staging(conn, job_id)
         if action in {"full", "promote"}:
+            _update_job(conn, job_id, "warehouse_run", {"action": action, "step": "正在按当前底表重建贴源表", "percent": 12})
+            reset_ods_snapshot(conn)
             _update_job(conn, job_id, "warehouse_run", {"action": action, "step": "正在提升贴源表", "percent": 15})
             _call_proc(conn, "CALL sp_promote_stg_to_ods(%s)", (job_id,))
         if action in {"full", "refresh_dims"}:
@@ -1245,29 +1253,18 @@ def _run_warehouse_job(conn, job_id: str, action: str, actor: str, date_from: st
             _write_job(cur, job_id, "warehouse_run", "success", detail, finished=True)
         conn.commit()
     except Exception as exc:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        try:
-            with conn.cursor() as cur:
-                _write_job(
-                    cur,
-                    job_id,
-                    "warehouse_run",
-                    "failed",
-                    {
-                        "action": action,
-                        "dateFrom": date_from,
-                        "dateTo": date_to,
-                        "step": f"{label}失败",
-                        "error": str(exc)[:400],
-                    },
-                    finished=True,
-                )
-            conn.commit()
-        except Exception:
-            pass
+        _fail_job(
+            conn,
+            job_id,
+            "warehouse_run",
+            {
+                "action": action,
+                "dateFrom": date_from,
+                "dateTo": date_to,
+                "step": f"{label}失败",
+                "error": str(exc)[:400],
+            },
+        )
     finally:
         _release_lock(conn)
         conn.close()
