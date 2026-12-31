@@ -60,6 +60,7 @@ export interface SyncPipelineRun {
   started_at?: string
   created_at?: string
   steps?: SyncPipelineRunStep[]
+  progress?: { percent: number; finished_steps: number; total_steps: number; message?: string; current_step?: string | null }
 }
 
 export interface ModelSqlScript {

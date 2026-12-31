@@ -2,6 +2,8 @@ import json
 from datetime import datetime
 
 from sj_sync.identifiers import check_ident
+from sj_sync.params import ParamError, normalize_params
+from sj_sync.query_sql import QueryError, check_select_sql
 from sj_sync.typing_map import clean_mysql_type, fit_mysql_types, map_oracle_type, oracle_type_label
 
 MAX_PROGRAMS = 100
@@ -23,7 +25,7 @@ def _name(value, label):
     return text
 
 
-def _prepare_columns(raw):
+def _prepare_columns(raw, existing=False):
     prepared = []
     for item in raw or []:
         name = check_ident(item.get("name") or "", "字段")
@@ -32,9 +34,9 @@ def _prepare_columns(raw):
         )
         raw_type = (item.get("mysql_type") or "").strip()
         chosen = clean_mysql_type(raw_type)
-        if raw_type and not chosen:
+        if raw_type and not chosen and not existing:
             raise CatalogError(f"字段 {name} 的 MySQL 类型不能用于建表")
-        mysql_type = chosen or suggested
+        mysql_type = chosen or suggested or raw_type or None
         if chosen and chosen != suggested:
             warning = None
         selected = bool(item.get("selected")) and supported
@@ -52,8 +54,10 @@ def _prepare_columns(raw):
             "supported": supported,
             "selected": selected,
             "pk": bool(item.get("pk")),
+            "source_name": item.get("source_name") or name,
         })
-    _fit_selected(prepared)
+    if not existing:
+        _fit_selected(prepared)
     return prepared
 
 
@@ -85,25 +89,42 @@ def normalize_program(payload, names, current=None, program_count=0):
         raise CatalogError("抽取程序最多 100 个")
     tables = payload.get("tables") or []
     if not tables:
-        raise CatalogError("至少选择一张表")
+        raise CatalogError("至少选择一张表或一条查询")
     if len(tables) > MAX_TABLES:
         raise CatalogError("每个抽取程序最多 50 张表")
     seen_source = set()
     seen_target = set()
     normalized = []
     for index, table in enumerate(tables, start=1):
-        schema = check_ident(table.get("source_schema") or "", "Schema")
-        source = check_ident(table.get("source_table") or "", "源表")
+        kind = table.get("source_kind") or "table"
+        if kind not in {"table", "query"}:
+            raise CatalogError("抽取来源只能是表或查询")
         target_db = check_ident(table.get("target_db") or "", "目标库")
         target_table = check_ident(table.get("target_table") or "", "目标表")
-        pair = (schema, source)
         landing = (target_db, target_table)
-        if pair in seen_source:
-            raise CatalogError(f"{schema}.{source} 在这个程序里重复了")
         if landing in seen_target:
             raise CatalogError(f"目标表 {target_db}.{target_table} 在这个程序里重复了")
-        seen_source.add(pair)
         seen_target.add(landing)
+        source_sql = None
+        if kind == "query":
+            try:
+                source_sql = check_select_sql(table.get("source_sql") or "")
+            except QueryError as exc:
+                raise CatalogError(str(exc)) from exc
+            schema = "__query__"
+            source = (table.get("source_table") or f"query_{index}").strip() or f"query_{index}"
+            try:
+                source = check_ident(source, "查询名称")
+            except ValueError:
+                source = f"query_{index}"
+            pair = (schema, source)
+        else:
+            schema = check_ident(table.get("source_schema") or "", "Schema")
+            source = check_ident(table.get("source_table") or "", "源表")
+            pair = (schema, source)
+        if pair in seen_source:
+            raise CatalogError(f"{schema}.{source} 在这个程序里重复了")
+        seen_source.add(pair)
         mode = table.get("mode") or "full"
         if mode in {"全量覆盖", "full"}:
             mode = "full"
@@ -111,7 +132,8 @@ def normalize_program(payload, names, current=None, program_count=0):
             mode = "incremental"
         else:
             raise CatalogError("装载方式只能是全量覆盖或增量合并")
-        columns = _prepare_columns(table.get("columns") or [])
+        existing = bool(table.get("landing_exists"))
+        columns = _prepare_columns(table.get("columns") or [], existing=existing)
         selected = _columns(columns)
         pk = [check_ident(item, "主键") for item in (table.get("pk_columns") or [])]
         watermark = (table.get("watermark_column") or "").strip()
@@ -126,8 +148,10 @@ def normalize_program(payload, names, current=None, program_count=0):
                 raise CatalogError(f"{source} 的主键和水位列必须参与抽取")
         normalized.append({
             "seq": index,
+            "source_kind": kind,
             "source_schema": schema,
             "source_table": source,
+            "source_sql": source_sql,
             "target_db": target_db,
             "target_table": target_table,
             "mode": mode,
@@ -180,6 +204,7 @@ def normalize_pipeline(payload, names, programs, current=None, pipeline_count=0)
                 "proc_name": None,
                 "param_mode": None,
                 "const_value": None,
+                "params": [],
                 "display_name": step.get("display_name") or "",
             })
             continue
@@ -187,20 +212,25 @@ def normalize_pipeline(payload, names, programs, current=None, pipeline_count=0)
             raise CatalogError("步骤只能是抽取程序或存储过程")
         proc_db = check_ident(step.get("proc_db") or "", "过程所在库")
         proc_name = check_ident(step.get("proc_name") or "", "存储过程")
-        param_mode = step.get("param_mode") or "none"
-        if param_mode not in {"none", "biz_date", "const"}:
-            raise CatalogError("存储过程参数只能是无参数、业务日期或常量")
-        const_value = (step.get("const_value") or "").strip()
-        if param_mode == "const" and not const_value:
-            raise CatalogError("选择传入常量时需要填写常量值")
+        try:
+            params = normalize_params(step)
+        except ParamError as exc:
+            raise CatalogError(str(exc)) from exc
+        param_mode = "params" if step.get("params") is not None else (step.get("param_mode") or "none")
+        const_value = None
+        if param_mode == "const":
+            const_value = (step.get("const_value") or "").strip()
+        elif len(params) == 1 and params[0]["kind"] == "const":
+            const_value = params[0]["value"]
         normalized.append({
             "seq": index,
             "step_type": "procedure",
             "program_id": None,
             "proc_db": proc_db,
             "proc_name": proc_name,
-            "param_mode": param_mode,
-            "const_value": const_value if param_mode == "const" else None,
+            "param_mode": param_mode if param_mode in {"none", "biz_date", "const", "params"} else "params",
+            "const_value": const_value,
+            "params": params,
             "display_name": (step.get("display_name") or proc_name).strip(),
         })
     mode = payload.get("schedule_mode") or "off"

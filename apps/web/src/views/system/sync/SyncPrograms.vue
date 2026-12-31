@@ -3,7 +3,7 @@
     <header class="sync-head">
       <div>
         <h2>抽取程序</h2>
-        <p class="sync-note">一个程序可以把多张 Oracle 表落到本地库。全量覆盖会清空并重写目标表，增量合并按主键和水位列更新。</p>
+        <p class="sync-note">一个程序可以把多张 Oracle 表或查询结果落到本地库。全量覆盖会清空并重写目标表，增量合并按主键和水位列更新。</p>
       </div>
       <button class="sync-btn primary" type="button" @click="edit(null)">新建抽取程序</button>
     </header>
@@ -51,7 +51,7 @@
     <div v-else-if="programs.length" class="sync-empty">没有符合条件的抽取程序。</div>
     <div v-else-if="!error" class="sync-empty">
       <strong>还没有抽取程序</strong>
-      <span>选择 Oracle 源表并配置落地方式，保存后可以单独运行或加入流水线。</span>
+      <span>选择 Oracle 源表或编写查询，配置落地方式后可以单独运行或加入流水线。</span>
       <button class="sync-btn primary" type="button" @click="edit(null)">新建抽取程序</button>
     </div>
   </article>
@@ -72,7 +72,7 @@
     v-if="editor"
     ref="dialog"
     :title="editor.id ? '编辑抽取程序' : '新建抽取程序'"
-    subtitle="先选择要抽取的 Oracle 表，再确认每张表的落地位置和字段。"
+    subtitle="先选择要抽取的 Oracle 表或编写查询，再确认落地位置和字段。"
     :error="editorError"
     :dirty="dirty"
     :busy="busy"
@@ -81,7 +81,7 @@
   >
     <template #steps>
       <ol class="sync-steps">
-        <li :class="{ active: step === 1, done: step > 1 }"><button type="button" @click="goStep(1)"><b>1</b>选择源表</button></li>
+        <li :class="{ active: step === 1, done: step > 1 }"><button type="button" @click="goStep(1)"><b>1</b>选择来源</button></li>
         <li :class="{ active: step === 2 }"><button type="button" :disabled="busy" @click="goStep(2)"><b>2</b>落地与字段</button></li>
       </ol>
     </template>
@@ -127,12 +127,12 @@
         </section>
 
         <section class="pick-panel">
-          <header><h3>已选源表</h3><span class="sync-note">{{ editor.tables.length }} / 50 · 按顺序抽取</span></header>
+          <header><h3>已选来源</h3><span class="sync-note">{{ editor.tables.length }} / 50 · 按顺序抽取</span></header>
           <ol class="pick-list">
-            <li v-if="!editor.tables.length" class="pick-hint">从左侧加入要落地的表。</li>
+            <li v-if="!editor.tables.length" class="pick-hint">从左侧加入要落地的表，或在下方加入查询。</li>
             <li v-for="(item, index) in editor.tables" :key="keyOf(item)" class="picked-row">
               <b class="sync-seq">{{ index + 1 }}</b>
-              <span class="sync-name"><strong class="sync-mono">{{ item.name }}</strong><small class="sync-note">{{ item.schema }} → {{ item.target_db }}.{{ item.target_table }}</small></span>
+              <span class="sync-name"><strong class="sync-mono">{{ item.kind === 'query' ? item.name : item.name }}</strong><small class="sync-note">{{ item.kind === 'query' ? '查询' : item.schema }} → {{ item.target_db }}.{{ item.target_table }}</small></span>
               <span class="sync-row-actions">
                 <button class="sync-icon" type="button" :disabled="index === 0" aria-label="上移" title="上移" @click="move(index, -1)">↑</button>
                 <button class="sync-icon" type="button" :disabled="index === editor.tables.length - 1" aria-label="下移" title="下移" @click="move(index, 1)">↓</button>
@@ -141,6 +141,12 @@
             </li>
           </ol>
         </section>
+      </div>
+      <div class="query-box">
+        <label class="sync-field"><span>或编写查询后落地</span>
+          <textarea v-model="querySql" class="sync-input sync-area" rows="4" placeholder="只允许 SELECT / WITH 查询，例如：SELECT shop_id, biz_date FROM sales WHERE biz_date >= DATE '2026-01-01'" />
+        </label>
+        <button class="sync-btn" type="button" @click="addQuery">加入这条查询</button>
       </div>
     </template>
 
@@ -154,22 +160,25 @@
           </div>
         </div>
         <button v-for="(item, index) in editor.tables" :key="keyOf(item)" class="map-nav__item" :class="{ active: index === activeIndex, invalid: issueOf(item) }" type="button" @click="selectTable(index)">
-          <strong class="sync-mono">{{ item.name }}</strong>
-          <small>{{ item.mode }} · {{ selectedCount(item) }}/{{ item.columns?.length || 0 }} 列</small>
+          <strong class="sync-mono">{{ item.kind === 'query' ? item.name : item.name }}</strong>
+          <small>{{ item.kind === 'query' ? '查询' : '表' }} · {{ item.mode }} · {{ selectedCount(item) }}/{{ item.columns?.length || 0 }} 列</small>
           <small v-if="issueOf(item)" class="is-danger">{{ issueOf(item) }}</small>
         </button>
       </aside>
 
       <section class="map-card">
         <header class="map-card__head">
-          <div><h3 class="sync-mono">{{ active.schema }}.{{ active.name }}</h3><p class="sync-note">落地到 {{ active.target_db || '?' }}.{{ active.target_table || '?' }}</p></div>
+          <div><h3 class="sync-mono">{{ active.kind === 'query' ? active.name : `${active.schema}.${active.name}` }}</h3><p class="sync-note">落地到 {{ active.target_db || '?' }}.{{ active.target_table || '?' }}{{ active.landingExists ? ' · 目标表已存在，已按同名字段匹配' : '' }}</p></div>
           <button class="sync-btn" type="button" :disabled="refreshing" @click="refreshColumns(active)">{{ refreshing ? '正在刷新…' : '刷新源字段' }}</button>
         </header>
+        <label v-if="active.kind === 'query'" class="sync-field"><span>查询语句 <i>*</i></span>
+          <textarea v-model="active.sql" class="sync-input sync-area" rows="5" />
+        </label>
         <div class="sync-fields three">
           <div class="sync-field"><span>目标库 <i>*</i></span>
-            <el-autocomplete v-model="active.target_db" :fetch-suggestions="suggestDb" placeholder="选择或输入目标库" aria-label="目标库" />
+            <el-autocomplete v-model="active.target_db" :fetch-suggestions="suggestDb" placeholder="选择或输入目标库" aria-label="目标库" @change="matchLanding(active)" @select="matchLanding(active)" />
           </div>
-          <label class="sync-field"><span>目标表名 <i>*</i></span><input v-model.trim="active.target_table" class="sync-input sync-mono" /></label>
+          <label class="sync-field"><span>目标表名 <i>*</i></span><input v-model.trim="active.target_table" class="sync-input sync-mono" @change="matchLanding(active)" /></label>
           <div class="sync-field"><span>装载方式</span>
             <div class="sync-seg fill">
               <button v-for="mode in modes" :key="mode" type="button" :class="{ active: active.mode === mode }" @click="setMode(active, mode)">{{ mode }}</button>
@@ -198,7 +207,7 @@
         </div>
         <div class="map-table-wrap">
           <table class="map-table">
-            <thead><tr><th>抽取</th><th>源字段</th><th>Oracle 类型</th><th>MySQL 类型</th></tr></thead>
+            <thead><tr><th>抽取</th><th>源字段</th><th>Oracle 类型</th><th>MySQL 类型</th><th>目标表字段</th></tr></thead>
             <tbody>
               <tr v-for="column in shownColumns" :key="column.name" :class="{ off: !column.selected }">
                 <td><input v-model="column.selected" type="checkbox" :aria-label="`抽取 ${column.name}`" :disabled="!column.supported || locked(active, column.name)" /></td>
@@ -208,15 +217,16 @@
                 </td>
                 <td class="sync-mono">{{ column.oracle_label || column.oracle_type }}</td>
                 <td>
-                  <input v-model="column.mysql_type" class="sync-input sync-mono" :class="{ invalid: badType(column) }" :disabled="!column.supported" :aria-label="`${column.name} 的 MySQL 类型`" />
-                  <small v-if="badType(column)" class="is-danger">不支持这个 MySQL 类型</small>
+                  <input v-model="column.mysql_type" class="sync-input sync-mono" :class="{ invalid: badType(column, active) }" :disabled="!column.supported || Boolean(active.landingExists)" :aria-label="`${column.name} 的 MySQL 类型`" />
+                  <small v-if="badType(column, active)" class="is-danger">不支持这个 MySQL 类型</small>
                   <small v-else-if="column.warning" class="is-warn">{{ column.warning }}</small>
                 </td>
+                <td class="sync-mono">{{ column.target_name || (active.landingExists ? '未匹配' : '新建') }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="sync-note">MySQL 类型只在目标表不存在、首次建表时生效。单行超过长度限制的字段会自动改为 TEXT。</p>
+        <p class="sync-note">目标表不存在时，按下面的 MySQL 类型建表。目标表已存在时，沿用现有字段并按同名自动匹配。未声明精度的 NUMBER 会落到 DECIMAL(38,10)，避免小数被收成整数。</p>
       </section>
     </div>
 
@@ -239,15 +249,19 @@ import { SYNC_IDENT, SYNC_MYSQL_TYPE, syncApi, syncError, syncStatusTone, yester
 import SyncDialog from './SyncDialog.vue'
 
 type Mode = '全量覆盖' | '增量合并'
+interface DraftColumn extends SyncColumn { target_name?: string }
 interface DraftTable {
+  kind: 'table' | 'query'
   schema: string
   name: string
+  sql: string
   target_db: string
   target_table: string
   mode: Mode
   pk: string[]
   watermark: string
-  columns: SyncColumn[] | null
+  columns: DraftColumn[] | null
+  landingExists?: boolean
 }
 interface Draft { id: number | null; name: string; description: string; enabled: boolean; tables: DraftTable[] }
 
@@ -275,6 +289,7 @@ const tableLoading = ref(false)
 const tableError = ref('')
 const schema = ref('')
 const tableQuery = ref('')
+const querySql = ref('')
 const databases = ref<string[]>([])
 const defaultDb = ref('sj_stg')
 const bulkDb = ref('')
@@ -325,11 +340,12 @@ function suggestDb(query: string, done: (items: Array<{ value: string }>) => voi
   const list = databases.value.filter(db => !q || db.toLowerCase().includes(q))
   done((list.length ? list : databases.value).map(value => ({ value })))
 }
-const keyOf = (item: DraftTable) => `${item.schema}.${item.name}`
+const keyOf = (item: DraftTable) => item.kind === 'query' ? `query:${item.name}` : `${item.schema}.${item.name}`
 const usable = (item: DraftTable) => (item.columns || []).filter(column => column.supported)
 const selectedCount = (item: DraftTable) => (item.columns || []).filter(column => column.selected).length
 const locked = (item: DraftTable, name: string) => item.mode === '增量合并' && (item.pk.includes(name) || name === item.watermark)
-const badType = (column: SyncColumn) => {
+const badType = (column: SyncColumn, item?: DraftTable | null) => {
+  if (item?.landingExists) return false
   const value = (column.mysql_type || '').trim().toUpperCase().replace(/\s/g, '')
   return Boolean(column.supported && value && !SYNC_MYSQL_TYPE.test(value))
 }
@@ -337,11 +353,12 @@ const isPicked = (name: string) => Boolean(editor.value?.tables.some(item => ite
 
 function issueOf(item: DraftTable) {
   if (!SYNC_IDENT.test((item.target_db || '').trim())) return '目标库名称不正确'
-  if (!SYNC_IDENT.test(item.target_table || '')) return '目标表名只能用字母、数字和下划线'
+  if (!SYNC_IDENT.test(item.target_table || '')) return '目标表名只能用中文、字母、数字和下划线'
+  if (item.kind === 'query' && !(item.sql || '').trim()) return '请填写查询语句'
   const landing = `${item.target_db}.${item.target_table}`.toLowerCase()
   if ((editor.value?.tables || []).filter(other => `${other.target_db}.${other.target_table}`.toLowerCase() === landing).length > 1) return '目标表重复'
   if (!selectedCount(item)) return '至少选择一个字段'
-  if ((item.columns || []).some(badType)) return '有字段的 MySQL 类型不正确'
+  if ((item.columns || []).some(column => badType(column, item))) return '有字段的 MySQL 类型不正确'
   if (item.mode === '增量合并' && !item.pk.length) return '请选择主键'
   if (item.mode === '增量合并' && !item.watermark) return '请选择水位列'
   return ''
@@ -353,6 +370,7 @@ async function edit(id: number | null) {
   schema.value = ''
   tables.value = []
   tableQuery.value = ''
+  querySql.value = ''
   tableError.value = ''
   activeIndex.value = 0
   columnQuery.value = ''
@@ -368,8 +386,10 @@ async function edit(id: number | null) {
         description: program.description || '',
         enabled: Boolean(program.enabled),
         tables: (program.tables || []).map(table => ({
+          kind: table.source_kind === 'query' ? 'query' : 'table',
           schema: table.source_schema,
           name: table.source_table,
+          sql: table.source_sql || '',
           target_db: table.target_db,
           target_table: table.target_table,
           mode: table.mode === 'incremental' ? '增量合并' : '全量覆盖',
@@ -435,7 +455,18 @@ async function openConnections() {
 function addTable(name: string) {
   if (!editor.value || isPicked(name)) return
   if (editor.value.tables.length >= 50) { editorError.value = '每个抽取程序最多 50 张表'; return }
-  editor.value.tables.push({ schema: schema.value, name, target_db: bulkDb.value || defaultDb.value, target_table: `stg_${name.toLowerCase()}`.slice(0, 64), mode: '全量覆盖', pk: [], watermark: '', columns: null })
+  editor.value.tables.push({ kind: 'table', schema: schema.value, name, sql: '', target_db: bulkDb.value || defaultDb.value, target_table: `stg_${name.toLowerCase()}`.slice(0, 64), mode: '全量覆盖', pk: [], watermark: '', columns: null })
+}
+function addQuery() {
+  if (!editor.value) return
+  const sql = querySql.value.trim()
+  if (!sql) { editorError.value = '请填写查询语句'; return }
+  if (editor.value.tables.length >= 50) { editorError.value = '每个抽取程序最多 50 张表'; return }
+  const index = editor.value.tables.filter(item => item.kind === 'query').length + 1
+  const name = `query_${index}`
+  editor.value.tables.push({ kind: 'query', schema: '', name, sql, target_db: bulkDb.value || defaultDb.value, target_table: `stg_${name}`, mode: '全量覆盖', pk: [], watermark: '', columns: null })
+  querySql.value = ''
+  editorError.value = ''
 }
 function togglePick(name: string) {
   if (!editor.value) return
@@ -462,17 +493,53 @@ function suggestKeys(item: DraftTable, primary: string[]) {
 }
 
 async function ensureColumns(item: DraftTable) {
-  if (item.columns) return
-  const data = await syncApi.columns(item.schema, item.name)
+  if (item.columns) {
+    await matchLanding(item)
+    return
+  }
+  const data = item.kind === 'query' ? await syncApi.queryColumns(item.sql) : await syncApi.columns(item.schema, item.name)
   item.columns = data.columns
   suggestKeys(item, data.primary_key)
+  await matchLanding(item)
+}
+
+async function matchLanding(item: DraftTable | null) {
+  if (!item || !SYNC_IDENT.test((item.target_db || '').trim()) || !SYNC_IDENT.test(item.target_table || '')) return
+  try {
+    const data = await syncApi.mysqlColumns(item.target_db.trim(), item.target_table)
+    item.landingExists = data.exists
+    if (!item.columns) return
+    if (!data.exists) {
+      for (const column of item.columns) column.target_name = ''
+      return
+    }
+    const have = new Map(data.columns.map(column => [column.name.toLowerCase(), column]))
+    for (const column of item.columns) {
+      const hit = have.get(column.name.toLowerCase())
+      column.target_name = hit?.name || ''
+      if (hit) {
+        column.selected = Boolean(column.supported)
+        if (hit.column_type) column.mysql_type = hit.column_type.toUpperCase()
+        column.warning = column.supported ? null : column.warning
+      } else if (column.supported) {
+        column.selected = false
+        column.warning = '目标表没有这个字段，已取消抽取'
+      }
+    }
+    const names = new Set(usable(item).filter(column => column.selected).map(column => column.name))
+    item.pk = item.pk.filter(name => names.has(name))
+    if (!names.has(item.watermark)) item.watermark = ''
+    if (item.mode === '增量合并') lockColumns(item)
+  } catch {
+    item.landingExists = false
+  }
 }
 
 async function refreshColumns(item: DraftTable) {
   refreshing.value = true
   editorError.value = ''
   try {
-    const data = await syncApi.columns(item.schema, item.name)
+    const data = item.kind === 'query' ? await syncApi.queryColumns(item.sql) : await syncApi.columns(item.schema, item.name)
     const old = new Map((item.columns || []).map(column => [column.name, column]))
     item.columns = data.columns.map(column => {
       const prev = old.get(column.name)
@@ -483,6 +550,7 @@ async function refreshColumns(item: DraftTable) {
     if (!names.has(item.watermark)) item.watermark = ''
     suggestKeys(item, data.primary_key)
     if (item.mode === '增量合并') lockColumns(item)
+    await matchLanding(item)
     ElMessage.success('源字段已刷新')
   } catch (err) {
     editorError.value = syncError(err, '字段没有刷新')
@@ -506,6 +574,7 @@ function selectTable(index: number) { activeIndex.value = index; columnQuery.val
 function applyDb() {
   bulkDb.value = bulkDb.value.trim()
   for (const item of editor.value?.tables || []) item.target_db = bulkDb.value
+  void Promise.all((editor.value?.tables || []).map(item => matchLanding(item)))
   ElMessage.success(`已把全部表的目标库设为 ${bulkDb.value}`)
 }
 
@@ -520,7 +589,7 @@ async function next() {
   const name = editor.value.name.trim()
   if (!name) { editorError.value = '请填写程序名称'; return }
   if (programs.value.some(item => item.name === name && item.id !== editor.value?.id)) { editorError.value = '已有同名抽取程序，换一个名称再保存'; return }
-  if (!editor.value.tables.length) { editorError.value = '至少选择一张表'; return }
+  if (!editor.value.tables.length) { editorError.value = '至少选择一张表或一条查询'; return }
   editorError.value = ''
   busy.value = true
   try {
@@ -550,7 +619,7 @@ async function save() {
       description: editor.value.description.trim(),
       enabled: editor.value.enabled,
       tables: editor.value.tables.map(item => ({
-        source_schema: item.schema,
+        source_schema: item.kind === 'query' ? '' : item.schema,
         source_table: item.name,
         target_db: item.target_db.trim(),
         target_table: item.target_table,
@@ -558,6 +627,9 @@ async function save() {
         pk_columns: item.mode === '增量合并' ? item.pk : [],
         watermark_column: item.mode === '增量合并' ? item.watermark : '',
         columns: item.columns,
+        source_kind: item.kind,
+        source_sql: item.kind === 'query' ? item.sql : '',
+        landing_exists: Boolean(item.landingExists),
       })),
     })
     ElMessage.success('抽取程序已保存')

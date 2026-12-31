@@ -115,14 +115,25 @@
               <el-autocomplete v-model="proc.db" :fetch-suggestions="suggest(databases)" placeholder="选择或输入数据库" aria-label="过程所在库" @change="loadProcedures" @select="loadProcedures" />
             </div>
             <div class="sync-field"><span>存储过程 <i>*</i></span>
-              <el-autocomplete v-model="proc.name" :fetch-suggestions="suggest(procedures)" :placeholder="procLoading ? '正在读取存储过程…' : '选择或输入存储过程名'" aria-label="存储过程" />
+              <el-autocomplete v-model="proc.name" :fetch-suggestions="suggest(procedures)" :placeholder="procLoading ? '正在读取存储过程…' : '选择或输入存储过程名'" aria-label="存储过程" @change="loadProcedureParams" @select="loadProcedureParams" />
             </div>
-            <div class="sync-field"><span>参数</span>
-              <el-select v-model="proc.param">
-                <el-option v-for="item in params" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
+            <div class="sync-field span-2"><span>参数</span>
+              <div class="param-list">
+                <div v-for="(item, index) in proc.params" :key="index" class="param-row">
+                  <span class="sync-mono">{{ item.name || `参数 ${index + 1}` }}</span>
+                  <el-select v-model="item.kind">
+                    <el-option v-for="kind in paramKinds" :key="kind.value" :label="kind.label" :value="kind.value" />
+                  </el-select>
+                  <input v-if="item.kind === 'const' || item.kind === 'expr'" v-model="item.value" class="sync-input" :placeholder="item.kind === 'expr' ? '例如 DATE_FORMAT(biz_date, \'%Y%m%d\')' : '常量值'" />
+                  <button class="sync-icon danger" type="button" aria-label="移除参数" @click="proc.params.splice(index, 1)">×</button>
+                </div>
+                <div class="sync-actions">
+                  <button class="sync-link" type="button" @click="proc.params.push({ name: '', kind: 'biz_date', value: '' })">添加参数</button>
+                  <button class="sync-link" type="button" @click="fillExpr('DATE_FORMAT(biz_date, \'%Y%m%d\')')">插入 DATE_FORMAT</button>
+                  <span class="sync-note">无参数就留空。表达式可用 biz_date、today、yesterday，以及 DATE_FORMAT、DATE_ADD、DATE_SUB、CONCAT。</span>
+                </div>
+              </div>
             </div>
-            <label v-if="proc.param === 'const'" class="sync-field"><span>常量值 <i>*</i></span><input v-model="proc.constValue" class="sync-input" /></label>
           </div>
           <p v-if="procError" class="sync-note is-warn">{{ procError }}，可以直接输入存储过程名称。</p>
           <div class="sync-actions end">
@@ -158,14 +169,19 @@
                 <button class="sync-icon danger" type="button" aria-label="移除" title="移除" @click="editor.steps.splice(index, 1)">×</button>
               </span>
             </div>
-            <div v-if="editing === item.uid" class="sync-fields flow-edit">
+            <div v-if="editing === item.uid" class="flow-edit">
               <label class="sync-field"><span>步骤名称</span><input v-model="item.name" class="sync-input" /></label>
-              <div class="sync-field"><span>参数</span>
-                <el-select v-model="item.param_mode">
-                  <el-option v-for="param in params" :key="param.value" :label="param.label" :value="param.value" />
-                </el-select>
+              <div class="param-list">
+                <div v-for="(param, pIndex) in item.params" :key="pIndex" class="param-row">
+                  <span class="sync-mono">{{ param.name || `参数 ${pIndex + 1}` }}</span>
+                  <el-select v-model="param.kind">
+                    <el-option v-for="kind in paramKinds" :key="kind.value" :label="kind.label" :value="kind.value" />
+                  </el-select>
+                  <input v-if="param.kind === 'const' || param.kind === 'expr'" v-model="param.value" class="sync-input" :placeholder="param.kind === 'expr' ? '例如 DATE_FORMAT(biz_date, \'%Y-%m-%d\')' : '常量值'" />
+                  <button class="sync-icon danger" type="button" aria-label="移除参数" @click="item.params?.splice(pIndex, 1)">×</button>
+                </div>
+                <button class="sync-link" type="button" @click="(item.params ||= []).push({ name: '', kind: 'const', value: '' })">添加参数</button>
               </div>
-              <label v-if="item.param_mode === 'const'" class="sync-field"><span>常量值 <i>*</i></span><input v-model="item.const_value" class="sync-input" /></label>
             </div>
           </li>
         </ol>
@@ -221,10 +237,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { SYNC_IDENT, syncApi, syncError, syncStatusTone, yesterday, type SyncPipeline, type SyncProgram } from '@/api/sync'
+import { SYNC_IDENT, syncApi, syncError, syncStatusTone, yesterday, type SyncPipeline, type SyncProcParam, type SyncProgram } from '@/api/sync'
 import SyncDialog from './SyncDialog.vue'
 
-interface DraftStep { uid: number; step_type: 'extract' | 'procedure'; program_id?: number; proc_db?: string; proc_name?: string; param_mode?: string; const_value?: string; name: string; tables?: number }
+interface DraftStep { uid: number; step_type: 'extract' | 'procedure'; program_id?: number; proc_db?: string; proc_name?: string; param_mode?: string; const_value?: string; params?: SyncProcParam[]; name: string; tables?: number }
 interface Draft { id: number | null; name: string; description: string; enabled: boolean; mode: string; clock: string; weekdays: number[]; hours: number; start: string; end: string; steps: DraftStep[] }
 
 const props = defineProps<{ create?: boolean }>()
@@ -252,7 +268,7 @@ const databases = ref<string[]>([])
 const procedures = ref<string[]>([])
 const procLoading = ref(false)
 const procError = ref('')
-const proc = reactive({ db: '', name: '', param: 'biz_date', constValue: '' })
+const proc = reactive({ db: '', name: '', params: [{ name: '', kind: 'biz_date', value: '' }] as SyncProcParam[] })
 let uid = 0
 let loadingDb = ''
 
@@ -263,10 +279,12 @@ const modes = [
   { key: 'weekly', label: '每周' },
   { key: 'interval', label: '按间隔' },
 ]
-const params = [
-  { value: 'biz_date', label: '传入业务日期' },
-  { value: 'none', label: '无参数' },
-  { value: 'const', label: '传入常量' },
+const paramKinds = [
+  { value: 'biz_date', label: '业务日期' },
+  { value: 'today', label: '今天' },
+  { value: 'yesterday', label: '昨天' },
+  { value: 'const', label: '常量' },
+  { value: 'expr', label: '表达式' },
 ]
 
 const visible = computed(() => {
@@ -325,8 +343,14 @@ const suggest = (list: string[]) => (query: string, done: (items: Array<{ value:
 const used = (id: number) => Boolean(editor.value?.steps.some(step => step.program_id === id))
 function metaOf(step: DraftStep) {
   if (step.step_type === 'extract') return `${step.tables || 0} 张表`
-  const label = step.param_mode === 'const' ? `常量 ${step.const_value || ''}` : params.find(item => item.value === step.param_mode)?.label
+  const params = step.params || []
+  const label = params.length ? params.map(item => paramLabel(item)).join('，') : '无参数'
   return `${step.proc_db}.${step.proc_name} · ${label}`
+}
+function paramLabel(item: SyncProcParam) {
+  if (item.kind === 'const') return item.value || '常量'
+  if (item.kind === 'expr') return item.value || '表达式'
+  return paramKinds.find(kind => kind.value === item.kind)?.label || item.kind
 }
 function stepIssue(step: DraftStep) {
   if (step.step_type === 'extract') {
@@ -335,8 +359,15 @@ function stepIssue(step: DraftStep) {
     if (!program.enabled) return '抽取程序已停用，请先启用或移除'
     return ''
   }
-  if (step.param_mode === 'const' && !(step.const_value || '').trim()) return '请填写常量值'
+  const bad = (step.params || []).find(item => (item.kind === 'const' || item.kind === 'expr') && !(item.value || '').trim())
+  if (bad) return bad.kind === 'expr' ? '请填写表达式' : '请填写常量值'
   return ''
+}
+function fillExpr(value: string) {
+  const target = proc.params.find(item => item.kind === 'expr') || proc.params[proc.params.length - 1]
+  if (!target) { proc.params.push({ name: '', kind: 'expr', value }); return }
+  target.kind = 'expr'
+  target.value = value
 }
 
 async function edit(id: number | null) {
@@ -364,7 +395,7 @@ async function edit(id: number | null) {
         end: String(schedule.end || '06:00'),
         steps: (item.steps || []).map(step => step.step_type === 'extract'
           ? { uid: ++uid, step_type: 'extract', program_id: step.program_id || undefined, name: step.program_name || '抽取程序', tables: step.table_count || 0 }
-          : { uid: ++uid, step_type: 'procedure', proc_db: step.proc_db || '', proc_name: step.proc_name || '', param_mode: step.param_mode || 'none', const_value: step.const_value || '', name: step.display_name || step.proc_name || '存储过程' }),
+          : { uid: ++uid, step_type: 'procedure', proc_db: step.proc_db || '', proc_name: step.proc_name || '', param_mode: step.param_mode || 'none', const_value: step.const_value || '', params: copyParams(step), name: step.display_name || step.proc_name || '存储过程' }),
       }
     }
     snapshot.value = JSON.stringify(editor.value)
@@ -414,15 +445,38 @@ async function loadProcedures() {
   } catch (err) { procError.value = syncError(err, '没有读到存储过程') }
   finally { if (loadingDb === db) procLoading.value = false }
 }
+async function loadProcedureParams() {
+  const db = (proc.db || '').trim()
+  const name = (proc.name || '').trim()
+  if (!SYNC_IDENT.test(db) || !SYNC_IDENT.test(name)) return
+  try {
+    const data = await syncApi.procedureParams(db, name)
+    if (proc.name.trim() !== name) return
+    if (!data.params.length) { proc.params = []; return }
+    proc.params = data.params.filter(item => (item.mode || 'IN') !== 'OUT').map(item => ({
+      name: item.name,
+      kind: 'biz_date',
+      value: '',
+      data_type: item.data_type,
+    }))
+  } catch { /* 读不到参数时仍可手工添加 */ }
+}
+function copyParams(step: { params?: SyncProcParam[]; param_mode?: string | null; const_value?: string | null }) {
+  if (step.params?.length) return step.params.map(item => ({ ...item }))
+  if (step.param_mode === 'biz_date') return [{ name: '', kind: 'biz_date' as const, value: '' }]
+  if (step.param_mode === 'const') return [{ name: '', kind: 'const' as const, value: step.const_value || '' }]
+  return []
+}
 function addProcedure() {
   const db = (proc.db || '').trim()
   const name = (proc.name || '').trim()
   if (!SYNC_IDENT.test(db)) { editorError.value = '请选择有效的过程所在库'; return }
   if (!SYNC_IDENT.test(name)) { editorError.value = '请选择或输入有效的存储过程名称'; return }
-  if (proc.param === 'const' && !proc.constValue.trim()) { editorError.value = '请填写常量值'; return }
-  if (pushStep({ step_type: 'procedure', proc_db: db, proc_name: name, param_mode: proc.param, const_value: proc.constValue.trim(), name })) {
+  const bad = proc.params.find(item => (item.kind === 'const' || item.kind === 'expr') && !(item.value || '').trim())
+  if (bad) { editorError.value = bad.kind === 'expr' ? '请填写表达式' : '请填写常量值'; return }
+  if (pushStep({ step_type: 'procedure', proc_db: db, proc_name: name, param_mode: 'params', params: proc.params.map(item => ({ ...item, value: (item.value || '').trim() })), name })) {
     proc.name = ''
-    proc.constValue = ''
+    proc.params = [{ name: '', kind: 'biz_date', value: '' }]
     adder.value = ''
   }
 }
@@ -479,7 +533,7 @@ async function save() {
       schedule: body,
       steps: draft.steps.map(step => step.step_type === 'extract'
         ? { step_type: 'extract', program_id: step.program_id }
-        : { step_type: 'procedure', proc_db: step.proc_db, proc_name: step.proc_name, param_mode: step.param_mode, const_value: step.const_value, display_name: step.name.trim() || step.proc_name }),
+        : { step_type: 'procedure', proc_db: step.proc_db, proc_name: step.proc_name, param_mode: 'params', params: step.params || [], display_name: step.name.trim() || step.proc_name }),
     })
     ElMessage.success('流水线已保存')
     editor.value = null

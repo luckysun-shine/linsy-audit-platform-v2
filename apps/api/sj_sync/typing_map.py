@@ -68,6 +68,9 @@ def map_oracle_type(data_type: str, precision=None, scale=None, length=None):
     length = int(length) if length not in (None, "") else None
 
     if kind == "NUMBER":
+        # Unconstrained NUMBER can hold decimals; keep them instead of forcing BIGINT.
+        if precision is None and scale is None:
+            return "DECIMAL(38,10)", "未声明精度的 NUMBER 按 DECIMAL(38,10) 落地", True, True
         number_scale = scale or 0
         number_precision = precision or (18 if number_scale == 0 else 38)
         if number_scale > 0:
@@ -89,12 +92,13 @@ def map_oracle_type(data_type: str, precision=None, scale=None, length=None):
         if size > 800:
             return "TEXT", "长度超过 800，改为 TEXT", True, True
         return f"VARCHAR({size})", None, True, True
-    if kind in {"CLOB", "NCLOB"}:
+    if kind in {"CLOB", "NCLOB", "LONG"}:
         return "LONGTEXT", None, True, True
     if kind == "DATE":
         return "DATETIME", None, True, True
     if kind.startswith("TIMESTAMP"):
-        return "DATETIME(6)", None, True, True
+        warning = "时区信息不会保留" if "TIME ZONE" in kind else None
+        return "DATETIME(6)", warning, True, True
     if kind == "RAW":
         size = min(length or 255, 255)
         return f"VARBINARY({size})", None, True, True

@@ -47,17 +47,60 @@ class MySQLTarget:
                 return [row[0] for row in cursor.fetchall()]
 
     def column_names(self, database, table):
+        columns = self.table_columns(database, table)
+        if columns is None:
+            return None
+        return [item["name"] for item in columns]
+
+    def table_columns(self, database, table):
         check_ident(database, "库")
         check_ident(table, "表")
+        exists_sql = """
+            SELECT 1 FROM information_schema.tables
+            WHERE table_schema=%s AND table_name=%s LIMIT 1
+        """
         sql = """
-            SELECT column_name FROM information_schema.columns
+            SELECT column_name, column_type, data_type, is_nullable, column_key
+            FROM information_schema.columns
             WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position
         """
         with self.connect() as connection:
             with connection.cursor() as cursor:
+                cursor.execute(exists_sql, (database, table))
+                if not cursor.fetchone():
+                    return None
                 cursor.execute(sql, (database, table))
-                rows = [row[0] for row in cursor.fetchall()]
-        return rows or None
+                return [{
+                    "name": row[0],
+                    "column_type": row[1],
+                    "data_type": row[2],
+                    "nullable": row[3] == "YES",
+                    "column_key": row[4],
+                } for row in cursor.fetchall()]
+
+    def procedure_params(self, database, name):
+        check_ident(database, "库")
+        check_ident(name, "存储过程")
+        sql = """
+            SELECT parameter_name, data_type, parameter_mode, ordinal_position
+            FROM information_schema.parameters
+            WHERE specific_schema=%s AND specific_name=%s AND routine_type='PROCEDURE'
+            ORDER BY ordinal_position
+        """
+        with self.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(sql, (database, name))
+                rows = []
+                for param_name, data_type, mode, position in cursor.fetchall():
+                    if not position:
+                        continue
+                    rows.append({
+                        "name": param_name or f"arg{position}",
+                        "data_type": data_type,
+                        "mode": mode or "IN",
+                        "position": position,
+                    })
+                return rows
 
     def create_table(self, database, table, columns, primary_key):
         for name, mysql_type in columns:

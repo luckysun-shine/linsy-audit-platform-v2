@@ -33,14 +33,33 @@ export interface SyncColumn {
 }
 
 export interface SyncTable {
+  source_kind?: 'table' | 'query'
   source_schema: string
   source_table: string
+  source_sql?: string | null
   target_db: string
   target_table: string
   mode: string
   pk_columns: string[]
   watermark_column?: string | null
   columns: SyncColumn[]
+  landing_exists?: boolean
+}
+
+export interface SyncMysqlColumn {
+  name: string
+  column_type: string
+  data_type?: string
+  nullable?: boolean
+  column_key?: string
+}
+
+export interface SyncProcParam {
+  name?: string
+  kind: 'biz_date' | 'today' | 'yesterday' | 'const' | 'expr'
+  value?: string
+  data_type?: string
+  mode?: string
 }
 
 export interface SyncProgram {
@@ -65,6 +84,7 @@ export interface SyncStep {
   proc_name?: string | null
   param_mode?: string | null
   const_value?: string | null
+  params?: SyncProcParam[]
   display_name?: string
 }
 
@@ -107,6 +127,7 @@ export interface SyncRun {
   ended_at?: string
   cancel_requested?: number
   steps?: SyncRunStep[]
+  progress?: { percent: number; finished_steps: number; total_steps: number; message?: string; current_step?: string | null }
 }
 
 export interface SyncOverview {
@@ -170,6 +191,8 @@ export const syncApi = {
     return { tables: data.tables.map(item => typeof item === 'string' ? item : item.name) }
   },
   columns: (schema: string, table: string) => request<{ primary_key: string[]; columns: SyncColumn[] }>(`/api/oracle/columns?schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}`),
+  queryColumns: (sql: string) => request<{ primary_key: string[]; columns: SyncColumn[] }>('/api/oracle/query-columns', { method: 'POST', body: JSON.stringify({ sql }) }),
+  mysqlColumns: (database: string, table: string) => request<{ exists: boolean; columns: SyncMysqlColumn[] }>(`/api/mysql/columns?database=${encodeURIComponent(database)}&table=${encodeURIComponent(table)}`),
   pipelines: () => request<{ pipelines: SyncPipeline[] }>('/api/pipelines'),
   pipeline: (id: number) => request<SyncPipeline>(`/api/pipelines/${id}`),
   savePipeline: (id: number | null, body: Record<string, unknown>) => request<{ id: number }>(id ? `/api/pipelines/${id}` : '/api/pipelines', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) }),
@@ -178,6 +201,7 @@ export const syncApi = {
   deletePipeline: (id: number) => request(`/api/pipelines/${id}`, { method: 'DELETE' }),
   runPipeline: (id: number, bizDate: string) => request<{ id: number }>(`/api/pipelines/${id}/run`, { method: 'POST', body: JSON.stringify({ biz_date: bizDate }) }),
   procedures: (database: string) => request<{ procedures: string[] }>(`/api/mysql/procedures?database=${encodeURIComponent(database)}`),
+  procedureParams: (database: string, name: string) => request<{ params: Array<{ name: string; data_type?: string; mode?: string; position?: number }> }>(`/api/mysql/procedure-params?database=${encodeURIComponent(database)}&name=${encodeURIComponent(name)}`),
   runs: (status = 'all', trigger = 'all', q = '') => request<{ runs: SyncRun[] }>(`/api/runs?status=${encodeURIComponent(status)}&trigger=${encodeURIComponent(trigger)}&q=${encodeURIComponent(q)}`),
   run: (id: number) => request<SyncRun>(`/api/runs/${id}`),
   cancelRun: (id: number) => request(`/api/runs/${id}/cancel`, { method: 'POST', body: '{}' }),
@@ -203,7 +227,7 @@ export function syncError(err: unknown, fallback: string) {
   return err instanceof Error && err.message ? err.message : fallback
 }
 
-export const SYNC_IDENT = /^[A-Za-z][A-Za-z0-9_$#]{0,127}$/
+export const SYNC_IDENT = /^[\p{L}_][\p{L}\p{N}_$#]{0,127}$/u
 export const SYNC_MYSQL_TYPE = /^(BIGINT|DOUBLE|TEXT|LONGTEXT|DATETIME|DATETIME\(6\)|VARCHAR\(\d{1,4}\)|VARBINARY\(\d{1,3}\)|DECIMAL\(\d{1,2},\d{1,2}\))$/
 
 export function yesterday() {

@@ -39,7 +39,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS program_table (
               id INTEGER PRIMARY KEY, program_id INTEGER, seq INTEGER, source_schema TEXT,
               source_table TEXT, target_db TEXT, target_table TEXT, mode TEXT,
-              pk_columns TEXT, watermark_column TEXT, columns_json TEXT
+              pk_columns TEXT, watermark_column TEXT, columns_json TEXT,
+              source_kind TEXT, source_sql TEXT
             );
             CREATE TABLE IF NOT EXISTS watermark (
               program_id INTEGER, source_schema TEXT, source_table TEXT, value TEXT,
@@ -54,7 +55,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS pipeline_step (
               id INTEGER PRIMARY KEY, pipeline_id INTEGER, seq INTEGER, step_type TEXT,
               program_id INTEGER, proc_db TEXT, proc_name TEXT, param_mode TEXT,
-              const_value TEXT, display_name TEXT
+              const_value TEXT, display_name TEXT, params_json TEXT
             );
             CREATE TABLE IF NOT EXISTS run (
               id INTEGER PRIMARY KEY, source_type TEXT, source_id INTEGER, name_snapshot TEXT,
@@ -73,6 +74,14 @@ class Store:
         columns = {row[1] for row in self.conn.execute("PRAGMA table_info(connection)")}
         if "client_lib" not in columns:
             self.conn.execute("ALTER TABLE connection ADD COLUMN client_lib TEXT")
+        table_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(program_table)")}
+        if "source_kind" not in table_columns:
+            self.conn.execute("ALTER TABLE program_table ADD COLUMN source_kind TEXT")
+        if "source_sql" not in table_columns:
+            self.conn.execute("ALTER TABLE program_table ADD COLUMN source_sql TEXT")
+        step_columns = {row[1] for row in self.conn.execute("PRAGMA table_info(pipeline_step)")}
+        if "params_json" not in step_columns:
+            self.conn.execute("ALTER TABLE pipeline_step ADD COLUMN params_json TEXT")
         self.conn.commit()
 
     def _write(self, fn):
@@ -200,13 +209,14 @@ class Store:
                     """
                     INSERT INTO program_table
                       (program_id, seq, source_schema, source_table, target_db, target_table,
-                       mode, pk_columns, watermark_column, columns_json)
-                    VALUES (?,?,?,?,?,?,?,?,?,?)
+                       mode, pk_columns, watermark_column, columns_json, source_kind, source_sql)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         target, table["seq"], table["source_schema"], table["source_table"],
                         table["target_db"], table["target_table"], table["mode"],
                         dumps(table["pk_columns"]), table["watermark_column"], dumps(table["columns"]),
+                        table.get("source_kind") or "table", table.get("source_sql"),
                     ),
                 )
             return target
@@ -246,6 +256,7 @@ class Store:
                 row = dict(table)
                 row["pk_columns"] = loads(row.pop("pk_columns"), [])
                 row["columns"] = loads(row.pop("columns_json"), [])
+                row["source_kind"] = row.get("source_kind") or "table"
                 item["tables"].append(row)
             return item
         return self._read(run)
@@ -307,10 +318,10 @@ class Store:
                 self.conn.execute(
                     """
                     INSERT INTO pipeline_step
-                      (pipeline_id, seq, step_type, program_id, proc_db, proc_name, param_mode, const_value, display_name)
-                    VALUES (?,?,?,?,?,?,?,?,?)
+                      (pipeline_id, seq, step_type, program_id, proc_db, proc_name, param_mode, const_value, display_name, params_json)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)
                     """,
-                    (target, step["seq"], step["step_type"], step["program_id"], step["proc_db"], step["proc_name"], step["param_mode"], step["const_value"], step["display_name"]),
+                    (target, step["seq"], step["step_type"], step["program_id"], step["proc_db"], step["proc_name"], step["param_mode"], step["const_value"], step["display_name"], dumps(step.get("params") or [])),
                 )
             return target
         return self._write(run)
@@ -327,6 +338,9 @@ class Store:
             item["steps"] = []
             for step in self.conn.execute("SELECT * FROM pipeline_step WHERE pipeline_id=? ORDER BY seq", (pipeline_id,)):
                 row = dict(step)
+                row["params"] = loads(row.pop("params_json", None), None)
+                if row["params"] is None:
+                    row["params"] = _legacy_params(row)
                 if row["program_id"]:
                     program = self.conn.execute("SELECT name FROM program WHERE id=?", (row["program_id"],)).fetchone()
                     row["program_name"] = program["name"] if program else "已删除的抽取程序"
@@ -457,6 +471,7 @@ class Store:
                 row = dict(step)
                 row["detail"] = loads(row.pop("detail_json"), None)
                 data["steps"].append(row)
+            data["progress"] = _progress(data)
             return data
         return self._read(run)
 
@@ -568,6 +583,60 @@ class Store:
                     (key, str(int(value))),
                 )
         self._write(run)
+
+
+def _legacy_params(step):
+    mode = step.get("param_mode") or "none"
+    if mode == "biz_date":
+        return [{"name": "", "kind": "biz_date", "value": ""}]
+    if mode == "const":
+        return [{"name": "", "kind": "const", "value": step.get("const_value") or ""}]
+    return []
+
+
+def _progress(run):
+    steps = run.get("steps") or []
+    total = len(steps) or 1
+    done_status = {"成功", "失败", "已取消", "沿用上次成功", "跳过"}
+    finished = 0
+    current = None
+    message = ""
+    for step in steps:
+        status = step.get("status")
+        if status in done_status:
+            finished += 1
+            continue
+        if status == "执行中":
+            current = step
+            tables = (step.get("detail") or {}).get("tables") or []
+            if tables:
+                done_tables = sum(1 for item in tables if item.get("status") in {"成功", "失败", "已取消"})
+                active = next((item for item in tables if item.get("status") == "执行中"), None)
+                finished += done_tables / max(len(tables), 1)
+                if active:
+                    message = f"正在处理 {active.get('source') or step.get('name_snapshot')}，已读取 {active.get('read') or 0} 行，写入 {active.get('written') or 0} 行"
+                else:
+                    message = f"正在执行 {step.get('name_snapshot')}"
+            elif step.get("step_type") == "procedure":
+                message = f"正在调用存储过程 {step.get('name_snapshot')}"
+            else:
+                message = f"正在执行 {step.get('name_snapshot')}"
+            break
+        if status in {"排队中", "未执行"} and run.get("status") in {"排队中", "执行中"}:
+            message = "排队等待执行" if run.get("status") == "排队中" else f"等待执行 {step.get('name_snapshot')}"
+            break
+    percent = 100 if run.get("status") in {"成功", "失败", "已取消", "未执行", "跳过"} and run.get("status") != "排队中" else int(min(99 if run.get("status") in {"排队中", "执行中"} else 100, round(finished / total * 100)))
+    if run.get("status") == "成功":
+        percent = 100
+        message = message or "全部步骤已完成"
+    elif run.get("status") == "失败":
+        message = run.get("error") or message or "执行失败"
+    elif run.get("status") == "已取消":
+        message = "使用人取消了运行"
+    elif run.get("status") == "排队中":
+        percent = 0
+        message = "排队等待执行"
+    return {"percent": percent, "finished_steps": sum(1 for step in steps if step.get("status") in done_status), "total_steps": len(steps), "message": message, "current_step": (current or {}).get("name_snapshot")}
 
 
 def _duration(started, ended):

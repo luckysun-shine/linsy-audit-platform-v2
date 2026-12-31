@@ -15,6 +15,7 @@ from sj_sync.engine import Engine, default_biz_date
 from sj_sync.mysql_tgt import MySQLTarget
 from sj_sync.jdbc_runtime import runtime_status
 from sj_sync.oracle_src import OracleSource
+from sj_sync.query_sql import QueryError
 from sj_sync.scheduler import Scheduler
 from sj_sync.security import public_error
 from sj_sync.store import Store
@@ -303,6 +304,17 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         except Exception as exc:
             raise HTTPException(400, public_error(exc, _password("oracle"))) from exc
 
+    @app.post("/api/oracle/query-columns")
+    async def oracle_query_columns(request: Request):
+        _need_oracle()
+        body = await request.json()
+        try:
+            return await run_in_threadpool(source_factory().query_columns, body.get("sql") or "")
+        except QueryError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(400, public_error(exc, _password("oracle"))) from exc
+
     @app.get("/api/mysql/databases")
     def mysql_databases():
         try:
@@ -314,6 +326,21 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
     def mysql_procedures(database: str):
         try:
             return {"procedures": target_factory().procedures(database)}
+        except Exception as exc:
+            raise HTTPException(400, public_error(exc, _password("mysql"))) from exc
+
+    @app.get("/api/mysql/procedure-params")
+    def mysql_procedure_params(database: str, name: str):
+        try:
+            return {"params": target_factory().procedure_params(database, name)}
+        except Exception as exc:
+            raise HTTPException(400, public_error(exc, _password("mysql"))) from exc
+
+    @app.get("/api/mysql/columns")
+    def mysql_columns(database: str, table: str):
+        try:
+            columns = target_factory().table_columns(database, table)
+            return {"exists": columns is not None, "columns": columns or []}
         except Exception as exc:
             raise HTTPException(400, public_error(exc, _password("mysql"))) from exc
 
@@ -338,6 +365,8 @@ def create_app(data_dir: Path, start_scheduler: bool = True) -> FastAPI:
         while name in names:
             name += "2"
         payload = {"name": name, "description": program["description"], "enabled": True, "tables": program["tables"]}
+        for table in payload["tables"]:
+            table["landing_exists"] = False
         return {"id": _save_program(None, payload)}
 
     @app.post("/api/programs/{program_id}/enabled")

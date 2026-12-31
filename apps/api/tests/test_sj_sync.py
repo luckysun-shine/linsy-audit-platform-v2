@@ -7,6 +7,10 @@ from sj_sync import jdbc_runtime  # noqa: E402
 from sj_sync.engine import Engine  # noqa: E402
 from sj_sync.schedule import latest_due  # noqa: E402
 from sj_sync.store import Store  # noqa: E402
+from sj_sync.catalog import normalize_pipeline, normalize_program  # noqa: E402
+from sj_sync.identifiers import check_ident  # noqa: E402
+from sj_sync.params import eval_expr, resolve_params  # noqa: E402
+from sj_sync.query_sql import check_select_sql  # noqa: E402
 from sj_sync.typing_map import map_oracle_type  # noqa: E402
 
 
@@ -48,6 +52,72 @@ def test_long_running_schedule_keeps_firing():
 
 def test_decimal_scale_never_exceeds_precision():
     assert map_oracle_type("NUMBER", 2, 4)[0] == "DECIMAL(4,4)"
+
+
+def test_unconstrained_number_keeps_decimals():
+    mysql_type, warning, supported, selected = map_oracle_type("NUMBER")
+    assert mysql_type == "DECIMAL(38,10)"
+    assert supported and selected
+    assert "DECIMAL" in (warning or "")
+
+
+def test_chinese_identifiers_are_accepted():
+    assert check_ident("审计库", "库") == "审计库"
+    assert check_ident("生成日报", "存储过程") == "生成日报"
+
+
+def test_procedure_expression_formats_biz_date():
+    assert eval_expr("DATE_FORMAT(biz_date, '%Y%m%d')", "2026-12-30") == "20261230"
+    assert resolve_params([
+        {"kind": "expr", "value": "DATE_FORMAT(biz_date, '%Y-%m-%d')"},
+        {"kind": "const", "value": "SHOP"},
+    ], "2026-12-30") == ["2026-12-30", "SHOP"]
+
+
+def test_query_sql_only_allows_select():
+    assert check_select_sql("SELECT id FROM t") == "SELECT id FROM t"
+    try:
+        check_select_sql("DELETE FROM t")
+        raise AssertionError("should reject write sql")
+    except ValueError:
+        pass
+
+
+def test_pipeline_accepts_chinese_procedure_and_params():
+    data = normalize_pipeline({
+        "name": "日报",
+        "enabled": True,
+        "schedule_mode": "off",
+        "steps": [{
+            "step_type": "procedure",
+            "proc_db": "审计库",
+            "proc_name": "生成日报",
+            "params": [
+                {"kind": "expr", "value": "DATE_FORMAT(biz_date, '%Y%m%d')"},
+                {"kind": "const", "value": "1"},
+            ],
+        }],
+    }, set(), [])
+    assert data["steps"][0]["proc_db"] == "审计库"
+    assert data["steps"][0]["params"][1]["value"] == "1"
+
+
+def test_program_accepts_query_source():
+    data = normalize_program({
+        "name": "查询落地",
+        "enabled": True,
+        "tables": [{
+            "source_kind": "query",
+            "source_table": "query_1",
+            "source_sql": "SELECT id, amt FROM sales",
+            "target_db": "sj_stg",
+            "target_table": "stg_sales",
+            "mode": "full",
+            "columns": [{"name": "id", "oracle_type": "NUMBER", "precision": 10, "scale": 0, "mysql_type": "BIGINT", "selected": True}],
+        }],
+    }, set())
+    assert data["tables"][0]["source_kind"] == "query"
+    assert data["tables"][0]["source_schema"] == "__query__"
 
 
 def _engine(tmp_path, fetch):

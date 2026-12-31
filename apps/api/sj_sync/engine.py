@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sj_sync.catalog import loads
+from sj_sync.params import resolve_params
 from sj_sync.security import public_error
 from sj_sync.typing_map import clean_mysql_type, fit_mysql_types, map_oracle_type
 
@@ -107,23 +108,32 @@ class Engine:
         spec = next((item for item in (pipeline or {}).get("steps", []) if item["seq"] == step["seq"]), None)
         if not spec or spec["step_type"] != "procedure":
             raise RuntimeError("流水线步骤已被修改或删除")
-        args = None
-        if spec["param_mode"] == "biz_date":
-            args = [run["biz_date"]]
-        elif spec["param_mode"] == "const":
-            args = [spec["const_value"]]
-        target.call_procedure(spec["proc_db"], spec["proc_name"], args, settings["proc_timeout"] * 60)
+        params = spec.get("params")
+        if params is None:
+            params = []
+            if spec.get("param_mode") == "biz_date":
+                params = [{"kind": "biz_date"}]
+            elif spec.get("param_mode") == "const":
+                params = [{"kind": "const", "value": spec.get("const_value")}]
+        args = resolve_params(params, run["biz_date"])
+        target.call_procedure(spec["proc_db"], spec["proc_name"], args or None, settings["proc_timeout"] * 60)
         return {"db": spec["proc_db"], "procedure": spec["proc_name"], "args": args or []}
 
     def _extract_program(self, run_id, seq, program, source, target, settings):
         tables = []
         for table in program["tables"]:
             self._raise_if_cancelled(run_id)
-            detail = {"source": f"{table['source_schema']}.{table['source_table']}", "target": f"{table['target_db']}.{table['target_table']}", "mode": "增量" if table["mode"] == "incremental" else "全量", "status": "执行中", "read": 0, "written": 0}
+            source_label = table["source_table"] if table.get("source_kind") == "query" else f"{table['source_schema']}.{table['source_table']}"
+            detail = {"source": source_label, "target": f"{table['target_db']}.{table['target_table']}", "mode": "增量" if table["mode"] == "incremental" else "全量", "status": "执行中", "read": 0, "written": 0}
             tables.append(detail)
             self.store.update_step_detail(run_id, seq, {"tables": tables})
             try:
-                read_count, written, wm_from, wm_to = self._sync_table(run_id, program["id"], table, source, target, settings)
+                def report(read_now, written_now):
+                    detail["read"] = read_now
+                    detail["written"] = written_now
+                    self.store.update_step_detail(run_id, seq, {"tables": tables})
+
+                read_count, written, wm_from, wm_to = self._sync_table(run_id, program["id"], table, source, target, settings, report)
             except Cancelled:
                 detail["status"] = "已取消"
                 self.store.update_step_detail(run_id, seq, {"tables": tables})
@@ -136,7 +146,7 @@ class Engine:
             self.store.update_step_detail(run_id, seq, {"tables": tables})
         return {"tables": tables}
 
-    def _sync_table(self, run_id, program_id, table, source, target, settings):
+    def _sync_table(self, run_id, program_id, table, source, target, settings, report=None):
         selected = [column for column in table["columns"] if column.get("selected")]
         names = [column["name"] for column in selected]
         ddl = _ddl_columns(selected)
@@ -158,10 +168,16 @@ class Engine:
         written = 0
         max_mark = None
         mark_type = None
-        batches = iter(source.fetch(
-            table["source_schema"], table["source_table"], names,
-            wm_column if watermark else None, watermark, wm_meta, settings["batch_size"],
-        ))
+        if table.get("source_kind") == "query":
+            batches = iter(source.fetch_sql(
+                table.get("source_sql") or "", selected,
+                wm_column if watermark else None, watermark, wm_meta, settings["batch_size"],
+            ))
+        else:
+            batches = iter(source.fetch(
+                table["source_schema"], table["source_table"], names,
+                wm_column if watermark else None, watermark, wm_meta, settings["batch_size"],
+            ))
         try:
             # Read the first batch before clearing the target so a failed source keeps old data.
             first = next(batches, None)
@@ -186,6 +202,8 @@ class Engine:
                 else:
                     target.insert(table["target_db"], table["target_table"], names, batch)
                 written += len(batch)
+                if report:
+                    report(read_count, written)
                 batch = next(batches, None)
         finally:
             close = getattr(batches, "close", None)

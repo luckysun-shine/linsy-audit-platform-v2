@@ -62,6 +62,12 @@
           <div><dt>开始时间</dt><dd>{{ syncTime(current.started_at || current.created_at) }}</dd></div>
           <div><dt>耗时</dt><dd>{{ active ? '进行中' : current.duration || '—' }}</dd></div>
         </dl>
+        <div v-if="current.progress" class="run-progress">
+          <div class="run-progress__bar" role="progressbar" :aria-valuenow="current.progress.percent" aria-valuemin="0" aria-valuemax="100">
+            <i :style="{ width: `${current.progress.percent}%` }" />
+          </div>
+          <p class="sync-note">{{ current.progress.percent }}% · {{ current.progress.message || (active ? '正在按步骤顺序执行' : current.status) }}</p>
+        </div>
         <p v-if="current.error" class="sync-alert" :class="current.status === '失败' ? 'is-danger' : 'is-warn'">{{ current.error }}</p>
         <p v-else-if="active" class="sync-note">正在按步骤顺序执行，页面会自动刷新。</p>
       </section>
@@ -123,7 +129,7 @@ const canResume = computed(() => current.value?.status === '失败' && current.v
 
 function schedule(fn: () => void) {
   window.clearTimeout(timer)
-  if (alive) timer = window.setTimeout(fn, 3000)
+  if (alive) timer = window.setTimeout(fn, 1000)
 }
 
 async function load(silent = false) {
