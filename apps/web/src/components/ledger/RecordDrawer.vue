@@ -2,7 +2,7 @@
   <Teleport to="body">
     <Transition name="drawer">
       <div v-if="open" class="drawer-layer">
-        <div class="drawer-mask" aria-hidden="true" @click="$emit('close')"></div>
+        <div class="drawer-mask" aria-hidden="true" @click="requestClose"></div>
         <aside
           class="record-drawer"
           role="dialog"
@@ -19,7 +19,7 @@
               class="close-btn"
               type="button"
               aria-label="关闭抽屉"
-              @click="$emit('close')"
+              @click="requestClose"
             >
               <el-icon><Close /></el-icon>
             </button>
@@ -133,17 +133,18 @@
               </template>
             </span>
             <div class="footer-actions">
-              <button class="btn-cancel" type="button" @click="$emit('close')">取消</button>
+              <button class="btn-cancel" type="button" :disabled="saving" @click="requestClose">取消</button>
               <button
                 v-if="showDraft"
                 class="btn-draft"
                 type="button"
+                :disabled="saving"
                 @click="save('draft')"
               >
-                保存草稿
+                {{ saving ? '正在保存…' : '保存草稿' }}
               </button>
-              <button class="btn-submit" type="button" @click="save('submit')">
-                {{ submitText }}
+              <button class="btn-submit" type="button" :disabled="saving" @click="save('submit')">
+                {{ saving ? '正在保存…' : submitText }}
               </button>
             </div>
           </footer>
@@ -156,6 +157,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Close, InfoFilled } from '@element-plus/icons-vue'
+import { confirmAction } from '@/utils/feedback'
 import type { LedgerOption, LedgerRow } from '@/types/ledger'
 
 export interface DrawerField {
@@ -180,6 +182,7 @@ const props = withDefaults(
     record?: LedgerRow | null
     submitText?: string
     showDraft?: boolean
+    saving?: boolean
   }>(),
   {
     eyebrow: 'LEDGER RECORD',
@@ -187,6 +190,7 @@ const props = withDefaults(
     record: null,
     submitText: '保存记录',
     showDraft: true,
+    saving: false,
   },
 )
 
@@ -251,6 +255,7 @@ async function validateBeforeSubmit() {
 }
 
 async function save(mode: 'draft' | 'submit') {
+  if (props.saving) return
   if (mode === 'submit') {
     const ok = await validateBeforeSubmit()
     if (!ok) return
@@ -258,9 +263,15 @@ async function save(mode: 'draft' | 'submit') {
   emit('save', { ...draft, id: props.record?.id, version: props.record?.version }, mode)
 }
 
+async function requestClose() {
+  if (props.saving) return
+  if (isDirty.value && !await confirmAction({ title: '放弃未保存的修改', message: '当前修改还没有保存，关闭后将丢失。', confirmText: '放弃修改', cancelText: '继续编辑' })) return
+  emit('close')
+}
+
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && props.open) {
-    emit('close')
+    void requestClose()
   }
 }
 
@@ -330,7 +341,7 @@ onBeforeUnmount(() => {
 .head-eyebrow {
   display: inline-block;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -468,7 +479,7 @@ onBeforeUnmount(() => {
   padding: 1px 6px;
   border-radius: 5px;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: var(--weight-regular);
   background: var(--color-surface-muted);
@@ -587,7 +598,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-border-strong);
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   background: var(--color-surface-soft);
 }
 

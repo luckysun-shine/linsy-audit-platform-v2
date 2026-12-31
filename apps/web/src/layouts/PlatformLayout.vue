@@ -220,7 +220,7 @@
               @click="togglePanel('todo')"
             >
               <el-icon :size="17"><Bell /></el-icon>
-              <i v-if="inboxUnread > 0" class="badge-dot">{{ inboxUnread > 99 ? '99+' : inboxUnread }}</i>
+              <i v-if="todoUnread > 0" class="badge-dot">{{ todoUnread > 99 ? '99+' : todoUnread }}</i>
             </button>
             <button
               type="button"
@@ -231,7 +231,7 @@
               @click="togglePanel('message')"
             >
               <el-icon :size="17"><ChatDotRound /></el-icon>
-              <i v-if="inboxUnread > 0" class="badge-dot">{{ inboxUnread > 99 ? '99+' : inboxUnread }}</i>
+              <i v-if="messageUnread > 0" class="badge-dot">{{ messageUnread > 99 ? '99+' : messageUnread }}</i>
             </button>
             <button
               type="button"
@@ -256,9 +256,14 @@
               </header>
 
               <div v-if="panel === 'todo'" class="panel-body">
-                <div v-if="inboxItems.length" class="inbox-list">
+                <div class="panel-toolbar">
+                  <span>{{ todoItems.length }} 条待办</span>
+                  <button v-if="todoUnread" type="button" @click="markPanelRead(todoItems)">全部已读</button>
+                </div>
+                <p v-if="inboxError" class="panel-empty-hint">{{ inboxError }} <button type="button" @click="loadInbox">重试</button></p>
+                <div v-else-if="todoItems.length" class="inbox-list">
                   <button
-                    v-for="item in inboxItems"
+                    v-for="item in todoItems"
                     :key="item.key"
                     type="button"
                     :class="{ unread: !item.read }"
@@ -268,7 +273,7 @@
                     <small>{{ item.detail }}</small>
                   </button>
                 </div>
-                <p v-else class="panel-empty-hint">暂无系统推送的新待办，可通过下方快捷入口进入高频工作台：</p>
+                <p v-else class="panel-empty-hint">暂无需要处理的待办，可通过下方快捷入口进入高频工作台：</p>
                 <div class="panel-links">
                   <button v-for="item in quickLinks" :key="item.path" type="button" @click="go(item.path)">
                     <span>{{ item.label }}</span>
@@ -278,9 +283,14 @@
               </div>
 
               <div v-else-if="panel === 'message'" class="panel-body">
-                <div v-if="inboxItems.length" class="inbox-list">
+                <div class="panel-toolbar">
+                  <span>{{ messageItems.length }} 条消息</span>
+                  <button v-if="messageUnread" type="button" @click="markPanelRead(messageItems)">全部已读</button>
+                </div>
+                <p v-if="inboxError" class="panel-empty-hint">{{ inboxError }} <button type="button" @click="loadInbox">重试</button></p>
+                <div v-else-if="messageItems.length" class="inbox-list">
                   <button
-                    v-for="item in inboxItems.slice(0, 8)"
+                    v-for="item in messageItems"
                     :key="`msg-${item.key}`"
                     type="button"
                     :class="{ unread: !item.read }"
@@ -290,7 +300,7 @@
                     <small>{{ item.detail }}</small>
                   </button>
                 </div>
-                <p v-else class="panel-empty-hint">当前没有未读消息。系统审批、整改逾期与同步提醒将在此汇总展示。</p>
+                <p v-else class="panel-empty-hint">当前没有周报风险或模型运行提醒。</p>
                 <div class="panel-links">
                   <button type="button" @click="openCommandFromPanel">
                     <span>打开全局检索（{{ shortcutLabel }}）</span>
@@ -388,7 +398,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown, ArrowRight, Bell, Briefcase, ChatDotRound, Close, Collection, Connection, Cpu, DataAnalysis, Document,
   DocumentChecked, Expand, Files, Fold, FolderOpened, FolderRemove, Grid, HomeFilled, Menu, Odometer, Operation,
-  QuestionFilled, Reading, Search, Setting, SwitchButton, Tools, TrendCharts, User, UserFilled, Warning, Guide
+  QuestionFilled, Reading, Search, Setting, SwitchButton, Tools, TrendCharts, User, Warning, Guide
 } from '@element-plus/icons-vue'
 import CommandPalette, { type PaletteItem, type RecentVisit } from '@/components/common/CommandPalette.vue'
 import { inboxRepository, type InboxItem } from '@/api/inbox'
@@ -410,15 +420,20 @@ const narrowCollapsed = ref(true)
 const commandOpen = ref(false)
 const panel = ref<'' | 'todo' | 'message' | 'settings'>('')
 const inboxItems = ref<InboxItem[]>([])
-const inboxUnread = ref(0)
+const inboxError = ref('')
+const TODO_CATEGORIES = new Set(['clue', 'rectification', 'plan'])
+const todoItems = computed(() => inboxItems.value.filter(item => TODO_CATEGORIES.has(item.category)))
+const messageItems = computed(() => inboxItems.value.filter(item => !TODO_CATEGORIES.has(item.category)))
+const todoUnread = computed(() => todoItems.value.filter(item => !item.read).length)
+const messageUnread = computed(() => messageItems.value.filter(item => !item.read).length)
 async function loadInbox() {
+  inboxError.value = ''
   try {
     const response = await inboxRepository.list()
     inboxItems.value = response.data.items || []
-    inboxUnread.value = response.data.unreadCount || 0
   } catch {
     inboxItems.value = []
-    inboxUnread.value = 0
+    inboxError.value = '待办和消息暂时无法加载。'
   }
 }
 async function openInboxItem(item: InboxItem) {
@@ -426,9 +441,14 @@ async function openInboxItem(item: InboxItem) {
     if (!item.read) await inboxRepository.markRead(item.key)
   } catch { /* ignore */ }
   item.read = true
-  inboxUnread.value = inboxItems.value.filter(row => !row.read).length
   panel.value = ''
   go(item.path)
+}
+async function markPanelRead(items: InboxItem[]) {
+  for (const item of items.filter(row => !row.read)) {
+    try { await inboxRepository.markRead(item.key) } catch { /* ignore */ }
+    item.read = true
+  }
 }
 const helpOpen = ref(false)
 const actionsRef = ref<HTMLElement | null>(null)
@@ -479,7 +499,7 @@ const allMenuGroups: MenuGroup[] = [
     ],
   },
   {
-    label: '模型列表', role: '管理者 / 管理员', icon: Cpu, items: [
+    label: '模型与数据', role: '管理者 / 管理员', icon: Cpu, items: [
       { label: '项目台账', icon: TrendCharts, path: '/models/projects', permission: 'models:project:read', keywords: '模型 SQL 运行' },
       { label: '数据需求台账', icon: Document, path: '/models/data-requirements', permission: 'models:requirement:read', keywords: '取数 需求 交付' },
     ],
@@ -494,24 +514,20 @@ const allMenuGroups: MenuGroup[] = [
     ],
   },
   {
-    label: '监察案件台账', role: '监察人员', icon: Briefcase, items: [
+    label: '监察业务', role: '监察人员', icon: Briefcase, items: [
       { label: '监察案件台账', icon: Warning, path: '/inspection/cases', permission: 'supervision:workspace:read', keywords: '案件 OA 档案 处罚' },
       { label: '监察管理看板', icon: DataAnalysis, path: '/inspection/dashboard', permission: 'supervision:workspace:read', keywords: '监察 看板' },
       { label: '走访记录', icon: Files, path: '/inspection/visits', permission: 'supervision:workspace:read', keywords: '走访 外出 门店' },
+      { label: '举报投诉线索库', icon: Warning, path: '/supervision/clues', permission: 'supervision:workspace:read', keywords: '举报 投诉 线索 研判' },
+      { label: '员工画像', icon: User, path: '/supervision/employees', permission: 'supervision:profile:read', keywords: '员工 风险 行为 雷达 画像' },
+      { label: '员工轨迹', icon: Guide, path: '/supervision/presence', permission: 'supervision:profile:read', keywords: '轨迹 人日 在园 差旅 标注 台账' },
+      { label: '合作商画像', icon: Collection, path: '/supervision/partners', permission: 'supervision:profile:read', keywords: '供应商 经销商 图谱 黑名单 查询库 团伙 反查' },
     ],
   },
   {
     label: '风险管理', role: '全员', icon: Warning, items: [
       { label: '风险类型库', icon: Operation, path: '/risk/categories', permission: 'risk:governance:read', keywords: '风险 分类 目录' },
       { label: '风险覆盖率', icon: DataAnalysis, path: '/risk/coverage', permission: 'risk:governance:read', keywords: '案例 覆盖 看板' },
-    ],
-  },
-  {
-    label: '监察管理', role: '监察人员', icon: UserFilled, items: [
-      { label: '举报投诉线索库', icon: Warning, path: '/supervision/clues', permission: 'supervision:workspace:read', keywords: '举报 投诉 线索 研判' },
-      { label: '员工画像', icon: User, path: '/supervision/employees', permission: 'supervision:profile:read', keywords: '员工 风险 行为 雷达 画像' },
-      { label: '员工轨迹', icon: Guide, path: '/supervision/presence', permission: 'supervision:profile:read', keywords: '轨迹 人日 在园 差旅 标注 台账' },
-      { label: '合作商画像', icon: Collection, path: '/supervision/partners', permission: 'supervision:profile:read', keywords: '供应商 经销商 图谱 黑名单 查询库 团伙 反查' },
     ],
   },
   {
@@ -524,8 +540,12 @@ const allMenuGroups: MenuGroup[] = [
     ],
   },
   {
-    label: '审监工具', role: '全员', icon: Tools, items: [
+    label: '审监报表', role: '全员', icon: DataAnalysis, items: [
       { label: '审监报表', icon: DataAnalysis, path: '/reports', permission: 'reports:catalog:read', keywords: '报表 导出 订阅' },
+    ],
+  },
+  {
+    label: '审监工具', role: '全员', icon: Tools, items: [
       { label: '审监工具', icon: Tools, path: '/tools', permission: 'tools:catalog:read', keywords: 'IP PS 发票 竞品 Excel' },
     ],
   },
@@ -974,7 +994,7 @@ onUnmounted(() => {
   display: block;
   margin-top: 2px;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
 }
@@ -1172,7 +1192,7 @@ onUnmounted(() => {
   padding: 1px 6px;
   border-radius: 999px;
   color: white;
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   background: var(--color-danger);
 }
@@ -1357,7 +1377,7 @@ onUnmounted(() => {
   padding: 0 4px;
   border-radius: 999px;
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
   line-height: 16px;
   background: #cf5b59;
@@ -1456,7 +1476,7 @@ onUnmounted(() => {
   border-radius: 5px;
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   background: white;
   flex-shrink: 0;
 }
@@ -1521,7 +1541,7 @@ onUnmounted(() => {
 
 .user-meta small {
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   max-width: 108px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1581,6 +1601,24 @@ onUnmounted(() => {
   padding: 12px 14px 14px;
 }
 
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.panel-toolbar button,
+.panel-empty-hint button {
+  border: 0;
+  color: var(--linsy-immersive);
+  background: transparent;
+  cursor: pointer;
+}
+
 .panel-empty-hint {
   margin: 0 0 10px;
   color: var(--color-text-secondary);
@@ -1624,7 +1662,7 @@ onUnmounted(() => {
 
 .inbox-list small {
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .account-summary {
@@ -1801,7 +1839,7 @@ onUnmounted(() => {
   border-radius: 6px;
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   background: white;
 }
 

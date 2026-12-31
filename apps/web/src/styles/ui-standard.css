@@ -136,7 +136,7 @@
   display: inline-block;
   margin: 0;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-bold);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -228,7 +228,7 @@
   .page-head > div > p, .panel-head small
 ) {
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-bold);
   letter-spacing: 0.08em;
 }
@@ -408,6 +408,12 @@
 .platform-shell .page :is(button, [role='button'], a):focus-visible {
   outline: 2px solid var(--linsy-immersive);
   outline-offset: 2px;
+}
+
+.platform-shell .page tr[tabindex='0']:focus-visible,
+.platform-shell .page tr.is-clickable:focus-visible {
+  outline: 2px solid var(--linsy-immersive);
+  outline-offset: -2px;
 }
 
 .platform-shell .page :is(button, [role='button'], a):disabled {

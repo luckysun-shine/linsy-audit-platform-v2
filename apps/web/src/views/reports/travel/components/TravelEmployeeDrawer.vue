@@ -141,7 +141,7 @@ watch(
 .month-bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; padding: 4px 0; overflow-x: auto; }
 .bar-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 28px;
   .bar { width: 16px; background: #1890ff; border-radius: 3px 3px 0 0; }
-  span { font-size: 11px; color: #909399; }
+  span { font-size: 12px; color: #909399; }
 }
 .risk-high { color: #dc2626; font-weight: 600; }
 .risk-mid { color: #d97706; }

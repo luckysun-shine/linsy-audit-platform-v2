@@ -544,20 +544,79 @@ class SupervisionWorkspaceService:
         db.session.commit()
         return {"persisted": True, "record": self._persistent_visit(visit)}
 
-    def dashboard(self, mode: str) -> dict:
+    def dashboard(self, mode: str, filters: dict | None = None) -> dict:
         if mode not in {"audit", "inspection"}:
             raise AppError("VALIDATION_ERROR", "看板类型不支持", 422)
         if mode == "audit":
             return self._audit_dashboard()
         workspace = self.build()
-        cases, clues = workspace["cases"], workspace["clues"]
-        return {"persisted": workspace["persisted"], "scope": workspace["scope"], "metrics": workspace["summary"],
+        visible_cases = workspace["cases"]
+        cases = self._filter_dashboard_cases(visible_cases, filters or {})
+        clues = workspace["clues"]
+        active_cases = [item for item in cases if item.get("statusCode") != "closed"]
+        closed_cases = [item for item in cases if item.get("statusCode") == "closed" or item.get("status") == "已结案"]
+        metrics = {
+            **workspace["summary"],
+            "caseCount": len(cases),
+            "activeCases": len(active_cases),
+            "closedCases": len(closed_cases),
+            "penaltyAmount": sum(float(item.get("penaltyAmount") or 0) for item in cases),
+            "overdueActiveCases": sum(item.get("openedDays", 0) > 60 for item in active_cases),
+        }
+        priorities = sorted(
+            active_cases,
+            key=lambda item: (item.get("openedDays", 0) <= 60, -self._date_ord(item.get("acceptDate")), item.get("code") or ""),
+        )
+        return {"persisted": workspace["persisted"], "scope": workspace["scope"], "metrics": metrics,
+                "subjects": sorted({str(item.get("name") or "") for item in visible_cases if item.get("name")}),
+                "owners": sorted({str(item.get("lead") or "") for item in visible_cases if item.get("lead")}),
                 "funnel": self._counts(cases, "status"), "clueFunnel": self._counts(clues, "status"),
                 "sources": self._counts(cases, "source"), "categories": self._counts(cases, "category"),
-                "ageBuckets": self._age_buckets(cases, "openedDays"), "workload": self._workload(cases, clues),
+                "ageBuckets": self._age_buckets(active_cases, "openedDays"), "workload": self._workload(cases, clues),
                 "trend": self._case_trend(cases),
-                "priorities": sorted(cases, key=lambda item: (-(item["openedDays"] > 60 and item["statusCode"] != "closed"), -item["openedDays"], item["code"]))[:5],
+                "priorities": priorities[:5],
                 "drilldowns": {"cases": "/inspection/cases", "clues": "/supervision/clues", "visits": "/inspection/visits"}}
+
+    def _filter_dashboard_cases(self, cases: list, filters: dict) -> list:
+        period = str(filters.get("period") or "").strip()
+        owner = str(filters.get("owner") or "").strip()
+        subject = str(filters.get("subject") or "").strip()
+        scope = str(filters.get("scope") or "").strip()
+        start, end = self._period_bounds(period) if period and period != "全部" else (None, None)
+        result = []
+        for item in cases:
+            accepted = str(item.get("acceptDate") or "")
+            if start and (not accepted or accepted < start or accepted > end):
+                continue
+            if owner and owner not in {"全部人员", "全部"} and owner not in str(item.get("lead") or ""):
+                continue
+            if subject and not subject.startswith("全部") and subject not in {str(item.get("name") or ""), str(item.get("code") or "")}:
+                continue
+            if scope == "仅看本人负责" and self.actor.name not in str(item.get("lead") or ""):
+                continue
+            if scope == "仅看需关注" and not (item.get("statusCode") != "closed" and int(item.get("openedDays") or 0) > 60):
+                continue
+            result.append(item)
+        return result
+
+    @staticmethod
+    def _period_bounds(label: str) -> tuple[str, str]:
+        today = date.today()
+        if label == "本月":
+            start = today.replace(day=1)
+        elif label == "本季度":
+            start = date(today.year, ((today.month - 1) // 3) * 3 + 1, 1)
+        else:
+            start = date(today.year, 1, 1)
+        return start.isoformat(), today.isoformat()
+
+    @staticmethod
+    def _date_ord(value: object) -> int:
+        text = str(value or "")
+        try:
+            return date.fromisoformat(text[:10]).toordinal()
+        except ValueError:
+            return 0
 
     def _audit_dashboard(self) -> dict:
         from app.services.audit_workspace import AuditWorkspaceService

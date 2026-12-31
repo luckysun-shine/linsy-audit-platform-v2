@@ -250,7 +250,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="emp in tableRows" :key="emp.id" @click="openDetail(emp.id)">
+          <tr v-for="emp in tableRows" :key="emp.id" class="is-clickable" tabindex="0" @click="openDetail(emp.id)" @keydown.enter.prevent="openDetail(emp.id)" @keydown.space.prevent="openDetail(emp.id)">
             <td>{{ emp.id }}</td>
             <td>{{ emp.name }}</td>
             <td>{{ emp.org }}</td>

@@ -313,7 +313,7 @@
   text-align: left;
 }
 .day-chip.active { border-color: var(--linsy-immersive); background: #e8f4f1; color: var(--linsy-immersive-deep); font-weight: 650; }
-.day-chip small { display: block; margin-top: 2px; color: var(--color-text-secondary); font-size: 11px; font-weight: 400; }
+.day-chip small { display: block; margin-top: 2px; color: var(--color-text-secondary); font-size: 12px; font-weight: 400; }
 .tracks { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .focus-meta { color: var(--color-text-secondary); font-size: 13px; }
 .track-block h4 { margin: 0 0 8px; color: var(--color-text-secondary); font-size: 12px; letter-spacing: .06em; }
@@ -344,7 +344,7 @@
   border-radius: 4px;
   color: var(--linsy-immersive);
   background: rgba(0, 88, 109, 0.08);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   vertical-align: 1px;
 }
@@ -359,7 +359,7 @@
 .note-item { display: grid; gap: 6px; margin-bottom: 8px; padding: 9px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: #fff; }
 .note-item p { margin: 0; line-height: 1.5; }
 .note-item div { display: flex; justify-content: space-between; gap: 8px; }
-.presence-page .note-del { min-height: 0; padding: 0 2px; border: 0; background: transparent; color: var(--color-text-secondary); font-size: 11px; }
+.presence-page .note-del { min-height: 0; padding: 0 2px; border: 0; background: transparent; color: var(--color-text-secondary); font-size: 12px; }
 .note-del:hover { color: var(--color-danger); text-decoration: underline; }
 .note-form { display: flex; gap: 8px; margin-top: 10px; }
 .note-form input { flex: 1; }
@@ -730,7 +730,7 @@
 .employee-page .pano-card.danger { background: #fcf1f2; border-color: #efc5ca; }
 .pano-card.warn strong { color: #8a5310; }
 .pano-card.danger strong { color: #9f2430; }
-.pano-flag { flex-shrink: 0; padding: 1px 6px; border-radius: 4px; font-style: normal; font-size: 11px; font-weight: 650; }
+.pano-flag { flex-shrink: 0; padding: 1px 6px; border-radius: 4px; font-style: normal; font-size: 12px; font-weight: 650; }
 .pano-card.warn .pano-flag { background: #f6e2c2; color: #7a4708; }
 .pano-card.danger .pano-flag { background: #f4d3d7; color: #8d1f2a; }
 .employee-page .pano-card.active { border-color: var(--linsy-immersive); box-shadow: 0 0 0 1px var(--linsy-immersive), 0 6px 16px rgba(0, 61, 76, 0.1); }
@@ -793,7 +793,7 @@
   color: #fff;
   text-align: left;
 }
-.cal-cell small, .cal-cell em { display: block; opacity: 0.92; font-size: 11px; font-style: normal; }
+.cal-cell small, .cal-cell em { display: block; opacity: 0.92; font-size: 12px; font-style: normal; }
 .cal-cell.marked { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px #b4232c; }
 .p-on_site, .swatch.p-on_site { background: #16a085; }
 .p-travel, .swatch.p-travel { background: #4b8fd9; }

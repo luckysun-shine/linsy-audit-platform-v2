@@ -249,7 +249,7 @@ class ManagementDashboardService:
                 "blue",
             ),
             _metric("closure", "审监任务闭环率", f"{_percent(done, total)}%", f"已闭环 {done} 项", "/management/department-ledger", "green"),
-            _metric("risks", "风险与协调关注", str(risk_reports + overdue + audit["overdueTasks"] + inspection["overdueCases"]), f"其中逾期 {overdue} 项", "/management/weekly-overview", "red"),
+            _metric("risks", "风险与协调关注", str(risk_reports + overdue + audit["overdueTasks"] + inspection["overdueCases"]), f"计划逾期 {overdue} · 审计逾期 {audit['overdueTasks']} · 案件超期 {inspection['overdueCases']}", "/management/weekly-overview", "red"),
             _metric("digital", "模型与数据需求", f"{len(projects)} / {len(requirements)}", f"失败运行 {failed_runs} 次", "/models/projects", "purple"),
         ]
 
@@ -363,7 +363,7 @@ class ManagementDashboardService:
             values = [
                 ("待确认", sum(value in {"pending", "supplement"} for value in all_statuses), "尚未开始"),
                 ("推进中", sum(value in {"active", "processing", "in_progress"} for value in all_statuses), "正常推进"),
-                ("风险 / 逾期", sum(value in {"risk", "overdue", "blocked"} for value in all_statuses), "需要关注"),
+                ("风险 / 逾期", sum(value in {"risk", "overdue", "blocked"} for value in all_statuses), "计划、咨询、需求和部门台账"),
                 ("已完成", sum(value in {"completed", "closed"} for value in all_statuses), "本期闭环"),
             ]
         tones = ["purple", "blue", "orange", "green"]
@@ -385,7 +385,7 @@ class ManagementDashboardService:
                 counter[row.owner] += 1
         top = counter.most_common(5)
         maximum = max((count for _, count in top), default=1)
-        return [{"label": name, "note": f"{count} 项在本统计周期", "value": max(10, round(count / maximum * 100))} for name, count in top]
+        return [{"label": name, "note": f"{count} 项在本统计周期", "value": round(count / maximum * 100)} for name, count in top]
 
     def _scope_text(self):
         if self.person_only:

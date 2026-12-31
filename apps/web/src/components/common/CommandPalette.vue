@@ -308,7 +308,7 @@ function executeActive() {
   border-radius: 6px;
   color: var(--color-text-tertiary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   background: var(--color-surface-soft);
   cursor: pointer;
 }
@@ -325,7 +325,7 @@ function executeActive() {
   justify-content: space-between;
   padding: 10px 10px 6px;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
 }
@@ -340,7 +340,7 @@ function executeActive() {
   border: 0;
   border-radius: 6px;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   background: transparent;
   cursor: pointer;
 }
@@ -424,7 +424,7 @@ function executeActive() {
   padding: 2px 7px;
   border-radius: 6px;
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   background: var(--color-surface-soft);
 }
 
@@ -490,7 +490,7 @@ function executeActive() {
   border-radius: 5px;
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   background: white;
 }
 

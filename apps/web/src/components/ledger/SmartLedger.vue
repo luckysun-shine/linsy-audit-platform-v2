@@ -91,12 +91,12 @@
         <el-option
           v-for="person in personOptions"
           :key="person"
-          :label="person"
+          :label="displayPersonName(person) || person"
           :value="person"
         >
           <span class="mini-person">
             <i>{{ initials(person) }}</i>
-            {{ person }}
+            {{ displayPersonName(person) || person }}
           </span>
         </el-option>
       </el-select>
@@ -367,7 +367,7 @@
               <template v-else-if="column.type === 'person'">
                 <span v-if="row[column.key]" class="person">
                   <i>{{ initials(row[column.key]) }}</i>
-                  <span class="person-name">{{ row[column.key] }}</span>
+                  <span class="person-name">{{ displayPersonName(String(row[column.key] || '')) || row[column.key] }}</span>
                 </span>
                 <span v-else class="cell-muted">未分配</span>
               </template>
@@ -493,7 +493,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
   ArrowRight,
@@ -512,6 +512,9 @@ import {
   Upload,
 } from '@element-plus/icons-vue'
 import type { LedgerColumn, LedgerRow, LedgerView } from '@/types/ledger'
+import { confirmAction } from '@/utils/feedback'
+import { useQuerySync } from '@/composables/useQuerySync'
+import { displayPersonInitials, displayPersonName } from '@/utils/personName'
 
 const props = withDefaults(
   defineProps<{
@@ -557,6 +560,7 @@ const sortKey = ref('')
 const sortDirection = ref<'asc' | 'desc'>('asc')
 const page = ref(1)
 const currentPageSize = ref(props.pageSize)
+const hydrating = ref(true)
 const editing = ref<{ rowId: string | number; key: string } | null>(null)
 const editControl = ref<HTMLInputElement | HTMLSelectElement | Array<HTMLInputElement | HTMLSelectElement> | null>(null)
 
@@ -706,11 +710,37 @@ const paginationItems = computed<Array<number | '...'>>(() => {
 })
 
 watch([query, statusFilter, personFilter, dateFrom, dateTo, activeView, currentPageSize], () => {
+  if (hydrating.value) return
   page.value = 1
+})
+
+useQuerySync({
+  q: { get: () => query.value, set: value => { query.value = value } },
+  status: { get: () => statusFilter.value, set: value => { statusFilter.value = value } },
+  person: { get: () => personFilter.value, set: value => { personFilter.value = value } },
+  view: { get: () => activeView.value, set: value => { activeView.value = value || (props.views[0]?.value || 'all') }, empty: props.views[0]?.value || 'all' },
+  page: { get: () => page.value, set: value => { page.value = Math.max(1, Number(value) || 1) }, empty: 1 },
+  selected: {
+    get: () => [...selectedIds.value].map(String).join(','),
+    set: value => {
+      selectedIds.value = new Set(value.split(',').filter(Boolean).map(id => {
+        const matched = props.rows.find(row => String(row.id) === id)
+        return matched ? matched.id : id
+      }))
+    },
+  },
 })
 watch(pageCount, count => {
   if (page.value > count) page.value = count
 })
+watch(() => props.rows, rows => {
+  if (!selectedIds.value.size) return
+  selectedIds.value = new Set([...selectedIds.value].map(id => {
+    const matched = rows.find(row => String(row.id) === String(id))
+    return matched ? matched.id : id
+  }))
+})
+onMounted(() => { hydrating.value = false })
 
 function setSort(key: string) {
   if (sortKey.value === key) {
@@ -766,15 +796,17 @@ function resetFilters() {
   activeView.value = props.views[0]?.value || 'all'
 }
 
-function applyBatchStatus(targetStatus: string) {
+async function applyBatchStatus(targetStatus: string) {
   if (!statusColumn.value) return
   const key = statusColumn.value.key
-  const selectedRows = props.rows.filter(row => selectedIds.value.has(row.id))
-  selectedRows.forEach(row => {
-    if (String(row[key]) !== targetStatus) {
-      emit('update', row, key, targetStatus)
-    }
-  })
+  const selectedRows = props.rows.filter(row => selectedIds.value.has(row.id) && String(row[key]) !== targetStatus)
+  if (!selectedRows.length) {
+    batchStatusOpen.value = false
+    return
+  }
+  const label = statusOptions.value.find(item => item.value === targetStatus)?.label || targetStatus
+  if (!await confirmAction({ title: '批量变更状态', message: `将把已选的 ${selectedRows.length} 条记录更新为「${label}」。确认继续？` })) return
+  selectedRows.forEach(row => emit('update', row, key, targetStatus))
   batchStatusOpen.value = false
   clearSelection()
 }
@@ -795,8 +827,7 @@ function optionTone(column: LedgerColumn, value: unknown) {
 }
 
 function initials(value: unknown) {
-  const text = String(value || '待').trim()
-  return text.length > 2 ? text.slice(-2) : text
+  return displayPersonInitials(String(value || ''))
 }
 
 function clampProgress(value: unknown) {
@@ -1048,7 +1079,7 @@ function handleExport() {
   padding: 1px 6px;
   border-radius: 999px;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: var(--weight-medium);
   background: var(--color-surface-muted);
@@ -1167,7 +1198,7 @@ function handleExport() {
   padding: 0 4px;
   border-radius: 999px;
   color: #ffffff;
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
   font-weight: var(--weight-semibold);
   line-height: 16px;
@@ -1544,7 +1575,7 @@ function handleExport() {
   place-items: center;
   border-radius: 7px;
   color: var(--linsy-immersive);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: var(--weight-semibold);
   background: var(--linsy-immersive-soft);
@@ -1829,7 +1860,7 @@ function handleExport() {
   place-items: center;
   border-radius: 6px;
   color: var(--linsy-immersive);
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
   font-weight: var(--weight-semibold);
   background: var(--linsy-immersive-soft);

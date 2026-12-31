@@ -18,7 +18,7 @@
         <thead><tr><th>评分</th><th>合作商名称</th><th>归口部门 / 品类</th><th>近12月体量</th><th>工商状态</th><th>名单说明</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-if="!rows.length"><td colspan="7" class="ui-empty">当前「{{ current }}」暂无合作商，可在任意合作商 360° 档案页一键添加</td></tr>
-          <tr v-for="item in rows" :key="item.id" class="is-clickable" @click="router.push(`/supervision/partners/${item.id}`)">
+          <tr v-for="item in rows" :key="item.id" class="is-clickable" tabindex="0" @click="router.push(`/supervision/partners/${item.id}`)" @keydown.enter.prevent="router.push(`/supervision/partners/${item.id}`)" @keydown.space.prevent="router.push(`/supervision/partners/${item.id}`)">
             <td><b class="partner-score" :class="riskTone(item.riskLevel)">{{ item.riskScore }}</b></td>
             <td><a href="#" @click.prevent.stop="router.push(`/supervision/partners/${item.id}`)">{{ item.name }}</a><div class="partner-muted">{{ item.creditCode }}</div></td>
             <td>{{ item.department }}<div class="partner-muted">{{ item.category }}</div></td>
@@ -36,7 +36,6 @@
       </table>
       </div>
     </section>
-    <div v-if="toast" class="partner-notice">{{ toast }}</div>
   </section>
 </template>
 
@@ -46,14 +45,13 @@ import { useRoute, useRouter } from 'vue-router'
 import PartnerDemoNotice from './PartnerDemoNotice.vue'
 import PartnerModuleNav from './PartnerModuleNav.vue'
 import { formatWan, partnerQuery, riskTone, type ListTag } from '@/api/partnerQuery'
+import { notifyMessage } from '@/utils/feedback'
 import './partner.css'
 
 const props = defineProps<{ tab?: ListTag }>()
 const route = useRoute()
 const router = useRouter()
 const tick = ref(0)
-const toast = ref('')
-let timer: number | undefined
 const tabs: Array<{ key: ListTag; label: string; desc: string; path: string }> = [
   { key: '关注列表', label: '关注列表（灰名单）', desc: '重点跟踪工商变更与体量波动', path: '/supervision/partners/watchlist' },
   { key: '黑名单', label: '黑名单（禁入）', desc: '永久/期限禁入，自动向 1-2 跳关联企业传导 R03 预警', path: '/supervision/partners/blacklist' },
@@ -77,9 +75,7 @@ function switchTab(tag: ListTag) {
 function remove(id: string) {
   partnerQuery.removeTag(id, current.value)
   tick.value += 1
-  toast.value = `已移出${current.value}（演示状态）`
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2400)
+  notifyMessage(`已移出${current.value}`)
 }
 watch(() => route.path, () => { tick.value += 1 })
 </script>

@@ -16,7 +16,7 @@
           </el-select>
         </div>
         <button type="button" @click="notify('字段口径：咨询人指业务发起人，经办人指审监内部处理人')"><el-icon><QuestionFilled /></el-icon>字段说明</button>
-        <button type="button" @click="notify('操作记录功能将在后端接入后展示完整审计日志')"><el-icon><Clock /></el-icon>操作记录</button>
+        <button type="button" @click="notify('完整操作记录将在详情中展示')"><el-icon><Clock /></el-icon>操作记录</button>
         <button class="import-action" type="button" @click="importOpen=!importOpen"><el-icon><UploadFilled /></el-icon>{{ importOpen?'收起导入':'Excel 导入' }}</button>
       </div>
     </header>
@@ -58,6 +58,7 @@
       :record="selectedRecord"
       submit-text="保存咨询记录"
       @close="drawerOpen = false"
+      :saving="savingRecord"
       @save="saveRecord"
     />
   </div>
@@ -65,12 +66,14 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useQuerySync } from '@/composables/useQuerySync'
 import { ChatLineRound, CircleCheck, Clock, Connection, InfoFilled, QuestionFilled, UploadFilled, Warning } from '@element-plus/icons-vue'
 import SmartLedger from '@/components/ledger/SmartLedger.vue'
 import RecordDrawer, { type DrawerField } from '@/components/ledger/RecordDrawer.vue'
 import ExcelImportWizard from '@/components/import/ExcelImportWizard.vue'
 import { managementRepository } from '@/api/management'
-import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '@/utils/feedback'
+import { notifyError, notifySuccess, notifyWarning, notifyMessage } from '@/utils/feedback'
 import type { LedgerColumn, LedgerRow, LedgerView } from '@/types/ledger'
 
 const statusOptions = [
@@ -92,6 +95,7 @@ const seedRows: LedgerRow[] = [
   { id: 7, code: 'ZX202610-007', module: '监察', department: '家居事业部', consultMonth: '2026-10', requester: '小慕', content: '组员处理订单需要长期登录本人账号，咨询是否需要报备及报备方式', category: '日常问路型', status: 'completed', handler: '监察组', result: '已反馈账号使用及报备要求', notes: '', updatedAt: '10月29日' }
 ]
 
+const route = useRoute()
 const rows = ref<LedgerRow[]>([])
 const activeYear = ref('2026')
 const activeMonth = ref(10)
@@ -141,28 +145,43 @@ const views = computed<LedgerView[]>(() => [
   { label: '已完结', value: 'completed', count: completedCount.value }
 ])
 
-async function loadRows(){loading.value=true;try{const response=await managementRepository.consultations(currentPeriod.value);rows.value=response.data.items as LedgerRow[]}catch{notifyError('咨询台账加载失败，请稍后重试')}finally{loading.value=false}}
+async function loadRows(){loading.value=true;try{const response=await managementRepository.consultations(currentPeriod.value);rows.value=response.data.items as LedgerRow[];const wanted=typeof route.query.record==='string'?route.query.record:'';const matched=wanted?rows.value.find(row=>String(row.id)===wanted):null;if(matched){selectedRecord.value=matched;drawerOpen.value=true}}catch{notifyError('咨询台账加载失败，请稍后重试')}finally{loading.value=false}}
 function openCreate() { selectedRecord.value = { id: '', consultMonth: currentPeriod.value }; drawerOpen.value = true }
 function openRecord(row: LedgerRow) { selectedRecord.value = row; drawerOpen.value = true }
 async function updateCell(row: LedgerRow, key: string, value: unknown) {
   try{await managementRepository.updateConsultation(String(row.id),{version:row.version,[key]:value});await loadRows();notifySuccess('字段已保存并记录操作日志')}catch{notifyError('保存失败，记录可能已被他人更新')}
 }
+const savingRecord = ref(false)
 async function saveRecord(record: Record<string, unknown>, mode: 'draft' | 'submit') {
   record.consultMonth = currentPeriod.value
   const required = ['module', 'department', 'consultMonth', 'requester', 'content', 'category']
   if (mode === 'submit' && required.some(key => !String(record[key] || '').trim())) { notifyWarning('请先补全所有必填项'); return }
+  savingRecord.value = true
   try{if(record.id)await managementRepository.updateConsultation(String(record.id),{...record,status:mode==='draft'?'pending':record.status||'pending'});else await managementRepository.createConsultation({...record,status:mode==='draft'?'pending':record.status||'pending'});drawerOpen.value=false;await loadRows();notifySuccess(mode==='draft'?'草稿已保存':'咨询记录已保存')}catch{notifyError('保存失败，请检查必填项或刷新后重试')}
+  finally{savingRecord.value=false}
 }
 async function handleImportCompleted(){await loadRows();notifySuccess('导入结果已同步到当前月份台账')}
 watch(currentPeriod,loadRows)
 onMounted(loadRows)
-function notify(message: string) { notifyInfo(message) }
+function notify(message: string) { notifyMessage(message) }
+useQuerySync({
+  year: { get: () => activeYear.value, set: value => { if (value) activeYear.value = value }, empty: '2026' },
+  month: { get: () => activeMonth.value, set: value => { const month = Number(value); if (month >= 1 && month <= 12) activeMonth.value = month }, empty: 10 },
+  record: {
+    get: () => drawerOpen.value && selectedRecord.value?.id ? String(selectedRecord.value.id) : '',
+    set: value => {
+      if (!value) { drawerOpen.value = false; return }
+      const matched = rows.value.find(row => String(row.id) === value)
+      if (matched) { selectedRecord.value = matched; drawerOpen.value = true }
+    },
+  },
+})
 </script>
 
 <style scoped>
 .consultation-page { max-width: 1680px; margin: 0 auto; padding: 24px 28px 40px; }
 .page-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
-.page-intro p { margin: 0 0 6px; color: var(--linsy-accent-text); font-size: 11px; font-weight: var(--weight-semibold); letter-spacing: .14em; }
+.page-intro p { margin: 0 0 6px; color: var(--linsy-accent-text); font-size: 12px; font-weight: var(--weight-semibold); letter-spacing: .14em; }
 .page-intro h1 { margin: 0; color: var(--color-text); font-size: 26px; font-weight: var(--weight-semibold); letter-spacing: -.02em; }
 .page-intro span { display: block; max-width: 760px; margin-top: 6px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.65; }
 .intro-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

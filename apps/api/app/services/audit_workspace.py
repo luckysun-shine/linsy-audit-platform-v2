@@ -285,6 +285,27 @@ class AuditWorkspaceService:
             "costRecovery": 0, "progress": 0, "stage": 0, "health": "healthy",
         }}
 
+    def update_project(self, project_code: str, data: dict) -> dict:
+        model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == project_code))
+        if not model:
+            raise AppError("AUDIT_PROJECT_NOT_FOUND", "审计项目不存在", 404)
+        if model.status in {"结项", "已结项", "已取消"}:
+            raise AppError("INVALID_STATUS_TRANSITION", "已结束的项目不能修改主档", 409)
+        owner = str(data.get("owner") or "").strip()
+        if not owner:
+            raise AppError("VALIDATION_ERROR", "项目负责人不能为空", 422)
+        end = self._date(data.get("endDate"), "计划结项日期") if data.get("endDate") else model.planned_end_date
+        if model.start_date and end and end < model.start_date:
+            raise AppError("VALIDATION_ERROR", "计划结项日期不能早于立项日期", 422)
+        model.owner = owner
+        model.members = str(data.get("members") or "").strip()
+        model.departments = str(data.get("departments") or "").strip() or model.departments
+        model.planned_end_date = end
+        model.raw_json = {**(model.raw_json or {}), "updatedBy": self.actor.name, "updatedAt": datetime.now(timezone.utc).isoformat()}
+        db.session.commit()
+        record = next(item for item in self._build_persistent()["projects"] if item["code"] == project_code)
+        return {"persisted": True, "record": record}
+
     def transition_project(self, project_code: str, data: dict) -> dict:
         model = db.session.scalar(db.select(AuditProject).where(AuditProject.code == project_code))
         if not model: raise AppError("AUDIT_PROJECT_NOT_FOUND", "审计项目不存在", 404)
@@ -383,6 +404,24 @@ class AuditWorkspaceService:
             issue_model.raw_json = {**(issue_model.raw_json or {}), "status": "confirmed", "remark": record["remark"]}
             db.session.commit()
         return {"persisted": bool(issue_model), "record": record}
+
+    def update_issue(self, issue_code: str, data: dict) -> dict:
+        model = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == issue_code))
+        if not model:
+            raise AppError("AUDIT_ISSUE_NOT_FOUND", "审计问题不存在", 404)
+        current = str((model.raw_json or {}).get("status") or "confirmed")
+        if current == "closed":
+            raise AppError("INVALID_STATUS_TRANSITION", "已关闭的问题不能修改，请先重新打开", 409)
+        if "detail" in data:
+            model.detail = str(data.get("detail") or "").strip()
+        if "loss" in data:
+            model.loss_amount = self._amount(data.get("loss", 0), "损失金额")
+        if "recoverable" in data:
+            model.recoverable_amount = self._amount(data.get("recoverable", 0), "预计挽损")
+        model.raw_json = {**(model.raw_json or {}), "updatedBy": self.actor.name, "updatedAt": datetime.now(timezone.utc).isoformat()}
+        db.session.commit()
+        record = next(item for item in self._build_persistent()["issues"] if item["code"] == issue_code)
+        return {"persisted": True, "record": record}
 
     def transition_issue(self, issue_code: str, data: dict) -> dict:
         model = db.session.scalar(db.select(AuditIssue).where(AuditIssue.code == issue_code))

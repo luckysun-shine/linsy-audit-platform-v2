@@ -33,7 +33,8 @@ def audit_dashboard(): return success(SupervisionWorkspaceService(current_user()
 
 @supervision_bp.get("/dashboard/inspection")
 @permission_required("supervision:workspace:read")
-def inspection_dashboard(): return success(SupervisionWorkspaceService(current_user()).dashboard("inspection"))
+def inspection_dashboard():
+    return success(SupervisionWorkspaceService(current_user()).dashboard("inspection", request.args.to_dict()))
 
 
 @supervision_bp.get("/contracts/security")

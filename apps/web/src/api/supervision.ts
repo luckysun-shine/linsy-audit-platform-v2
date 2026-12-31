@@ -9,7 +9,7 @@ interface Envelope<T>{code:string;message:string;data:T}
 
 export const supervisionRepository={
   workspace:()=>request.get<unknown,Envelope<SupervisionWorkspace>>('/v2/supervision/workspace',{silentError:true} as any),
-  dashboard:(mode:'audit'|'inspection')=>request.get<unknown,Envelope<Record<string,unknown>>>(`/v2/supervision/dashboard/${mode}`),
+  dashboard:(mode:'audit'|'inspection',params?:Record<string,string>)=>request.get<unknown,Envelope<Record<string,unknown>>>(`/v2/supervision/dashboard/${mode}`,{params}),
   validateCase:(data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionCase}>>('/v2/supervision/contracts/cases/validate',data),
   updateCase:(code:string,data:Record<string,unknown>)=>request.put<unknown,Envelope<{persisted:boolean;record:SupervisionCase}>>(`/v2/supervision/contracts/cases/${encodeURIComponent(code)}`,data),
   transitionCase:(code:string,data:Record<string,unknown>)=>request.post<unknown,Envelope<{persisted:boolean;record:SupervisionCase;event:Record<string,unknown>}>>(`/v2/supervision/contracts/cases/${encodeURIComponent(code)}/transition`,data),

@@ -249,6 +249,18 @@ def test_inspection_dashboard_has_management_drilldowns(client, auth_headers):
     assert data["metrics"]["caseCount"] >= 1
     assert data["drilldowns"]["cases"] == "/inspection/cases"
     assert data["drilldowns"]["clues"] == "/supervision/clues"
+    assert "overdueActiveCases" in data["metrics"]
+    assert data["subjects"] and data["owners"]
+
+
+def test_inspection_dashboard_filters_by_period_and_scope(client, auth_headers):
+    unfiltered = client.get("/api/v2/supervision/dashboard/inspection", headers=auth_headers).get_json()["data"]
+    monthly = client.get("/api/v2/supervision/dashboard/inspection", headers=auth_headers, query_string={"period": "本月"}).get_json()["data"]
+    focused = client.get("/api/v2/supervision/dashboard/inspection", headers=auth_headers, query_string={"scope": "仅看需关注"}).get_json()["data"]
+    assert monthly["metrics"]["caseCount"] <= unfiltered["metrics"]["caseCount"]
+    assert focused["metrics"]["caseCount"] <= unfiltered["metrics"]["caseCount"]
+    assert focused["metrics"]["activeCases"] == focused["metrics"]["caseCount"]
+    assert monthly["metrics"]["overdueActiveCases"] <= monthly["metrics"]["activeCases"]
 
 
 def test_audit_dashboard_aggregates_workspace_metrics(client, auth_headers):

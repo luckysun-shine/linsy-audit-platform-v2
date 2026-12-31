@@ -409,3 +409,30 @@ def test_import_confirmation_only_generates_migration_ticket(client, auth_header
         "originalName": "审计项目管理系统.xlsx", "totalCount": 128, "sheetCount": 3, "errorCount": 2,
     })
     assert rejected.status_code == 409
+
+
+def test_project_and_issue_can_be_updated(client, auth_headers):
+    project = client.post("/api/v2/audit/contracts/projects/validate", headers=auth_headers, json={
+        "name": "主档保存测试", "type": "专项审计", "level": "C", "source": "临时安排",
+        "departments": "测试部门", "owner": "测试管理员", "startDate": "2026-11-11",
+        "endDate": "2026-12-31", "summary": "验证项目主档和问题内容保存。",
+    }).get_json()["data"]["record"]
+    updated = client.post(f"/api/v2/audit/contracts/projects/{project['code']}/update", headers=auth_headers, json={
+        "owner": "测试管理员", "members": "测试管理员、协作人", "departments": "测试部门", "endDate": "2026-12-20",
+    })
+    assert updated.status_code == 200
+    record = updated.get_json()["data"]["record"]
+    assert record["members"] == "测试管理员、协作人"
+    assert record["endDate"] == "2026-12-20"
+
+    issue = client.post("/api/v2/audit/contracts/issues/quick", headers=auth_headers, json={
+        "projectCode": project["code"], "summary": "待保存问题", "risk": "M", "foundAt": "2026-11-12",
+    }).get_json()["data"]["record"]
+    saved = client.post(f"/api/v2/audit/contracts/issues/{issue['code']}/update", headers=auth_headers, json={
+        "detail": "已补充问题详情", "loss": 1200, "recoverable": 800,
+    })
+    assert saved.status_code == 200
+    issue_record = saved.get_json()["data"]["record"]
+    assert issue_record["detail"] == "已补充问题详情"
+    assert float(issue_record["loss"]) == 1200
+    assert float(issue_record["recoverable"]) == 800

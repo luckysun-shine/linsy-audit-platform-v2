@@ -75,7 +75,7 @@ class InboxService:
                         getattr(row, "title", None) or getattr(row, "name", None) or "整改事项",
                         f"整改逾期 · 截止日期 {due.isoformat()}",
                         "danger",
-                        "/audit/workspace",
+                        "/audit/rectifications",
                         "rectification",
                     )
                 )

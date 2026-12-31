@@ -184,7 +184,7 @@
                   <table class="employee-table portrait-ledger">
                     <thead><tr><th>单号</th><th>类型</th><th>城市</th><th>日期</th><th>与轨迹</th></tr></thead>
                     <tbody>
-                      <tr v-for="row in emp.trips" :key="row.no" @click="openDrill(row.no)"><td>{{ row.no }}</td><td>{{ row.kind }}</td><td>{{ row.city }}</td><td>{{ row.date }}</td><td>{{ row.align }}</td></tr>
+                      <tr v-for="row in emp.trips" :key="row.no" class="is-clickable" tabindex="0" @click="openDrill(row.no)" @keydown.enter.prevent="openDrill(row.no)" @keydown.space.prevent="openDrill(row.no)"><td>{{ row.no }}</td><td>{{ row.kind }}</td><td>{{ row.city }}</td><td>{{ row.date }}</td><td>{{ row.align }}</td></tr>
                       <tr v-if="!emp.trips.length"><td colspan="5">本层暂无记录。</td></tr>
                     </tbody>
                   </table>
@@ -207,7 +207,7 @@
                   <table class="employee-table portrait-ledger">
                     <thead><tr><th>单号</th><th>类型</th><th>事项</th><th>金额</th><th>状态</th><th>对象</th></tr></thead>
                     <tbody>
-                      <tr v-for="row in emp.expense.apply" :key="row.no" :class="{ linked: linkKey === row.partner }" @click="openBill(row.no, row.partner)">
+                      <tr v-for="row in emp.expense.apply" :key="row.no" class="is-clickable" tabindex="0" :class="{ linked: linkKey === row.partner }" @click="openBill(row.no, row.partner)" @keydown.enter.prevent="openBill(row.no, row.partner)" @keydown.space.prevent="openBill(row.no, row.partner)">
                         <td>{{ row.no }}</td><td>{{ row.type }}</td><td>{{ row.item }}</td><td class="num">{{ employeePortrait.money(row.amount) }}</td><td>{{ row.status }}</td><td>{{ row.partner }}</td>
                       </tr>
                       <tr v-if="!emp.expense.apply.length"><td colspan="6">本层暂无记录。</td></tr>
@@ -222,7 +222,7 @@
                   <table class="employee-table portrait-ledger">
                     <thead><tr><th>单号</th><th>申请人</th><th>事项</th><th>金额</th><th>结果</th></tr></thead>
                     <tbody>
-                      <tr v-for="row in emp.approve" :key="row.no" @click="openDrill(row.no)"><td>{{ row.no }}</td><td>{{ row.applicant }}</td><td>{{ row.item }}</td><td class="num">{{ employeePortrait.money(row.amount) }}</td><td>{{ row.result }}</td></tr>
+                      <tr v-for="row in emp.approve" :key="row.no" class="is-clickable" tabindex="0" @click="openDrill(row.no)" @keydown.enter.prevent="openDrill(row.no)" @keydown.space.prevent="openDrill(row.no)"><td>{{ row.no }}</td><td>{{ row.applicant }}</td><td>{{ row.item }}</td><td class="num">{{ employeePortrait.money(row.amount) }}</td><td>{{ row.result }}</td></tr>
                       <tr v-if="!emp.approve.length"><td colspan="5">本层暂无记录。</td></tr>
                     </tbody>
                   </table>
@@ -232,7 +232,7 @@
                   <table class="employee-table portrait-ledger">
                     <thead><tr><th>对象</th><th>类型</th><th>次数</th><th>金额</th><th>说明</th></tr></thead>
                     <tbody>
-                      <tr v-for="row in emp.handle" :key="row.partner + row.kind" :class="{ linked: linkKey === row.partner }" @click="openBill(row.partner, row.partner)">
+                      <tr v-for="row in emp.handle" :key="row.partner + row.kind" class="is-clickable" tabindex="0" :class="{ linked: linkKey === row.partner }" @click="openBill(row.partner, row.partner)" @keydown.enter.prevent="openBill(row.partner, row.partner)" @keydown.space.prevent="openBill(row.partner, row.partner)">
                         <td>{{ row.partner }}</td><td>{{ row.kind }}</td><td class="num">{{ row.count }}</td><td class="num">{{ employeePortrait.money(row.amount) }}</td><td>{{ row.note }}</td>
                       </tr>
                       <tr v-if="!emp.handle.length"><td colspan="5">本层暂无记录。</td></tr>
@@ -291,7 +291,7 @@
                 <table class="employee-table portrait-ledger">
                   <thead><tr><th>日期</th><th>系统</th><th>结果</th><th>标记</th></tr></thead>
                   <tbody>
-                    <tr v-for="row in emp.logins" :key="row.date + row.system" @click="openDrill(row.system)"><td>{{ row.date }}</td><td>{{ row.system }}</td><td>{{ row.result }}</td><td>{{ row.flag }}</td></tr>
+                    <tr v-for="row in emp.logins" :key="row.date + row.system" class="is-clickable" tabindex="0" @click="openDrill(row.system)" @keydown.enter.prevent="openDrill(row.system)" @keydown.space.prevent="openDrill(row.system)"><td>{{ row.date }}</td><td>{{ row.system }}</td><td>{{ row.result }}</td><td>{{ row.flag }}</td></tr>
                     <tr v-if="!emp.logins.length"><td colspan="4">本层暂无记录。</td></tr>
                   </tbody>
                 </table>
@@ -341,7 +341,7 @@
                 <table class="employee-table portrait-ledger">
                   <thead><tr><th>编号</th><th>角色</th><th>状态</th><th>日期</th><th>内容</th></tr></thead>
                   <tbody>
-                    <tr v-for="row in emp.cases" :key="row.no" @click="openDrill(row.no)"><td>{{ row.no }}</td><td>{{ row.role }}</td><td>{{ row.status }}</td><td>{{ row.date }}</td><td>{{ row.text }}</td></tr>
+                    <tr v-for="row in emp.cases" :key="row.no" class="is-clickable" tabindex="0" @click="openDrill(row.no)" @keydown.enter.prevent="openDrill(row.no)" @keydown.space.prevent="openDrill(row.no)"><td>{{ row.no }}</td><td>{{ row.role }}</td><td>{{ row.status }}</td><td>{{ row.date }}</td><td>{{ row.text }}</td></tr>
                     <tr v-if="!emp.cases.length"><td colspan="5">本层暂无记录。</td></tr>
                   </tbody>
                 </table>

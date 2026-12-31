@@ -53,7 +53,6 @@
         <button type="button" @click="router.push('/system/partner-risk')">如确认系园区共享地址误聚，请到规则页添加去噪白名单</button>
       </div>
     </el-drawer>
-    <div v-if="toast" class="partner-notice">{{ toast }}</div>
   </section>
 </template>
 
@@ -64,6 +63,7 @@ import PartnerDemoNotice from './PartnerDemoNotice.vue'
 import PartnerModuleNav from './PartnerModuleNav.vue'
 import { formatWan, partnerQuery, riskTone, type PartnerRecord } from '@/api/partnerQuery'
 import './partner.css'
+import { notifyMessage } from '@/utils/feedback'
 
 const route = useRoute()
 const router = useRouter()
@@ -81,11 +81,7 @@ function openCluster(id: string) {
   activeId.value = id
   drawerOpen.value = true
 }
-function notify(message: string) {
-  toast.value = message
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2400)
-}
+function notify(message: string) { notifyMessage(message) }
 onMounted(() => {
   if (route.query.id) openCluster(String(route.query.id))
 })

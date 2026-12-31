@@ -151,14 +151,13 @@
         </section>
       </div>
     </Teleport>
-
-    <Transition name="toast"><div v-if="toast" class="toast">{{ toast }}</div></Transition>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { intelligenceKnowledgeRepository, type KnowledgeDocument, type KnowledgeFacet, type KnowledgeWorkspace } from '@/api/intelligenceKnowledge'
+import { notifyMessage } from '@/utils/feedback'
 
 const workspace = ref<KnowledgeWorkspace | null>(null)
 const query = ref('')
@@ -198,11 +197,7 @@ const filtered = computed(() => {
 })
 const paged = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 
-function notify(message: string) {
-  toast.value = message
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2500)
-}
+function notify(message: string) { notifyMessage(message) }
 function secretClass(level?: string) {
   if (level === '绝密') return 'top'
   if (level === '机密') return 'high'
@@ -287,7 +282,7 @@ async function load() {
   try {
     workspace.value = (await intelligenceKnowledgeRepository.knowledge('policies')).data
   } catch {
-    notify('制度库接口暂不可用')
+    notify('制度库暂时无法加载，请稍后重试')
   }
 }
 
@@ -313,14 +308,14 @@ onUnmounted(() => {
 .hero-meta small{color:var(--color-text-tertiary);font-size:12px}
 .hero-meta strong{margin-top:4px;color:var(--linsy-immersive);font-size:13px}
 .source-note{display:flex;align-items:center;gap:12px;margin:18px 0 13px;padding:11px 14px;border:1px solid #cde9e3;border-radius:12px;background:#f1fbf8}
-.source-note>span{padding:4px 7px;border-radius:6px;color:#087d6d;font-size:11px;background:#dff7f0}
+.source-note>span{padding:4px 7px;border-radius:6px;color:#087d6d;font-size: 12px;background:#dff7f0}
 .source-note p{margin:0;color:var(--color-text-secondary);font-size:12px}
 .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:13px}
 .metrics article{padding:17px;border:1px solid rgba(0,88,109,.08);border-radius:14px;background:white;box-shadow:var(--shadow-card)}
 .metrics span,.metrics strong,.metrics small{display:block}
 .metrics span{color:var(--color-text-secondary);font-size:12px}
 .metrics strong{margin:6px 0;font-size:25px;font-variant-numeric:tabular-nums}
-.metrics small{color:var(--color-text-tertiary);font-size:11px}
+.metrics small{color:var(--color-text-tertiary);font-size: 12px}
 .workspace{display:grid;grid-template-columns:228px 1fr;gap:13px}
 .workspace>aside,.workspace>main{border:1px solid rgba(0,88,109,.08);border-radius:16px;background:white;box-shadow:var(--shadow-card)}
 .workspace>aside{padding:15px;max-height:calc(100vh - 280px);overflow:auto}
@@ -364,7 +359,7 @@ onUnmounted(() => {
 .reader-actions .close{border-color:var(--linsy-immersive);color:white;background:var(--linsy-immersive)}
 .reader-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0;padding:0 22px 12px}
 .reader-meta div{padding:10px;border-radius:8px;background:#f7faf9}
-.reader-meta dt{color:var(--color-text-tertiary);font-size:11px}
+.reader-meta dt{color:var(--color-text-tertiary);font-size: 12px}
 .reader-meta dd{margin:4px 0 0;font-size:13px;line-height:1.5}
 .reader-body{flex:1;min-height:0;margin:0 22px 22px;border:1px solid var(--color-border);border-radius:12px;background:#f4f7f7;overflow:hidden}
 .reader-frame{width:100%;height:100%;border:0;background:white}

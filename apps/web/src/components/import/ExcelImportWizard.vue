@@ -116,7 +116,7 @@
 import { computed, ref } from 'vue'
 import { Download, Upload, UploadFilled, WarningFilled } from '@element-plus/icons-vue'
 import { importRepository, type ImportBatch } from '@/api/imports'
-import { notifyError, notifySuccess } from '@/utils/feedback'
+import { confirmAction, notifyError, notifySuccess } from '@/utils/feedback'
 
 const props = withDefaults(
   defineProps<{
@@ -238,6 +238,7 @@ async function commit() {
 
 async function rollback() {
   if (!batch.value) return
+  if (!await confirmAction({ title: '回滚本批次', message: '回滚会撤销本批次已写入的数据，且不能自动恢复。确认继续？', confirmText: '确认回滚', type: 'warning' })) return
   loading.value = true
   try {
     batch.value = (await importRepository.rollback(batch.value.id)).data
@@ -305,7 +306,7 @@ function reset() {
   place-items: center;
   border-radius: 50%;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: var(--weight-semibold);
   background: var(--color-surface-muted);
@@ -452,7 +453,7 @@ button:disabled {
 .result-eyebrow {
   display: inline-block;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.12em;
 }

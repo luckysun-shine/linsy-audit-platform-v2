@@ -253,7 +253,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in issueAggregation" :key="row.level3" @click="drillRisk(row.level1)">
+            <tr v-for="row in issueAggregation" :key="row.level3" class="is-clickable" tabindex="0" @click="drillRisk(row.level1)" @keydown.enter.prevent="drillRisk(row.level1)" @keydown.space.prevent="drillRisk(row.level1)">
               <td><span class="risk-name">{{ row.level1 }}</span></td>
               <td>{{ row.level2 }}</td>
               <td><strong>{{ row.level3 }}</strong></td>
@@ -307,7 +307,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in visibleIssues" :key="row.id" @click="openIssue(row)">
+            <tr v-for="row in visibleIssues" :key="row.id" class="is-clickable" tabindex="0" @click="openIssue(row)" @keydown.enter.prevent="openIssue(row)" @keydown.space.prevent="openIssue(row)">
               <td><strong>{{ row.description }}</strong></td>
               <td class="mono-text">{{ row.date }}</td>
               <td><span class="source" :class="sourceClass(row.source)">{{ row.source }}</span></td>
@@ -1000,7 +1000,7 @@ onMounted(async () => {
     const result = await riskGovernanceRepository.coverage()
     bindCoverage(result.data)
   } catch {
-    notifyWarning('覆盖率接口暂不可用，当前展示页面校准样例')
+    notifyWarning('覆盖率数据暂时无法加载，当前展示页面已有内容')
   }
 })
 </script>
@@ -1024,7 +1024,7 @@ onMounted(async () => {
 .eyebrow {
   margin: 0 0 6px;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.14em;
 }
@@ -1478,7 +1478,7 @@ onMounted(async () => {
 .detail-tabs b {
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   background: var(--color-surface-muted);
 }
 

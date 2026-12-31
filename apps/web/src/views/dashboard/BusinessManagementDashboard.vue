@@ -7,19 +7,15 @@
         <span>{{ current.description }}</span>
       </div>
       <div class="hero-actions">
-        <button class="btn-secondary" type="button" @click="notifyInfo('口径说明：按当前授权范围及筛选条件实时聚合业务台账数据')">
+        <button class="btn-secondary" type="button" @click="scopeNoteOpen = !scopeNoteOpen">
           <el-icon><InfoFilled /></el-icon>
           <span>口径说明</span>
-        </button>
-        <button class="btn-primary" type="button" @click="notifySuccess('管理简报已生成，可进入导出任务查看')">
-          <el-icon><Download /></el-icon>
-          <span>生成管理简报</span>
         </button>
       </div>
     </header>
 
     <div class="contract-state">
-      <span>管理看板已接入统一聚合与下钻契约，趋势、风险结构、人员负荷和重点事项均可穿透到业务台账。</span>
+      <span>{{ scopeNoteOpen ? scopeNote : '点击指标、图表或关注事项，可进入对应台账并带上当前期间、人员和口径。' }}</span>
       <b>{{ apiScope === 'all' ? '全部授权范围' : '本人业务范围' }}</b>
     </div>
 
@@ -153,7 +149,7 @@
             v-for="(item, index) in current.pipeline"
             :key="item.label"
             type="button"
-            @click="drill(item.path, { status: item.label })"
+            @click="drill(item.path, mode === 'audit' ? (item.label === '高风险问题' ? { scope: 'all', risk: 'H' } : { scope: 'all' }) : { status: item.label === '办理中' ? '办理中' : item.label })"
           >
             <span :class="item.tone"><el-icon><component :is="item.icon" /></el-icon></span>
             <strong class="tabular-nums">{{ item.value }}</strong>
@@ -185,7 +181,7 @@
               v-for="item in current.structure"
               :key="item.label"
               type="button"
-              @click="drill(item.path, { type: item.label })"
+              @click="drill(item.path, structureQuery(item.label))"
             >
               <i :style="{ background: item.color }"></i>
               <span>{{ item.label }}</span>
@@ -205,7 +201,7 @@
             <h2>{{ current.rankingTitle }}</h2>
             <p>{{ current.rankingNote }}</p>
           </div>
-          <button class="head-link" type="button" @click="notifyInfo('已按当前管理口径完成排序')">按绩效排序</button>
+          <span class="head-link">按案件数量排序</span>
         </header>
         <div class="ranking-list">
           <button
@@ -267,11 +263,9 @@ import { useRouter } from 'vue-router'
 import type { ECElementEvent, EChartsCoreOption } from 'echarts/core'
 import {
   ArrowRight,
-  Bell,
   Coin,
   DataAnalysis,
   Document,
-  Download,
   Finished,
   InfoFilled,
   Operation,
@@ -285,7 +279,8 @@ import AppEChart from '@/components/charts/AppEChart.vue'
 import { auditRepository, type AuditWorkspaceData } from '@/api/audit'
 import { supervisionRepository } from '@/api/supervision'
 import { authStore } from '@/stores/auth'
-import { notifyInfo, notifySuccess, notifyWarning } from '@/utils/feedback'
+import { notifyInfo, notifyWarning } from '@/utils/feedback'
+import { displayPersonName } from '@/utils/personName'
 
 type DashboardMode = 'audit' | 'inspection'
 type DashboardView = ReturnType<typeof buildAuditFallback>
@@ -298,6 +293,10 @@ const subject = ref(`全部${props.mode === 'audit' ? '项目' : '案件'}`)
 const scope = ref('全部数据')
 const apiScope = ref('self')
 const dataStamp = ref('正在加载…')
+const scopeNoteOpen = ref(false)
+const scopeNote = computed(() => props.mode === 'inspection'
+  ? `统计期间按案件受理日期计算。办理中案件只统计尚未结案的案件；超 60 天只统计办理中且已超过 60 天的案件。点击下钻会带上当前期间、主办人、案件和口径。当前条件：${filterSummary.value}。`
+  : `统计期间按项目起止日期和问题发现日期计算。点击指标会进入对应台账，并带上当前期间、人员、项目和风险条件。当前条件：${filterSummary.value}。`)
 const auditSource = ref<AuditWorkspaceData | null>(null)
 const inspectionLive = ref<DashboardView | null>(null)
 
@@ -424,9 +423,19 @@ function handleTrendClick(params: ECElementEvent) {
   notifyInfo(`${month}：${current.value.seriesA} ${current.value.trendA[idx]} 项，${current.value.seriesB} ${current.value.trendB[idx]} 项`)
 }
 
+function structureQuery(label: string) {
+  if (props.mode === 'audit') {
+    if (label === '高风险') return { scope: 'all', risk: 'H' }
+    if (label === '中风险') return { scope: 'all', risk: 'M' }
+    if (label === '低风险') return { scope: 'all', risk: 'L' }
+    return { scope: 'all' }
+  }
+  return { type: label }
+}
+
 function handleStructureClick(params: ECElementEvent) {
   const hit = current.value.structure.find(item => item.label === params.name)
-  if (hit) drill(hit.path, { type: hit.label })
+  if (hit) drill(hit.path, structureQuery(hit.label))
 }
 
 function wan(value: number) {
@@ -648,6 +657,9 @@ function buildAuditDashboard(
 
   const owners = [...new Set(allProjects.flatMap(item => [item.owner, ...String(item.members || '').split(/[,，、]/)].map(v => v.trim()).filter(Boolean)))]
   const lagging = activeProjects.filter(item => Number(item.progress) < 60).length
+  const subjectCode = allProjects.find(item => item.name === subjectName || item.code === subjectName)?.code
+  const issueQuery = { ...(subjectCode ? { project: subjectCode } : { scope: 'all' }), risk: 'H' }
+  const projectQuery = subjectCode ? { project: subjectCode } : { scope: 'all' }
 
   return {
     ...auditFallback,
@@ -655,10 +667,10 @@ function buildAuditDashboard(
     owners: owners.length ? owners : auditFallback.owners,
     subjects: allProjects.map(item => item.name),
     metrics: [
-      { label: '在审项目', value: String(activeProjects.length), note: lagging ? `其中 ${lagging} 项进度滞后` : `期间覆盖 ${projects.length} 个项目`, delta: filters.period, tone: 'blue', icon: Document, path: '/audit/projects', filter: { project: subjectName || undefined } },
-      { label: '高风险问题', value: String(highRisk.length), note: unlinkedHigh ? `${unlinkedHigh} 项尚未关联整改` : `期间问题 ${issues.length} 项`, delta: '需重点关注', tone: 'red', icon: Warning, path: '/audit/issues', filter: { project: subjectName || undefined } },
-      { label: '整改按期完成率', value: `${completionRate}%`, note: `逾期 ${overdueTasks.length} 项 · 跟进中 ${openTasks.length} 项`, delta: filters.period, tone: 'orange', icon: Timer, path: '/audit/rectifications', filter: { project: subjectName || undefined } },
-      { label: '累计确认挽损', value: wan(direct + cost), note: `直接 ${wan(direct)} · 降本 ${wan(cost)}`, delta: filters.period, tone: 'green', icon: Coin, path: '/audit/recoveries', filter: { project: subjectName || undefined } },
+      { label: '在审项目', value: String(activeProjects.length), note: lagging ? `其中 ${lagging} 项进度滞后` : `期间覆盖 ${projects.length} 个项目`, delta: filters.period, tone: 'blue', icon: Document, path: '/audit/projects', filter: { ...projectQuery, status: '进行中' } },
+      { label: '高风险问题', value: String(highRisk.length), note: unlinkedHigh ? `${unlinkedHigh} 项尚未关联整改` : `期间问题 ${issues.length} 项`, delta: '需重点关注', tone: 'red', icon: Warning, path: '/audit/issues', filter: issueQuery },
+      { label: '整改按期完成率', value: `${completionRate}%`, note: `逾期 ${overdueTasks.length} 项 · 跟进中 ${openTasks.length} 项`, delta: filters.period, tone: 'orange', icon: Timer, path: '/audit/rectifications', filter: projectQuery },
+      { label: '累计确认挽损', value: wan(direct + cost), note: `直接 ${wan(direct)} · 降本 ${wan(cost)}`, delta: filters.period, tone: 'green', icon: Coin, path: '/audit/recoveries', filter: projectQuery },
     ],
     trendTitle: '问题发现与整改闭环趋势',
     trendNote: `近六个月真实数量趋势（当前筛选：${filters.period}）`,
@@ -736,60 +748,41 @@ function buildInspectionFallback(): DashboardView {
     eyebrow: 'INSPECTION MANAGEMENT COCKPIT',
     title: '监察管理看板',
     description: '展示 OA 已形成的案件结果，按当前可见案件统计总量、状态、来源和主办人负荷，并可下钻到案件台账。',
-    owners: ['罗丝粉', '生豪', '嫣嫣', '佐义'],
-    subjects: ['合作商利益输送线索核查', '门店费用舞弊案件', '员工侵占公司资产案件', '定制业务业绩转移调查'],
+    owners: [] as string[],
+    subjects: [] as string[],
     metrics: [
-      { label: '在办案件', value: '18', note: '调查中 9 件 · 待结论 3 件', delta: '本月新增 4 件', tone: 'blue', icon: Tickets, path: '/inspection/cases', filter: { status: '在办' } },
-      { label: '重大敏感案件', value: '5', note: '涉及员工 8 人、合作商 6 家', delta: '按密级统计', tone: 'red', icon: Bell, path: '/inspection/cases', filter: { level: '重大' } },
-      { label: '按期办结率', value: '82.6%', note: '2 件临期 · 2 件已超期', delta: '较目标 -7.4%', tone: 'orange', icon: Timer, path: '/inspection/cases', filter: { status: '临期' } },
-      { label: '处罚金额', value: '126万', note: '当前可见案件累计', delta: '本年度累计', tone: 'green', icon: TrendCharts, path: '/inspection/cases', filter: {} },
+      { label: '案件总量', value: '—', note: '正在加载案件结果', delta: '', tone: 'blue', icon: Tickets, path: '/inspection/cases', filter: {} as Record<string, string | undefined> },
+      { label: '办理中案件', value: '—', note: '正在加载案件结果', delta: '', tone: 'orange', icon: Timer, path: '/inspection/cases', filter: { status: '办理中' } },
+      { label: '已结案', value: '—', note: '正在加载案件结果', delta: '', tone: 'green', icon: Finished, path: '/inspection/cases', filter: { status: '已结案' } },
+      { label: '处罚金额', value: '—', note: '正在加载案件结果', delta: '', tone: 'green', icon: TrendCharts, path: '/inspection/cases', filter: {} },
     ],
     trendTitle: '案件受理与调查办结趋势',
     trendNote: '按案件受理和结案归档日期统计',
     seriesA: '新增受理',
     seriesB: '调查办结',
     months: ['6月', '7月', '8月', '9月', '10月', '11月'],
-    trendA: [11, 15, 13, 18, 16, 14],
-    trendB: [8, 10, 12, 14, 15, 17],
-    attentions: [
-      { title: '材料商质量偏离案件调查周期较长', meta: '主办：罗丝粉 · 已调查 35 天 · 尚待形成结论', status: '临期案件', tone: 'danger', path: '/inspection/cases', filter: { code: 'JC2026065' } },
-      { title: '员工关联合作商未申报案件', meta: '涉及关键岗位员工 · 外围证据已完成核验', status: '敏感案件', tone: 'danger', path: '/inspection/cases', filter: { level: '敏感' } },
-      { title: '定制业务业绩转移调查证据不足', meta: '主办：嫣嫣 · 目前仅归档 1 份调查证据', status: '证据不足', tone: 'warning', path: '/inspection/cases', filter: { code: 'JC2026067' } },
-      { title: '3 起已结案件尚未上传正式案件报告', meta: '最长滞后 8 天 · 影响案件完整归档', status: '待归档', tone: 'info', path: '/inspection/cases', filter: { report: 'missing' } },
-    ],
+    trendA: [0, 0, 0, 0, 0, 0],
+    trendB: [0, 0, 0, 0, 0, 0],
+    attentions: [] as Array<{ title: string; meta: string; status: string; tone: string; path: string; filter: Record<string, string | undefined> }>,
     attentionPath: '/inspection/cases',
     pipelineTitle: '监察案件办理漏斗',
-    pipelineNote: '从受理登记到结案归档的案件分布与时效',
+    pipelineNote: '按当前筛选范围内的案件状态统计',
     pipelinePath: '/inspection/cases',
     pipeline: [
-      { label: '待立案', value: 5, note: 'OA 状态分布', tone: 'red', icon: Search, path: '/inspection/cases' },
-      { label: '调查取证', value: 9, note: '2 件接近时限', tone: 'orange', icon: Operation, path: '/inspection/cases' },
-      { label: '结论审核', value: 3, note: '平均等待 3.2 天', tone: 'blue', icon: DataAnalysis, path: '/inspection/cases' },
-      { label: '结案归档', value: 28, note: '报告完整率 89%', tone: 'green', icon: Finished, path: '/inspection/cases' },
+      { label: '办理中', value: 0, note: '—', tone: 'orange', icon: Operation, path: '/inspection/cases' },
+      { label: '已结案', value: 0, note: '—', tone: 'green', icon: Finished, path: '/inspection/cases' },
     ],
-    structureTitle: '案件来源与性质结构',
-    structureNote: '本年度受理案件按主要来源统计',
-    structureTotal: '45',
+    structureTitle: '案件来源结构',
+    structureNote: '当前筛选范围内按来源统计',
+    structureTotal: '0',
     structure: [
-      { label: '举报投诉', value: '17', ratio: '37.8%', color: '#3A7CA5', path: '/inspection/cases' },
-      { label: '审计移送', value: '13', ratio: '28.9%', color: '#D9822B', path: '/inspection/cases' },
-      { label: '模型预警', value: '9', ratio: '20.0%', color: '#6F5CC3', path: '/inspection/cases' },
-      { label: '管理交办', value: '6', ratio: '13.3%', color: '#14B89F', path: '/inspection/cases' },
+      { label: '暂无数据', value: '0', ratio: '0%', color: '#3A7CA5', path: '/inspection/cases' },
     ],
     rankingTitle: '监察人员案件负荷',
     rankingNote: '按主办人统计在办案件和超期案件',
-    ranking: [
-      { label: '罗丝粉', note: '3案在办 · 1案临期', value: 92, result: '高负荷', path: '/inspection/cases' },
-      { label: '生豪', note: '2案在办 · 4条待核线索', value: 78, result: '偏高', path: '/inspection/cases' },
-      { label: '嫣嫣', note: '2案在办 · 1案证据不足', value: 71, result: '正常', path: '/inspection/cases' },
-      { label: '佐义', note: '1案在办 · 2次走访', value: 56, result: '正常', path: '/inspection/cases' },
-    ],
+    ranking: [{ label: '暂无数据', note: '等待案件结果加载', value: 0, result: '—', path: '/inspection/cases' }],
     ledgerTitle: '重点案件办理清单',
-    ledgerRows: [
-      { code: 'JC2026065', name: '材料商原材料质量偏离案件', ownerLabel: '主办人', owner: '罗丝粉', dateLabel: '已办理', date: '35天', status: '临期', tone: 'danger', path: '/inspection/cases' },
-      { code: 'JC2026067', name: '定制业务业绩转移调查', ownerLabel: '主办人', owner: '嫣嫣', dateLabel: '证据材料', date: '1份', status: '调查中', tone: 'warning', path: '/inspection/cases' },
-      { code: 'JC2026062', name: '员工关联合作商未申报案件', ownerLabel: '主办人', owner: '生豪', dateLabel: '当前节点', date: '结论审核', status: '调查中', tone: 'info', path: '/inspection/cases' },
-    ],
+    ledgerRows: [] as Array<{ code: string; name: string; ownerLabel: string; owner: string; dateLabel: string; date: string; status: string; tone: string; path: string }>,
   }
 }
 
@@ -798,7 +791,7 @@ function bindInspection(data: Record<string, any>) {
   const total = Number(metrics.caseCount || 0)
   const active = Number(metrics.activeCases || 0)
   const closed = Number(metrics.closedCases || 0)
-  const overdue = Number((data.ageBuckets || []).find((item: any) => item.label === '60天以上')?.value || 0)
+  const overdue = Number(metrics.overdueActiveCases ?? (data.ageBuckets || []).find((item: any) => item.label === '60天以上')?.value ?? 0)
   const funnel = (data.funnel || []) as { label: string; value: number }[]
   const sources = ((data.sources || []) as { label: string; value: number }[]).filter(item => item.label)
   const sourceTotal = sources.reduce((sum, item) => sum + Number(item.value || 0), 0)
@@ -814,11 +807,11 @@ function bindInspection(data: Record<string, any>) {
   inspectionLive.value = {
     ...inspectionFallback,
     description: '展示 OA 已形成的案件结果。指标按当前可见案件统计，点击可下钻到案件台账。',
-    owners: owners.length ? owners : inspectionFallback.owners,
-    subjects: priorities.map(item => item.name).filter(Boolean),
+    owners: (data.owners as string[] | undefined)?.length ? data.owners as string[] : (owners.length ? owners : inspectionFallback.owners),
+    subjects: (data.subjects as string[] | undefined)?.length ? data.subjects as string[] : priorities.map(item => item.name).filter(Boolean),
     metrics: [
       { label: '案件总量', value: String(total), note: `办理中 ${active} 件 · 已结案 ${closed} 件`, delta: data.persisted ? '已入库结果' : '预览数据', tone: 'blue', icon: Tickets, path: '/inspection/cases', filter: {} },
-      { label: '办理中案件', value: String(active), note: `超 60 天 ${overdue} 件`, delta: '按 OA 状态统计', tone: 'orange', icon: Timer, path: '/inspection/cases', filter: {} },
+      { label: '办理中案件', value: String(active), note: `其中超 60 天 ${overdue} 件`, delta: '按 OA 状态统计', tone: 'orange', icon: Timer, path: '/inspection/cases', filter: { status: '办理中' } },
       { label: '结案率', value: percent(closed, total), note: `已结案 ${closed} 件`, delta: '结果口径', tone: 'green', icon: Finished, path: '/inspection/cases', filter: { status: '已结案' } },
       { label: '处罚金额', value: wan(Number(metrics.penaltyAmount || 0)), note: '当前可见案件累计', delta: '含历史明细', tone: 'red', icon: TrendCharts, path: '/inspection/cases', filter: {} },
     ],
@@ -831,7 +824,7 @@ function bindInspection(data: Record<string, any>) {
     trendB: (trend.closed || []).map((v: number) => Number(v || 0)),
     attentions: priorities.slice(0, 4).map(item => ({
       title: item.name,
-      meta: `${item.code} · 主办 ${item.lead || '未指定'} · 已办理 ${item.openedDays || 0} 天`,
+      meta: `${item.code} · 主办 ${displayPersonName(item.lead) || '未指定'} · 已办理 ${item.openedDays || 0} 天`,
       status: item.openedDays > 60 && item.statusCode !== 'closed' ? '超期' : item.status,
       tone: item.openedDays > 60 && item.statusCode !== 'closed' ? 'danger' : item.statusCode === 'closed' ? 'info' : 'warning',
       path: '/inspection/cases',
@@ -871,7 +864,7 @@ function bindInspection(data: Record<string, any>) {
       code: item.code,
       name: item.name,
       ownerLabel: '主办人',
-      owner: item.lead || '—',
+      owner: displayPersonName(item.lead) || '—',
       dateLabel: '受理日期',
       date: item.acceptDate || '—',
       status: item.status,
@@ -890,15 +883,40 @@ function resetFilters() {
 }
 
 function drill(path: string, query: Record<string, string | undefined>) {
+  const inherited = {
+    period: period.value,
+    owner: normalizedOwner.value === '全部人员' ? undefined : normalizedOwner.value,
+    subject: normalizedSubject.value.startsWith('全部') ? undefined : normalizedSubject.value,
+    attention: scope.value === '全部数据' ? undefined : scope.value,
+  }
   const normalized = Object.fromEntries(
-    Object.entries(query).filter((entry): entry is [string, string] => Boolean(entry[1])),
+    Object.entries({ ...inherited, ...query }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   )
   router.push({ path, query: normalized })
 }
 
-watch([period, owner, subject, scope], () => {
-  if (props.mode !== 'audit' || !auditSource.value) return
-  notifyInfo(`已按「${period.value}」重算看板指标`)
+async function loadInspection() {
+  const result = await supervisionRepository.dashboard('inspection', {
+    period: period.value,
+    owner: normalizedOwner.value,
+    subject: normalizedSubject.value,
+    scope: scope.value,
+  })
+  apiScope.value = String(result.data.scope || 'self')
+  bindInspection(result.data)
+  dataStamp.value = `案件结果 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+watch([period, owner, subject, scope], async () => {
+  if (props.mode === 'audit') {
+    if (auditSource.value) notifyInfo(`已按「${period.value}」重算看板指标`)
+    return
+  }
+  try {
+    await loadInspection()
+  } catch {
+    notifyWarning('看板筛选暂时无法更新，请稍后重试')
+  }
 })
 
 onMounted(async () => {
@@ -909,14 +927,11 @@ onMounted(async () => {
       apiScope.value = result.data.scope || 'self'
       dataStamp.value = `台账同步 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
     } else {
-      const result = await supervisionRepository.dashboard(props.mode)
-      apiScope.value = String(result.data.scope || 'self')
-      bindInspection(result.data)
-      dataStamp.value = `案件结果 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+      await loadInspection()
     }
   } catch {
-    dataStamp.value = '预览口径'
-    notifyWarning(props.mode === 'audit' ? '审计台账接口暂不可用，请稍后重试' : '看板聚合接口暂不可用，当前保留校准样例')
+    dataStamp.value = '加载失败'
+    notifyWarning(props.mode === 'audit' ? '审计台账暂时无法加载，请稍后重试' : '监察看板暂时无法加载，请稍后重试')
   }
 })
 </script>
@@ -946,7 +961,7 @@ onMounted(async () => {
 .eyebrow {
   margin: 0 0 6px;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.14em;
 }
@@ -1090,7 +1105,7 @@ onMounted(async () => {
   grid-column: 1 / -1;
   color: var(--color-text-tertiary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* ── Metrics ── */
@@ -1169,7 +1184,7 @@ onMounted(async () => {
   position: absolute;
   top: 12px;
   right: 14px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-medium);
 }
 
@@ -1201,7 +1216,7 @@ onMounted(async () => {
 
 .panel-head small {
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.12em;
 }
@@ -1637,7 +1652,7 @@ i.info { background: var(--color-info); }
 
 .ledger-table small {
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .ledger-table strong {

@@ -196,7 +196,6 @@
         </article>
       </section>
     </template>
-    <div v-if="toast" class="partner-notice">{{ toast }}</div>
   </section>
 </template>
 
@@ -209,6 +208,7 @@ import PartnerDemoNotice from './PartnerDemoNotice.vue'
 import PartnerModuleNav from './PartnerModuleNav.vue'
 import { formatWan, partnerQuery, riskTone, type ListTag, type PartnerRecord } from '@/api/partnerQuery'
 import './partner.css'
+import { notifyMessage } from '@/utils/feedback'
 
 const route = useRoute()
 const router = useRouter()
@@ -329,11 +329,7 @@ function graphOption(nodes: typeof neighborhood.value.nodes, edges: typeof neigh
   }
 }
 
-function notify(message: string) {
-  toast.value = message
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2400)
-}
+function notify(message: string) { notifyMessage(message) }
 function toggle(tag: ListTag) {
   if (!partner.value) return
   partnerQuery.toggleTag(partner.value.id, tag)

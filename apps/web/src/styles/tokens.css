@@ -17,8 +17,8 @@
   --color-surface-soft: #f7fafa;
   --color-surface-muted: #edf2f2;
   --color-text: #102a30;
-  --color-text-secondary: #4e6870;
-  --color-text-tertiary: #758e95;
+  --color-text-secondary: #3f5960;
+  --color-text-tertiary: #4f676e;
   --color-border: #e1eae8;
   --color-border-strong: #cad8d5;
   --color-border-subtle: rgba(0, 88, 109, 0.08);
@@ -26,7 +26,7 @@
   /* ── Semantic Colors (WCAG AA Checked) ── */
   --color-success: #0f8a74;
   --color-success-soft: #e8f8f3;
-  --color-warning: #c87b16;
+  --color-warning: #8a5410;
   --color-warning-soft: #fff6e6;
   --color-danger: #d44953;
   --color-danger-soft: #fff0f1;
@@ -118,7 +118,7 @@
   --el-text-color-primary: var(--color-text);
   --el-text-color-regular: var(--color-text-secondary);
   --el-text-color-secondary: var(--color-text-tertiary);
-  --el-text-color-placeholder: #92a7ad;
+  --el-text-color-placeholder: #5c747b;
   --el-border-color: var(--color-border);
   --el-border-color-light: #e8f0ee;
   --el-border-color-lighter: #eff5f4;

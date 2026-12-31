@@ -23,7 +23,6 @@
         </table>
       </div>
     </section>
-    <div v-if="toast" class="partner-notice">{{ toast }}</div>
   </section>
 </template>
 
@@ -31,11 +30,10 @@
 import { ref } from 'vue'
 import PartnerDemoNotice from '@/views/supervision/partner/PartnerDemoNotice.vue'
 import { partnerQuery, riskTone } from '@/api/partnerQuery'
+import { notifyMessage } from '@/utils/feedback'
 import '@/views/supervision/partner/partner.css'
 
 const tick = ref(0)
-const toast = ref('')
-let timer: number | undefined
 const rules = ref(partnerQuery.getRules())
 
 function refresh() {
@@ -45,8 +43,6 @@ function refresh() {
 function toggle(code: string, enabled: boolean) {
   partnerQuery.updateRule(code, { enabled: !enabled })
   refresh()
-  toast.value = `规则 ${code} 已${!enabled ? '启用' : '停用'}（演示状态）`
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2400)
+  notifyMessage(`规则 ${code} 已${!enabled ? '启用' : '停用'}`)
 }
 </script>

@@ -504,8 +504,6 @@
         </div>
       </div>
     </div>
-
-    <div v-if="toast" class="presence-toast" role="status">{{ toast }}</div>
   </section>
 </template>
 
@@ -518,6 +516,7 @@ import { employeePortrait } from '@/api/employeePortrait'
 import { presenceApi, type PresenceBundle, type PresenceHealth, type PresenceOrgDay, type PresenceRow, type PresenceSegment, type PresenceSourceDoc } from '@/api/presence'
 import { authStore } from '@/stores/auth'
 import '../employee/employee.css'
+import { notifyMessage } from '@/utils/feedback'
 
 const PATTERN_ORDER = ['on_site', 'short_leave', 'travel', 'base_during_travel', 'punch_only', 'remote_online', 'leave_or_rest', 'unknown']
 const PATTERN_LABEL: Record<string, string> = {
@@ -1098,7 +1097,7 @@ async function loadBundle(from?: string, to?: string) {
     loadedTo.value = nextTo
     selectedOrgs.value = [...orgOptions.value]
     page.value = 1
-    showToast('已加载真实数据')
+    notify('已加载真实数据')
   } catch (err) {
     bundle.value = null
     error.value = err instanceof Error ? err.message : '轨迹日批读取失败'
@@ -1286,7 +1285,7 @@ async function ensureTimeline(row: PresenceRow) {
     touchBundle()
   } catch {
     row.segments = { timeline: [], declared: [], observed: [], support: [] }
-    showToast('轨迹明细加载失败')
+    notify('轨迹明细加载失败')
   } finally {
     if (timelineLoading.value === row.id) timelineLoading.value = ''
   }
@@ -1310,7 +1309,7 @@ function openPersonDay(no: string, date: string) {
   } else {
     const current = pageRows.value.find((item) => item.employeeNo === no)
     if (current) openId.value = current.id
-    showToast(`已切换到 ${date.slice(5)} 的同人轨迹`)
+    notify(`已切换到 ${date.slice(5)} 的同人轨迹`)
   }
   void ensureTimeline(target)
   void scrollToOpenRow()
@@ -1335,14 +1334,14 @@ async function openSource(seg: PresenceSegment, row?: PresenceRow) {
   }
 }
 async function saveNote(row: PresenceRow) {
-  if (!noteAuthor.value) { showToast('请先填写撰写人姓名'); return }
+  if (!noteAuthor.value) { notify('请先填写撰写人姓名'); return }
   if (!noteDraft.value) return
   localStorage.setItem('presence_note_author', noteAuthor.value)
   const res = await presenceApi.addNote({ employeeNo: row.employeeNo, bizDate: row.date, content: noteDraft.value, author: noteAuthor.value })
   row.notes.push(res.data)
   noteDraft.value = ''
   touchBundle()
-  showToast('备注已保存到数据库')
+  notify('备注已保存到数据库')
 }
 async function removeNote(row: PresenceRow, noteId: string) {
   if (!window.confirm('确认删除这条备注吗？')) return
@@ -1352,7 +1351,7 @@ async function removeNote(row: PresenceRow, noteId: string) {
 }
 
 function confirmExport() {
-  if (!exportPurpose.value) { showToast('请填写导出用途'); return }
+  if (!exportPurpose.value) { notify('请填写导出用途'); return }
   const header = ['日期', '工号', '姓名', '一级部门', '完整部门', '应出勤状态', '轨迹', '首地点', '末地点', '城市路径', '形态', '信号', '标注', '备注数']
   const csvEsc = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
   const lines = [header.map(csvEsc).join(','), ...sortedRows.value.map((row) => [row.date, row.employeeNo, row.name, row.org, row.orgFull || row.org, row.expectText, row.trajectory, row.startPlace, row.endPlace, row.cityPath, PATTERN_LABEL[row.pattern] || row.pattern, row.signal, row.marks.join('；'), row.notes.length].map(csvEsc).join(','))]
@@ -1363,16 +1362,12 @@ function confirmExport() {
   a.download = `员工行为轨迹_${dateFrom.value}_${dateTo.value}_${sortedRows.value.length}条.csv`
   a.click()
   URL.revokeObjectURL(url)
-  showToast(`已导出 ${sortedRows.value.length} 条 CSV · 用途：${exportPurpose.value}`)
+  notify(`已导出 ${sortedRows.value.length} 条 CSV · 用途：${exportPurpose.value}`)
   exportOpen.value = false
   exportPurpose.value = ''
 }
 
-function showToast(message: string) {
-  toast.value = message
-  window.clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => { toast.value = '' }, 2400)
-}
+function notify(message: string) { notifyMessage(message) }
 
 function resolveFreezeMonths(from: string, to: string) {
   const map = bundle.value?.orgsByMonth || {}

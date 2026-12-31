@@ -294,7 +294,7 @@ watch(
 .kv-grid { display: grid; grid-template-columns: 84px minmax(0, 1fr) 84px minmax(0, 1fr); border: 1px solid #ebeef5; border-radius: 6px; overflow: hidden; font-size: 13px;
   .k, .v { padding: 8px 10px; border-bottom: 1px solid #ebeef5; line-height: 1.5; }
   .k { background: #f5f7fa; color: #606266; white-space: nowrap; display: flex; align-items: flex-start; gap: 4px;
-    em { font-style: normal; font-size: 11px; color: #fff; background: #1890ff; border-radius: 8px; padding: 0 5px; line-height: 16px; margin-top: 2px; }
+    em { font-style: normal; font-size: 12px; color: #fff; background: #1890ff; border-radius: 8px; padding: 0 5px; line-height: 16px; margin-top: 2px; }
   }
   .v { color: #303133; word-break: break-all; overflow-wrap: anywhere; min-width: 0; }
   .v.wide { grid-column: span 3; }

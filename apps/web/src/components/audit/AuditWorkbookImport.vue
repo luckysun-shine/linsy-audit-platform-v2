@@ -58,6 +58,7 @@
 import { computed, ref } from 'vue'
 import { UploadFilled } from '@element-plus/icons-vue'
 import { auditRepository, type BusinessImportBatch } from '@/api/audit'
+import { confirmAction } from '@/utils/feedback'
 
 const emit = defineEmits<{ committed: [batch: BusinessImportBatch] }>()
 const fileInput = ref<HTMLInputElement>()
@@ -128,6 +129,7 @@ async function commit() {
 
 async function rollback() {
   if (!batch.value) return
+  if (!await confirmAction({ title: '回滚本批次', message: '回滚会撤销本批次已写入的审计数据，且不能自动恢复。确认继续？', confirmText: '确认回滚' })) return
   loading.value = true
   error.value = ''
   try {
@@ -157,7 +159,7 @@ function reset() {
 .picker-actions{display:flex;gap:10px;margin:18px 0 8px}
 .picker small{color:var(--color-text-tertiary)}
 header{display:flex;justify-content:space-between}
-header span{color:var(--linsy-vitality-strong);font-size:11px}
+header span{color:var(--linsy-vitality-strong);font-size: 12px}
 header h3{margin:5px 0}
 header p{margin:0;color:var(--color-text-secondary)}
 header em{height:max-content;padding:6px 9px;border-radius:8px;font-style:normal;background:#fff0dc}
@@ -166,12 +168,12 @@ header em.ready,header em.committed{color:#087d69;background:#ddf8f1}
 .counts article,.sheets article,.errors,.success{padding:13px;border:1px solid var(--color-border);border-radius:11px;background:white}
 .counts b,.counts span,.sheets span,.sheets b,.sheets small{display:block}
 .counts b{font-size:23px}
-.counts span,.sheets span,.sheets small{color:var(--color-text-tertiary);font-size:11px}
+.counts span,.sheets span,.sheets small{color:var(--color-text-tertiary);font-size: 12px}
 .counts .bad b{color:#c64d58}
 .sheets b{margin:5px 0}
-.sheets p{color:#b63843;font-size:11px}
+.sheets p{color:#b63843;font-size: 12px}
 .errors{max-height:190px;overflow:auto;margin-top:12px}
-.errors article{display:grid;grid-template-columns:150px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-border);font-size:11px}
+.errors article{display:grid;grid-template-columns:150px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--color-border);font-size: 12px}
 .errors p{margin:0}
 .success{margin-top:12px;color:#087d69;background:#effcf8}
 footer{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}

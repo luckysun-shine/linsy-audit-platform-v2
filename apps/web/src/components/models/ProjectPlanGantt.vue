@@ -288,9 +288,9 @@ function toRow(project: ModelProject, monthSet: Set<string>) {
 .gantt-head .gantt-meta{color:var(--color-text-secondary);font-size:12px;font-weight:650;background:#f7faf9}
 .gantt-months,.gantt-track{display:grid;grid-template-columns:repeat(var(--month-count),minmax(76px,1fr))}
 .gantt-months span{display:grid;justify-items:center;gap:2px;padding:8px 4px;border-left:1px solid #edf2f1;color:var(--color-text-secondary);font-size:12px}
-.gantt-months em{color:var(--color-text-tertiary);font-size:11px;font-style:normal}
+.gantt-months em{color:var(--color-text-tertiary);font-size: 12px;font-style:normal}
 .gantt-months b{font-size:13px}
-.gantt-months small{color:var(--color-text-tertiary);font-size:11px}
+.gantt-months small{color:var(--color-text-tertiary);font-size: 12px}
 .gantt-months span.current{background:#e8fbf6;color:var(--linsy-immersive)}
 .gantt-months span.busy small{color:var(--linsy-immersive);font-weight:700}
 .gantt-group>header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--color-border);border-left:3px solid var(--linsy-vitality-strong);background:#f3f9f8}
@@ -304,7 +304,7 @@ function toRow(project: ModelProject, monthSet: Set<string>) {
 .gantt-row .code{margin-right:6px;color:var(--linsy-immersive);font-size:12px;font-weight:700}
 .gantt-row strong,.gantt-row small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gantt-row strong{font-size:13px}
-.gantt-row small{display:block;margin-top:3px;color:var(--color-text-tertiary);font-size:11px}
+.gantt-row small{display:block;margin-top:3px;color:var(--color-text-tertiary);font-size: 12px}
 .gantt-track{position:relative;min-height:52px;align-items:stretch}
 .gantt-track>i{border-left:1px solid #f1f5f4}
 .gantt-track>i.current{background:rgba(58,239,208,.08)}
@@ -316,7 +316,7 @@ function toRow(project: ModelProject, monthSet: Set<string>) {
 .gantt-bar.maintenance{background:#d86b6b}
 .gantt-bar.overdue{background:#d76565}
 .gantt-bar.milestone{border-radius:999px}
-.gantt-bar b{position:relative;z-index:1;font-size:11px;font-weight:700}
+.gantt-bar b{position:relative;z-index:1;font-size: 12px;font-weight:700}
 .gantt-bar>i{position:absolute;inset:0 auto 0 0;background:rgba(255,255,255,.22)}
 .gantt-out{position:absolute;inset:0;display:grid;place-items:center;color:var(--color-text-tertiary);font-size:12px}
 @media(max-width:900px){.gantt-toolbar,.gantt-tools{align-items:stretch;flex-direction:column}.gantt-summary{grid-template-columns:repeat(2,1fr)}.gantt-board{min-width:calc(240px + var(--month-count) * 72px)}.gantt-head,.gantt-row{grid-template-columns:240px minmax(0,1fr)}}

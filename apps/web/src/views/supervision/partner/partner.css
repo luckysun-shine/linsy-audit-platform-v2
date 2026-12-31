@@ -72,7 +72,7 @@
 .partner-focus-list button > i { color: var(--linsy-immersive); font-style: normal; }
 .partner-score { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .partner-score-hero { width: 72px; height: 72px; border-radius: 16px; font-size: 26px; line-height: 1; }
-.partner-score-hero small { font-size: 11px; font-weight: 550; }
+.partner-score-hero small { font-size: 12px; font-weight: 550; }
 .partner-score.danger, .ui-status--danger { color: var(--color-danger); background: var(--color-danger-soft); }
 .partner-score.warning { color: #a6620a; background: var(--color-warning-soft); }
 .partner-score.success { color: var(--color-success); background: var(--color-success-soft); }
@@ -165,7 +165,7 @@
 .partner-related-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .partner-related small, .partner-related em { display: block; color: var(--color-text-secondary); font-style: normal; }
 .partner-related > em { display: grid; text-align: right; }
-.partner-related b.partner-link { color: var(--linsy-immersive); font-size: 11px; font-weight: 550; }
+.partner-related b.partner-link { color: var(--linsy-immersive); font-size: 12px; font-weight: 550; }
 .partner-timeline .before { color: #92a7ad; text-decoration: line-through; }
 .partner-timeline .note { color: #9a5b0c; }
 .partner-check-list { margin: 8px 0 0; padding-left: 18px; color: var(--color-text-secondary); }

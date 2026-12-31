@@ -261,14 +261,14 @@ async function submit() {
   display: block;
   margin-top: 2px;
   color: rgba(203, 233, 234, 0.78);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.16em;
 }
 
 .eyebrow {
   margin: 0;
   color: var(--linsy-vitality);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-bold);
   letter-spacing: 0.16em;
 }
@@ -377,14 +377,14 @@ async function submit() {
 
 .mobile-brand small {
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.12em;
 }
 
 .form-head .ui-eyebrow {
   display: inline-block;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.14em;
   text-transform: uppercase;

@@ -186,7 +186,7 @@
             </thead>
             <tbody>
               <tr v-if="!filtered.length"><td colspan="9" class="ui-empty">没有符合筛选条件的合作商</td></tr>
-              <tr v-for="item in filtered" :key="item.id" class="is-clickable" @click="openPartner(item.id)">
+              <tr v-for="item in filtered" :key="item.id" class="is-clickable" tabindex="0" @click="openPartner(item.id)" @keydown.enter.prevent="openPartner(item.id)" @keydown.space.prevent="openPartner(item.id)">
                 <td><b class="partner-score" :class="riskTone(item.riskLevel)">{{ item.riskScore }}</b></td>
                 <td>
                   <a href="#" @click.prevent.stop="openPartner(item.id)">{{ item.name }}</a>
@@ -219,7 +219,6 @@
         </div>
       </section>
     </template>
-    <div v-if="toast" class="partner-notice">{{ toast }}</div>
   </section>
 </template>
 
@@ -232,6 +231,7 @@ import PartnerDemoNotice from './PartnerDemoNotice.vue'
 import PartnerModuleNav from './PartnerModuleNav.vue'
 import { formatWan, partnerQuery, riskTone, type PartnerRecord, type PartnerSort } from '@/api/partnerQuery'
 import './partner.css'
+import { notifyMessage } from '@/utils/feedback'
 
 const route = useRoute()
 const router = useRouter()
@@ -308,11 +308,7 @@ const ruleOption = computed<EChartsCoreOption>(() => ({
   series: [{ type: 'pie', radius: ['46%', '70%'], center: ['50%', '42%'], label: { show: false }, data: partnerQuery.ruleHitStats.map((item) => ({ value: item.count, name: item.category, itemStyle: { color: item.color } })) }],
 }))
 
-function notify(message: string) {
-  toast.value = message
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2400)
-}
+function notify(message: string) { notifyMessage(message) }
 function openPartner(id: string) { router.push(`/supervision/partners/${id}`) }
 function openPerson(item: PartnerRecord) { router.push({ path: '/supervision/partners/person-search', query: { q: item.legalPerson, key: item.personKey } }) }
 function jumpDirectory(payload: { risk?: string; department?: string } = {}) {

@@ -202,14 +202,13 @@
         <button type="button" class="primary" @click="submitRequirement">提交需求</button>
       </template>
     </el-dialog>
-
-    <Transition name="toast"><div v-if="toast" class="toast">{{ toast }}</div></Transition>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { authStore } from '@/stores/auth'
+import { notifyMessage } from '@/utils/feedback'
 import {
   positionSkillApi,
   type PositionSkillApplication,
@@ -247,11 +246,7 @@ const filtered = computed(() => {
   })
 })
 
-function notify(message: string) {
-  toast.value = message
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2500)
-}
+function notify(message: string) { notifyMessage(message) }
 function formatTime(value: string) {
   return value ? value.replace('T', ' ').slice(0, 16) : '—'
 }
@@ -287,7 +282,7 @@ async function load() {
     applications.value = (await positionSkillApi.applications()).data.items
     requirements.value = (await positionSkillApi.requirements()).data.items
   } catch {
-    notify('岗位技能接口暂不可用')
+    notify('岗位技能暂时无法加载，请稍后重试')
   }
 }
 async function openSkill(item: PositionSkillItem) {
@@ -366,14 +361,14 @@ onMounted(load)
 .primary{border-color:var(--linsy-immersive)!important;color:white!important;background:var(--linsy-immersive)!important}
 .primary:disabled{opacity:.5;cursor:not-allowed}
 .source-note{display:flex;align-items:center;gap:12px;margin:18px 0 13px;padding:11px 14px;border:1px solid #cde9e3;border-radius:12px;background:#f1fbf8}
-.source-note>span{padding:4px 7px;border-radius:6px;color:#087d6d;font-size:11px;background:#dff7f0}
+.source-note>span{padding:4px 7px;border-radius:6px;color:#087d6d;font-size: 12px;background:#dff7f0}
 .source-note p{margin:0;color:var(--color-text-secondary);font-size:12px}
 .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:13px}
 .metrics article{padding:17px;border:1px solid rgba(0,88,109,.08);border-radius:14px;background:white;box-shadow:var(--shadow-card)}
 .metrics span,.metrics strong,.metrics small{display:block}
 .metrics span{color:var(--color-text-secondary);font-size:12px}
 .metrics strong{margin:6px 0;font-size:25px;font-variant-numeric:tabular-nums}
-.metrics small{color:var(--color-text-tertiary);font-size:11px}
+.metrics small{color:var(--color-text-tertiary);font-size: 12px}
 .tabs{display:flex;gap:8px;margin-bottom:13px}
 .tabs button{padding:8px 14px;border:1px solid var(--color-border);border-radius:999px;background:white;cursor:pointer}
 .tabs button.active{color:var(--linsy-immersive);font-weight:700;border-color:#b7ddd4;background:var(--linsy-vitality-soft)}
@@ -387,7 +382,7 @@ onMounted(load)
 .workspace aside em{color:var(--color-text-tertiary);font-size:12px;font-style:normal}
 .workspace aside footer{margin-top:20px;padding:12px;border-radius:9px;background:#f4f8f7}
 .workspace aside footer strong,.workspace aside footer span{display:block}
-.workspace aside footer span{margin-top:5px;color:var(--color-text-tertiary);font-size:10px;line-height:1.6}
+.workspace aside footer span{margin-top:5px;color:var(--color-text-tertiary);font-size: 12px;line-height:1.6}
 .workspace>main,.board{padding:16px}
 .toolbar{display:flex;gap:8px;margin-bottom:12px}
 .skill-list,.board{display:grid;gap:8px}
@@ -405,7 +400,7 @@ onMounted(load)
 .detail p,.detail pre{line-height:1.8;white-space:pre-wrap}
 .detail dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .detail dl div,.detail section{margin-top:12px;padding:12px;border-radius:10px;background:#f5f9f8}
-.detail dt{color:var(--color-text-tertiary);font-size:11px}
+.detail dt{color:var(--color-text-tertiary);font-size: 12px}
 .detail dd{margin:4px 0 0}
 .detail-actions{margin-top:16px}
 .editor{display:grid;grid-template-columns:1fr 1fr;gap:13px}

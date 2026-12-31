@@ -10,7 +10,7 @@ export interface ToolWorkspace {persisted:boolean;migrationPending:boolean;subsc
 export const reportToolOperationsRepository={
   reports:()=>request.get<unknown,Envelope<ReportWorkspace>>('/v2/operations/reports',{silentError:true} as any),
   subscribeReport:(id:string,enabled:boolean)=>request.put<unknown,Envelope<{persisted:boolean;reportId:string;enabled:boolean}>>(`/v2/operations/reports/${encodeURIComponent(id)}/subscription`,{enabled}),
-  runReport:(id:string,filters:Record<string,string>)=>request.post<unknown,Envelope<{persisted:boolean;reportId:string;status:string;rowCount:number}>>(`/v2/operations/reports/${encodeURIComponent(id)}/run`,{filters}),
+  runReport:(id:string,filters:Record<string,string>)=>request.post<unknown,Envelope<{persisted:boolean;reportId:string;status:string;rowCount:number;sourceLive?:boolean;previewRows?:Array<Record<string,unknown>>;columns?:string[];source?:string;sourceUnavailableReason?:string}>>(`/v2/operations/reports/${encodeURIComponent(id)}/run`,{filters}),
   exportReport:(id:string,filters:Record<string,string>,format='xlsx')=>request.post<unknown,Envelope<{persisted:boolean;task:OperationTask}>>(`/v2/operations/reports/${encodeURIComponent(id)}/exports`,{filters,format}),
   reportTaskAction:(code:string,action:'cancel'|'retry')=>request.post<unknown,Envelope<{persisted:boolean;task:OperationTask}>>(`/v2/operations/report-tasks/${encodeURIComponent(code)}/${action}`,{}),
   downloadReportResult:(code:string)=>request.get<unknown,Blob>(`/v2/operations/report-tasks/${encodeURIComponent(code)}/result`,{responseType:'blob'} as any),

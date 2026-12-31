@@ -18,10 +18,6 @@
             {{ item }}
           </button>
         </div>
-        <button class="export-btn" type="button" @click="notifySuccess(`${profile.pageTitle}简报已生成`)">
-          <el-icon><Download /></el-icon>
-          <span>生成简报</span>
-        </button>
       </div>
     </header>
 
@@ -36,7 +32,7 @@
       </div>
 
       <div class="role-switch">
-        <span>{{ liveData ? '账号权限视图' : '预览权限视图' }}</span>
+        <span>{{ liveData ? '账号权限视图' : loadError ? '数据暂不可用' : '正在加载' }}</span>
         <div class="role-pills">
           <button
             v-for="item in roleOptions"
@@ -52,7 +48,7 @@
 
       <div class="data-state">
         <i :class="{ warning: Boolean(loadError) }"></i>
-        <span>{{ loadError ? '当前展示预览数据' : '数据已同步' }}</span>
+        <span>{{ loadError ? '正式数据暂不可用' : liveData ? '数据已同步' : '正在加载' }}</span>
         <strong class="tabular-nums">{{ dataUpdatedLabel }}</strong>
       </div>
     </section>
@@ -116,6 +112,7 @@
           <b class="count-badge tabular-nums">{{ profile.focus.length }}</b>
         </header>
         <div class="attention-list">
+          <p v-if="!profile.focus.length" class="panel-empty">当前没有需要优先处理的事项。</p>
           <button
             v-for="item in profile.focus"
             :key="item.title"
@@ -159,7 +156,7 @@
             v-for="(step, index) in profile.pipeline"
             :key="step.label"
             type="button"
-            @click="notifyInfo(`${step.label}：${step.count} 项（${step.note}）`)"
+            @click="navigate(profile.pipelinePath, step.label)"
           >
             <span :class="step.tone"><el-icon><component :is="step.icon" /></el-icon></span>
             <strong class="tabular-nums">{{ step.count }}</strong>
@@ -184,7 +181,7 @@
             v-for="item in profile.workload"
             :key="item.label"
             type="button"
-            @click="notifyInfo(`${item.label}：当前负荷 ${item.value}%（${item.note}）`)"
+            @click="navigate(profile.focusPath, item.label)"
           >
             <span>
               <b>{{ item.label }}</b>
@@ -231,11 +228,12 @@
           </button>
         </header>
         <div class="briefing-list">
+          <p v-if="!profile.briefings.length" class="panel-empty">暂无新的审监动态。关注事项请查看上方清单。</p>
           <button
             v-for="item in profile.briefings"
             :key="item.title"
             type="button"
-            @click="notifyInfo(`${item.title}：${item.detail}`)"
+            @click="navigate(profile.focusPath, item.title)"
           >
             <span :class="item.tone"><el-icon><component :is="item.icon" /></el-icon></span>
             <p>
@@ -266,7 +264,6 @@ import {
   DataBoard,
   Document,
   DocumentAdd,
-  Download,
   Files,
   Finished,
   Lock,
@@ -284,7 +281,8 @@ import {
 } from '@element-plus/icons-vue'
 import AppEChart from '@/components/charts/AppEChart.vue'
 import { managementRepository, type ManagementDashboardData } from '@/api/management'
-import { notifyInfo, notifySuccess } from '@/utils/feedback'
+import { authStore } from '@/stores/auth'
+import { notifyInfo } from '@/utils/feedback'
 
 type RoleKey = 'chief' | 'inspectionLead' | 'auditLead' | 'digitalLead' | 'inspector' | 'auditor'
 type Tone = 'blue' | 'green' | 'orange' | 'purple' | 'red' | 'cyan'
@@ -732,7 +730,22 @@ const roleOptions = computed(() => {
 const profile = computed<RoleProfile>(() => {
   const base = profiles[activeRole.value]
   const data = liveData.value
-  if (!data || data.roleKey !== activeRole.value) return base
+  if (!data || data.roleKey !== activeRole.value) {
+    return {
+      ...base,
+      user: authStore.state.user?.name || '当前用户',
+      metrics: base.metrics.map(item => ({ ...item, value: '—', note: loadError.value ? '正式数据暂不可用' : '正在加载正式数据', delta: '', deltaTone: 'neutral' })),
+      trendA: base.trendA.map(() => 0),
+      trendB: base.trendB.map(() => 0),
+      focus: [],
+      pipeline: base.pipeline.map(item => ({ ...item, count: 0, note: '—' })),
+      workloadTitle: '承办人事项量',
+      workloadSubtitle: '按本统计周期承办事项数，相对最高承办人折算',
+      workload: [],
+      workloadRate: 0,
+      briefings: [],
+    }
+  }
   return {
     ...base,
     role: data.roleName,
@@ -744,14 +757,18 @@ const profile = computed<RoleProfile>(() => {
         : item,
     ),
     trendTitle: data.trend.title,
+    trendSubtitle: `${data.trend.seriesA}与${data.trend.seriesB}的月度数量`,
     seriesA: data.trend.seriesA,
     seriesB: data.trend.seriesB,
     trendLabels: data.trend.labels,
     trendA: data.trend.a,
     trendB: data.trend.b,
-    focus: data.focus.length ? data.focus : base.focus,
+    focus: data.focus,
     pipeline: base.pipeline.map((item, index) => (data.pipeline[index] ? { ...item, ...data.pipeline[index] } : item)),
-    workload: data.workload.length ? data.workload : base.workload,
+    workloadTitle: '承办人事项量',
+    workloadSubtitle: '按本统计周期承办事项数，相对最高承办人折算',
+    workload: data.workload,
+    briefings: [],
     workloadRate: data.workload.length
       ? Math.round(data.workload.reduce((sum, item) => sum + item.value, 0) / data.workload.length)
       : base.workloadRate,
@@ -839,7 +856,7 @@ async function loadDashboard() {
     if (activeRole.value !== result.data.roleKey) activeRole.value = result.data.roleKey
   } catch {
     liveData.value = null
-    loadError.value = '正式聚合接口暂不可用；当前展示预览数据，后端恢复连接后可点击重新连接。'
+    loadError.value = '管理看板暂时无法加载，请稍后重试。当前没有展示预览样例。'
   }
 }
 
@@ -883,7 +900,7 @@ onMounted(loadDashboard)
 .eyebrow {
   margin: 0 0 6px;
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.14em;
 }
@@ -1295,7 +1312,7 @@ onMounted(loadDashboard)
 
 .panel-head small {
   color: var(--linsy-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.12em;
 }

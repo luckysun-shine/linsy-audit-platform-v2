@@ -30,7 +30,6 @@
         </tbody>
       </table>
     </section>
-    <div v-if="toast" class="partner-notice">{{ toast }}</div>
   </section>
 </template>
 
@@ -39,6 +38,7 @@ import { ref } from 'vue'
 import PartnerDemoNotice from '@/views/supervision/partner/PartnerDemoNotice.vue'
 import { partnerQuery } from '@/api/partnerQuery'
 import '@/views/supervision/partner/partner.css'
+import { notifyMessage } from '@/utils/feedback'
 
 const type = ref('地址')
 const value = ref('')
@@ -47,11 +47,7 @@ const list = ref(partnerQuery.getNoiseFilters())
 const toast = ref('')
 let timer: number | undefined
 
-function notify(message: string) {
-  toast.value = message
-  window.clearTimeout(timer)
-  timer = window.setTimeout(() => { toast.value = '' }, 2400)
-}
+function notify(message: string) { notifyMessage(message) }
 function refresh() { list.value = partnerQuery.getNoiseFilters() }
 function add() {
   if (!value.value.trim()) return notify('请输入要去噪的地址/电话/邮箱')
