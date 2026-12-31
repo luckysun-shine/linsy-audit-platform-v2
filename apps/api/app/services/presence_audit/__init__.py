@@ -6,5 +6,6 @@ from .bundle import (
     list_data_issues,
     load_bundle,
     load_day_timeline,
+    load_face_photo,
     load_source_doc,
 )

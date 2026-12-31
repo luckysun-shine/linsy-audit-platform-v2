@@ -8,11 +8,15 @@ import uuid
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
+from urllib.request import Request, urlopen
 
 import pymysql
 
 DEDUP_WINDOW_SEC = 60
+PHOTO_MAX_BYTES = 5 * 1024 * 1024
+PHOTO_TIMEOUT_SEC = 15
 _READ_INDEX_READY = False
 _READ_INDEXES = (
     ("dws_employee_day", "idx_eday_biz_date", "biz_date, employee_no"),
@@ -228,13 +232,15 @@ def format_travel_doc(legs: list[dict]) -> dict:
     max_end = max(end_times) if end_times else (max(ends) if ends else "—")
     departs = list(dict.fromkeys((r.get("depart_city") or "").strip() for r in legs_sorted if (r.get("depart_city") or "").strip()))
     dests = list(dict.fromkeys((r.get("dest_city") or "").strip() for r in legs_sorted if (r.get("dest_city") or "").strip()))
+    modes = list(dict.fromkeys((r.get("transport_mode") or "").strip() for r in legs_sorted if (r.get("transport_mode") or "").strip()))
     fields = [
         ["*单据编码", t["request_no"]],
-        ["*单据状态", t.get("request_status_raw") or "—"],
+        ["*单据状态", t.get("request_status_raw") or t.get("request_status") or "—"],
         ["出差人.工号 / 姓名", f"{t.get('employee_no') or '—'} / {t.get('employee_name') or '—'}"],
         ["部门.名称", t.get("org_name") or "—"],
         ["出发地", "、".join(departs) or "—"],
         ["目的地", "、".join(dests) or "—"],
+        ["交通方式", "、".join(modes) or "—"],
         ["*开始时间（最早）" if len(legs_sorted) > 1 and not start_times else "*开始时间", min_start],
         ["*结束时间（最晚）" if len(legs_sorted) > 1 and not end_times else "*结束时间", max_end],
     ]
@@ -245,14 +251,17 @@ def format_travel_doc(legs: list[dict]) -> dict:
             ed = str(r.get("end_date") or "—")
             dc = r.get("depart_city") or "—"
             tc = r.get("dest_city") or "—"
-            leg_lines.append(f"{i}. {sd} ~ {ed}（{dc} → {tc}）")
+            mode = (r.get("transport_mode") or "").strip()
+            extra = f" · {mode}" if mode else ""
+            leg_lines.append(f"{i}. {sd} ~ {ed}（{dc} → {tc}）{extra}")
         fields.append([f"行程明细（共 {len(legs_sorted)} 段）", "\n".join(leg_lines)])
     fields.extend([
         ["*是否有同行人", t.get("has_companion") or "—"],
         ["同行人.工号", t.get("companion_nos") or "—"],
         ["同行人.姓名", t.get("companion_names") or "—"],
-        ["*事由", (t.get("reason") or "—")[:200]],
+        ["*事由", t.get("reason") or "—"],
         ["*申请日期", t.get("apply_date_raw") or "—"],
+        ["源行号", str(t.get("source_row_id") or "—")],
     ])
     return {
         "type": "差旅申请",
@@ -317,6 +326,15 @@ TRACK_LABEL = {
     "support": "旁证",
 }
 
+EVENT_TYPE_LABEL = {
+    "boot": "开机",
+    "login": "登录",
+    "unlock": "解锁",
+    "lock": "锁屏",
+    "shutdown": "关机",
+    "other": "其他",
+}
+
 
 def seg_sort_key(item: dict):
     t = item.get("sortTime") or item.get("time") or ""
@@ -362,11 +380,12 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
 
         cur.execute(
             """
-            SELECT employee_no, biz_date, org_name, employee_name, expect_type, expect_doc_no,
+            SELECT employee_no, biz_date, org_name, employee_name, home_site_code, expect_type,
+                   expect_site_code, expect_city, expect_doc_type, expect_doc_no,
                    companions_text, punch_in_time, punch_out_time, punch_count, face_pass_count,
-                   session_bound, active_minutes, remote_session, ticket_link_status,
-                   travel_city, travel_request_no, mark_text, trajectory_pattern, trajectory_text,
-                   start_place_name, end_place_name, city_path
+                   face_first_in_time, face_last_out_time, session_bound, active_minutes, remote_session,
+                   ticket_link_status, travel_city, travel_request_no, mark_text, trajectory_pattern,
+                   trajectory_text, start_place_name, end_place_name, city_path, segment_count
               FROM dws_employee_day
              WHERE biz_date BETWEEN %s AND %s
              ORDER BY biz_date, org_name, employee_no
@@ -412,9 +431,47 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
                     if plate:
                         plate_map[str(parking["stg_id"])] = plate
 
+        face_photo_ids: set[str] = set()
+        face_ids = sorted(
+            {
+                str(s.get("source_record_id"))
+                for s in segs
+                if s.get("segment_type") in ("on_site", "leave_site") and s.get("source_record_id")
+            }
+        )
+        if face_ids:
+            for i in range(0, len(face_ids), 200):
+                chunk = face_ids[i : i + 200]
+                placeholders = ",".join(["%s"] * len(chunk))
+                cur.execute(
+                    f"""
+                    SELECT stg_id
+                      FROM stg_door_open
+                     WHERE stg_id IN ({placeholders})
+                       AND image_url IS NOT NULL AND TRIM(image_url) <> ''
+                    """,
+                    chunk,
+                )
+                for face in cur.fetchall():
+                    face_photo_ids.add(str(face["stg_id"]))
+                missing = [item for item in chunk if item not in face_photo_ids]
+                if missing:
+                    miss_placeholders = ",".join(["%s"] * len(missing))
+                    cur.execute(
+                        f"""
+                        SELECT source_record_id
+                          FROM ods_face_pass
+                         WHERE source_record_id IN ({miss_placeholders})
+                           AND image_url IS NOT NULL AND TRIM(image_url) <> ''
+                        """,
+                        missing,
+                    )
+                    for face in cur.fetchall():
+                        face_photo_ids.add(str(face["source_record_id"]))
+
         cur.execute(
             """
-            SELECT employee_no, biz_date, title FROM dws_trajectory_mark
+            SELECT employee_no, biz_date, title, detail, rule_code, severity FROM dws_trajectory_mark
              WHERE biz_date BETWEEN %s AND %s
              ORDER BY severity, title
             """,
@@ -455,8 +512,9 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
                 cur.execute(
                     f"""
                     SELECT request_no, employee_no, employee_name, org_name, dest_city, depart_city,
-                           start_date, end_date, start_time, end_time, request_status_raw, has_companion,
-                           companion_nos, companion_names, reason, apply_date_raw
+                           transport_mode, start_date, end_date, start_time, end_time, request_status_raw,
+                           request_status, has_companion, companion_nos, companion_names, reason,
+                           apply_date_raw, source_row_id
                       FROM v_ods_travel_request
                      WHERE request_no IN ({placeholders})
                     """,
@@ -469,23 +527,34 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
                     if no not in source_docs:
                         source_docs[no] = format_travel_doc(legs)
 
-    # 轻量附带：终端会话是否内网（避免大字段撑爆 bundle）
     session_meta: dict[str, dict] = {}
+    sessions_by_day: dict[tuple, list] = {}
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT session_id, remote_flag
+            SELECT session_id, employee_no, biz_date, remote_flag, terminal_ip, mac_addr,
+                   terminal_name, employee_account, terminal_user, asset_no,
+                   start_time, end_time, active_minutes
               FROM dwd_work_session
              WHERE biz_date BETWEEN %s AND %s
             """,
             (date_from, date_to),
         )
-        session_meta = {r["session_id"]: r for r in cur.fetchall()}
+        for sess in cur.fetchall():
+            session_meta[sess["session_id"]] = sess
+            sessions_by_day.setdefault((sess["employee_no"], str(sess["biz_date"])), []).append(sess)
 
     mark_map: dict[tuple, list] = {}
     for m in marks:
         key = (m["employee_no"], str(m["biz_date"]))
-        mark_map.setdefault(key, []).append(m["title"])
+        mark_map.setdefault(key, []).append(
+            {
+                "title": m["title"],
+                "detail": m.get("detail") or "",
+                "ruleCode": m.get("rule_code") or "",
+                "severity": m.get("severity") or "",
+            }
+        )
 
     note_map: dict[tuple, list] = {}
     for n in notes:
@@ -512,9 +581,11 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
         biz = str(d["biz_date"])
         l1 = org_l1(d.get("org_name"))
         key = (emp, biz)
-        mark_titles = mark_map.get(key, [])
+        mark_items = mark_map.get(key, [])
+        mark_titles = [item["title"] for item in mark_items if item.get("title")]
         if not mark_titles and d.get("mark_text"):
             mark_titles = [x for x in re.split(r"[；;]", d["mark_text"]) if x]
+            mark_items = [{"title": title, "detail": "", "ruleCode": "", "severity": ""} for title in mark_titles]
 
         expect_type = d.get("expect_type") or "on_duty"
         expect_bits = []
@@ -609,10 +680,17 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
                 "marked": bool(marked_set) and track == "observed" and d.get("trajectory_pattern")
                 in ("base_during_travel", "punch_only"),
             }
+            if src == "人脸" and str(sid) in face_photo_ids:
+                item["hasPhoto"] = True
             if src == "终端" and str(sid) in session_meta:
                 sm = session_meta[str(sid)]
                 rf = sm.get("remote_flag") or "unknown"
                 item["intranetLabel"] = "内网" if rf == "no" else ("非内网" if rf == "yes" else "未知")
+                item["terminalIp"] = str(sm.get("terminal_ip") or "").strip()
+                item["macAddr"] = str(sm.get("mac_addr") or "").strip()
+                item["terminalName"] = str(sm.get("terminal_name") or "").strip()
+                item["terminalUser"] = str(sm.get("terminal_user") or sm.get("employee_account") or "").strip()
+                item["assetNo"] = str(sm.get("asset_no") or "").strip()
             if track == "declared":
                 declared.append(item)
             elif track == "support":
@@ -652,7 +730,28 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
             sig_bits.append(f"打车 {taxi_n}")
         if hotel_n:
             sig_bits.append(f"酒店 {hotel_n}")
+        day_sessions = sessions_by_day.get(key, [])
+        terminal_ips = list(dict.fromkeys(str(s.get("terminal_ip") or "").strip() for s in day_sessions if str(s.get("terminal_ip") or "").strip()))
+        terminal_macs = list(dict.fromkeys(str(s.get("mac_addr") or "").strip() for s in day_sessions if str(s.get("mac_addr") or "").strip()))
+        terminal_names = list(dict.fromkeys(str(s.get("terminal_name") or "").strip() for s in day_sessions if str(s.get("terminal_name") or "").strip()))
+        if terminal_ips:
+            sig_bits.append("IP " + " / ".join(terminal_ips[:3]) + ("…" if len(terminal_ips) > 3 else ""))
         signal = " · ".join(sig_bits)
+        terminal_sessions = [
+            {
+                "sessionId": s.get("session_id") or "",
+                "terminalIp": str(s.get("terminal_ip") or "").strip(),
+                "macAddr": str(s.get("mac_addr") or "").strip(),
+                "terminalName": str(s.get("terminal_name") or "").strip(),
+                "terminalUser": str(s.get("terminal_user") or s.get("employee_account") or "").strip(),
+                "assetNo": str(s.get("asset_no") or "").strip(),
+                "startTime": str(s.get("start_time") or ""),
+                "endTime": str(s.get("end_time") or ""),
+                "activeMinutes": s.get("active_minutes") or 0,
+                "intranetLabel": "内网" if (s.get("remote_flag") or "") == "no" else ("非内网" if (s.get("remote_flag") or "") == "yes" else "未知"),
+            }
+            for s in sorted(day_sessions, key=lambda item: str(item.get("start_time") or ""))
+        ]
 
         row = {
             "id": f"{emp}-{biz}",
@@ -661,8 +760,13 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
             "orgFull": d.get("org_name") or l1,
             "employeeNo": emp,
             "name": d.get("employee_name") or emp,
+            "homeSite": d.get("home_site_code") or "",
             "expectType": expect_type,
             "expectText": expect_text,
+            "expectSite": d.get("expect_site_code") or "",
+            "expectCity": d.get("expect_city") or "",
+            "expectDocType": d.get("expect_doc_type") or "",
+            "expectDocNo": d.get("expect_doc_no") or "",
             "trajectory": traj_text,
             "startPlace": d.get("start_place_name") or "—",
             "endPlace": d.get("end_place_name") or "—",
@@ -670,6 +774,7 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
             "pattern": d.get("trajectory_pattern") or "unknown",
             "signal": signal,
             "marks": mark_titles,
+            "markDetails": mark_items,
             "hasFace": bool(d.get("face_pass_count")),
             "hasSession": bool(d.get("session_bound")),
             "hasRemoteSession": bool(d.get("remote_session")),
@@ -677,6 +782,20 @@ def build_bundle(conn, date_from: str, date_to: str) -> dict:
             "hasVehicle": veh_n > 0,
             "hasTicket": (d.get("ticket_link_status") or "none") not in ("none", "", None),
             "travelCity": d.get("travel_city") or "",
+            "travelRequestNo": d.get("travel_request_no") or "",
+            "punchIn": fmt_hms(d.get("punch_in_time")),
+            "punchOut": fmt_hms(d.get("punch_out_time")),
+            "punchCount": d.get("punch_count") or 0,
+            "facePassCount": d.get("face_pass_count") or 0,
+            "faceFirstIn": fmt_hms(d.get("face_first_in_time")),
+            "faceLastOut": fmt_hms(d.get("face_last_out_time")),
+            "activeMinutes": d.get("active_minutes") or 0,
+            "segmentCount": d.get("segment_count") or len(timeline),
+            "ticketLinkStatus": d.get("ticket_link_status") or "none",
+            "terminalIps": terminal_ips,
+            "terminalMacs": terminal_macs,
+            "terminalNames": terminal_names,
+            "terminalSessions": terminal_sessions,
             "segments": {
                 "timeline": timeline,
                 "declared": declared,
@@ -841,20 +960,28 @@ def fetch_source_doc(
                 return None
             gate = r.get("gate_name") or ""
             direction = "离开" if ("出口" in gate or "离" in gate) else ("进入" if ("入口" in gate or "进" in gate) else "unknown")
+            img_url = (r.get("image_url") or "").strip()
             return {
                 "type": "人脸通行",
                 "title": "开门/人脸通行记录",
-                "subtitle": "来源 · stg_door_open（不展示抓拍照片）",
+                "subtitle": "来源 · stg_door_open",
+                "hasPhoto": bool(img_url),
+                "photoId": str(r["stg_id"]) if img_url else "",
                 "fields": [
                     ["记录号", str(r["stg_id"])],
                     ["姓名 / 工号", f"{r.get('person_name') or '—'} / {r.get('employee_no') or '—'}"],
+                    ["人员ID", r.get("person_id") or "—"],
                     ["组织", r.get("org_path") or "—"],
                     ["通行时间", str(r.get("pass_time") or "—")],
                     ["门禁点", gate or "—"],
                     ["方向（推断）", direction],
                     ["区域", r.get("area_name") or "—"],
                     ["开门方式", r.get("open_mode") or "—"],
+                    ["卡号", r.get("card_no") or "—"],
                     ["认证结果", r.get("auth_result") or "—"],
+                    ["温度 / 状态", f"{r.get('temperature') or '—'} / {r.get('temperature_status') or '—'}"],
+                    ["酒精检测", r.get("alcohol_check") or "—"],
+                    ["抓拍照片", "见上方预览，可点开原图" if img_url else "无照片"],
                 ],
             }
 
@@ -886,22 +1013,52 @@ def fetch_source_doc(
                 f"{x['terminal_ip']}（{'内网' if x['remote_flag']=='no' else ('非内网' if x['remote_flag']=='yes' else '未知')}）"
                 for x in ip_rows
             ) or "—"
+            cur.execute(
+                """
+                SELECT event_time, event_type, terminal_ip, mac_addr, account_name, remote_flag
+                  FROM ods_endpoint_event
+                 WHERE biz_date = %s AND employee_no_guess = %s AND asset_no = %s
+                 ORDER BY event_time
+                """,
+                (s["biz_date"], s["employee_no"], s["asset_no"]),
+            )
+            event_lines = []
+            for ev in cur.fetchall():
+                et = str(ev.get("event_type") or "")
+                rf_ev = ev.get("remote_flag") or "unknown"
+                net = "内网" if rf_ev == "no" else ("非内网" if rf_ev == "yes" else "未知")
+                event_lines.append(
+                    f"{_doc_text(ev.get('event_time'))}  {EVENT_TYPE_LABEL.get(et, et or '事件')}  "
+                    f"IP {ev.get('terminal_ip') or '—'}  MAC {ev.get('mac_addr') or '—'}  "
+                    f"账号 {ev.get('account_name') or '—'}  {net}"
+                )
             rf = s.get("remote_flag") or "unknown"
             intranet_text, ip_note = classify_ip_note(conn, s.get("terminal_ip"))
             if rf == "no" and intranet_text.startswith("否"):
                 intranet_text = "是（内网）"
                 ip_note = "当日该终端至少有一笔事件命中内网IP"
+            emp_acc = s.get("employee_account") or s.get("employee_no") or "—"
+            term_user = s.get("terminal_user") or "—"
             return {
                 "type": "终端会话",
                 "title": "终端会话详情",
-                "subtitle": "来源 · dwd_work_session（不展示终端账号）",
+                "subtitle": "来源 · dwd_work_session / ods_endpoint_event",
                 "fields": [
                     ["会话ID", s["session_id"]],
+                    ["工号", s.get("employee_no") or "—"],
+                    ["业务日期", _doc_text(s.get("biz_date"))],
+                    ["终端登录 IP", s.get("terminal_ip") or "—"],
+                    ["MAC 地址", s.get("mac_addr") or "—"],
+                    ["当日出现过的 IP", ip_list_txt],
                     ["是否内网登录", intranet_text],
                     ["内网判定依据", ip_note],
+                    ["员工账号 / 终端用户名", f"{emp_acc} / {term_user}"],
+                    ["终端名", s.get("terminal_name") or "—"],
+                    ["设备标识码", s.get("asset_no") or "—"],
                     ["会话开始", str(s.get("start_time") or "—")],
                     ["会话结束", str(s.get("end_time") or "—")],
-                    ["有效活动时长", f"{s.get('active_minutes') or 0} 分钟"],
+                    ["有效活动时长", f"{s.get('active_minutes') or 0} 分钟（unlock→lock 配对汇总）"],
+                    ["当日终端事件", "\n".join(event_lines) or "—"],
                 ],
             }
 
@@ -910,8 +1067,10 @@ def fetch_source_doc(
                 return None
             cur.execute(
                 """
-                SELECT stg_id, parking_lot, plate_no, owner_name, enter_time, enter_gate,
-                       enter_identity, leave_time, leave_gate, leave_identity, park_fee, flow_no
+                SELECT stg_id, parking_lot, card_face_no, plate_no, owner_name, owner_mobile,
+                       enter_time, enter_gate, enter_identity, enter_mode, enter_reason,
+                       leave_time, leave_gate, leave_identity, leave_mode, leave_reason,
+                       park_fee, flow_no
                   FROM stg_parking_access WHERE stg_id = %s LIMIT 1
                 """,
                 (int(record_id),),
@@ -922,15 +1081,20 @@ def fetch_source_doc(
             return {
                 "type": "车辆旁证",
                 "title": "车场进出记录",
-                "subtitle": "来源 · stg_parking_access（旁证，不展示手机号）",
+                "subtitle": "来源 · stg_parking_access（旁证）",
                 "fields": [
                     ["记录号", str(v["stg_id"])],
                     ["停车场", v.get("parking_lot") or "—"],
                     ["车牌号码", v.get("plate_no") or "—"],
+                    ["卡面号码", v.get("card_face_no") or "—"],
                     ["车主姓名", v.get("owner_name") or "—"],
+                    ["车主手机号", v.get("owner_mobile") or "—"],
                     ["进场时间 / 通道", f"{v.get('enter_time') or '—'} / {v.get('enter_gate') or '—'}"],
+                    ["进场身份 / 放行", f"{v.get('enter_identity') or '—'} / {v.get('enter_mode') or '—'}"],
+                    ["进场原因", v.get("enter_reason") or "—"],
                     ["出场时间 / 通道", f"{v.get('leave_time') or '—'} / {v.get('leave_gate') or '—'}"],
-                    ["进出身份", f"{v.get('enter_identity') or '—'} / {v.get('leave_identity') or '—'}"],
+                    ["出场身份 / 放行", f"{v.get('leave_identity') or '—'} / {v.get('leave_mode') or '—'}"],
+                    ["离场原因", v.get("leave_reason") or "—"],
                     ["停车费用", f"{v.get('park_fee') if v.get('park_fee') is not None else '—'} 元"],
                     ["流水号", v.get("flow_no") or "—"],
                 ],
@@ -940,8 +1104,9 @@ def fetch_source_doc(
             cur.execute(
                 """
                 SELECT request_no, employee_no, employee_name, org_name, dest_city, depart_city,
-                       start_date, end_date, start_time, end_time, request_status_raw, has_companion,
-                       companion_nos, companion_names, reason, apply_date_raw
+                       transport_mode, start_date, end_date, start_time, end_time, request_status_raw,
+                       request_status, has_companion, companion_nos, companion_names, reason,
+                       apply_date_raw, source_row_id
                   FROM v_ods_travel_request WHERE request_no = %s
                 """,
                 (record_id,),
@@ -972,6 +1137,7 @@ def fetch_source_doc(
                     ["订单状态", r.get("order_status") or "—"],
                     ["乘机人", f"{r.get('employee_no') or '—'} / {r.get('passenger_name') or '—'}"],
                     ["航班号", r.get("flight_no") or "—"],
+                    ["出行日", _doc_text(r.get("travel_day"))],
                     ["航程", f"{r.get('from_city') or '—'} → {r.get('to_city') or '—'}"],
                     ["出发时间", str(r.get("dep_time") or "—")],
                     ["到达时间", str(r.get("arr_time") or "—")],
@@ -1000,6 +1166,7 @@ def fetch_source_doc(
                     ["订单状态", r.get("order_status") or "—"],
                     ["乘车人", f"{r.get('employee_no') or '—'} / {r.get('passenger_name') or '—'}"],
                     ["车次", r.get("train_no") or "—"],
+                    ["出行日", _doc_text(r.get("travel_day"))],
                     ["区间", f"{r.get('from_station') or '—'} → {r.get('to_station') or '—'}"],
                     ["发车时间", str(r.get("dep_time") or "—")],
                     ["到达时间", str(r.get("arr_time") or "—")],
@@ -1031,6 +1198,9 @@ def fetch_source_doc(
                     ["城市", f"{r.get('from_city') or '—'} → {r.get('to_city') or '—'}"],
                     ["上车地点", r.get("from_poi") or "—"],
                     ["下车地点", r.get("to_poi") or "—"],
+                    ["出行日", _doc_text(r.get("dep_date"))],
+                    ["用车事由", r.get("reason") or "—"],
+                    ["用途", r.get("purpose") or "—"],
                     ["费用类型 / 金额", f"{r.get('fee_type') or '—'} · ¥{r.get('amount') if r.get('amount') is not None else '—'}"],
                     ["关联差旅单", r.get("apply_no") or "未关联"],
                 ],
@@ -1092,6 +1262,8 @@ def fetch_source_doc(
                     ["打卡时间", _doc_text(punch.get("punch_time"))],
                     ["打卡类型", direction],
                     ["站点", punch.get("site_code") or "考勤机"],
+                    ["考勤设备", punch.get("device_code") or "—"],
+                    ["仓内记录号", punch.get("ods_id") or "—"],
                 ],
             }
 
@@ -1133,8 +1305,10 @@ def fetch_source_doc(
                     ["工号", shift.get("employee_no") or employee_no or "—"],
                     ["排班日期", _doc_text(shift.get("schedule_date"))],
                     ["班次", shift.get("shift_name") or record_id or "—"],
+                    ["班次编码", shift.get("shift_code") or "—"],
                     ["计划开始", _doc_text(shift.get("plan_start"))],
                     ["计划结束", _doc_text(shift.get("plan_end"))],
+                    ["是否跨天", "是" if shift.get("cross_day") else "否"],
                     ["站点", shift.get("site_code") or "—"],
                     ["状态", shift.get("schedule_status") or "—"],
                     ["记录号", shift.get("source_record_id") or record_id],
@@ -1174,6 +1348,8 @@ def fetch_source_doc(
                     ["事件类型", kind_label],
                     ["次序", str(event.get("seq_no") if event.get("seq_no") is not None else "—")],
                     ["时长（分钟）", str(event.get("duration_min") if event.get("duration_min") is not None else "—")],
+                    ["是否异常外出", "是" if event.get("abnormal_flag") else "否"],
+                    ["仓内记录号", event.get("ods_id") or "—"],
                 ],
             }
     return None
@@ -1360,7 +1536,7 @@ def _fallback_timeline_from_ods(conn, employee_no: str, biz_date: str) -> list[d
 
         cur.execute(
             """
-            SELECT source_record_id, pass_time, direction, gate_code
+            SELECT source_record_id, pass_time, direction, gate_code, image_url
               FROM ods_face_pass
              WHERE employee_no = %s AND biz_date = %s
              ORDER BY pass_time
@@ -1385,6 +1561,43 @@ def _fallback_timeline_from_ods(conn, employee_no: str, biz_date: str) -> list[d
                     "source": "人脸",
                     "sourceId": str(face.get("source_record_id") or ""),
                     "marked": False,
+                    "hasPhoto": bool(str(face.get("image_url") or "").strip()),
+                }
+            )
+
+        cur.execute(
+            """
+            SELECT session_id, terminal_ip, mac_addr, terminal_name, terminal_user, employee_account,
+                   asset_no, start_time, end_time, remote_flag
+              FROM dwd_work_session
+             WHERE employee_no = %s AND biz_date = %s
+             ORDER BY start_time
+            """,
+            (employee_no, biz_date),
+        )
+        for sess in cur.fetchall():
+            start_hms = fmt_hms(sess.get("start_time"))
+            end_hms = fmt_hms(sess.get("end_time"))
+            rf = sess.get("remote_flag") or "unknown"
+            items.append(
+                {
+                    "track": "observed",
+                    "trackLabel": TRACK_LABEL["observed"],
+                    "segmentType": "desk_session",
+                    "time": fmt_range(sess.get("start_time"), sess.get("end_time")) or start_hms or "—",
+                    "sortTime": start_hms or "99:99:99",
+                    "seq": 40,
+                    "label": f"终端 {start_hms}–{end_hms}".strip(" –") if start_hms or end_hms else "终端会话",
+                    "place": sess.get("terminal_name") or "终端",
+                    "source": "终端",
+                    "sourceId": sess.get("session_id") or "",
+                    "marked": False,
+                    "intranetLabel": "内网" if rf == "no" else ("非内网" if rf == "yes" else "未知"),
+                    "terminalIp": str(sess.get("terminal_ip") or "").strip(),
+                    "macAddr": str(sess.get("mac_addr") or "").strip(),
+                    "terminalName": str(sess.get("terminal_name") or "").strip(),
+                    "terminalUser": str(sess.get("terminal_user") or sess.get("employee_account") or "").strip(),
+                    "assetNo": str(sess.get("asset_no") or "").strip(),
                 }
             )
 
@@ -1412,6 +1625,85 @@ def load_day_timeline(employee_no: str, biz_date: str) -> dict[str, Any]:
         return {"employeeNo": employee_no, "bizDate": biz_date, "timeline": timeline}
     finally:
         conn.close()
+
+
+def _normalize_face_id(record_id: str) -> str:
+    text = (record_id or "").strip()
+    if text.startswith("FP-"):
+        text = text[3:]
+    return text
+
+
+def lookup_face_photo_url(conn, record_id: str) -> str:
+    face_id = _normalize_face_id(record_id)
+    if not face_id.isdigit():
+        return ""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT image_url FROM stg_door_open WHERE stg_id = %s LIMIT 1",
+            (int(face_id),),
+        )
+        row = cur.fetchone() or {}
+        url = str(row.get("image_url") or "").strip()
+        if url:
+            return url
+        cur.execute(
+            """
+            SELECT image_url FROM ods_face_pass
+             WHERE source_record_id = %s
+               AND image_url IS NOT NULL AND TRIM(image_url) <> ''
+             LIMIT 1
+            """,
+            (face_id,),
+        )
+        row = cur.fetchone() or {}
+        return str(row.get("image_url") or "").strip()
+
+
+def photo_url_allowed(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme in {"http", "https"} and (host == "ys7.com" or host.endswith(".ys7.com"))
+
+
+def fetch_remote_photo(url: str) -> tuple[bytes, str]:
+    if not photo_url_allowed(url):
+        raise ValueError("照片地址不受支持")
+    req = Request(url, headers={"User-Agent": "linsy-audit-presence/1.0"})
+    try:
+        with urlopen(req, timeout=PHOTO_TIMEOUT_SEC) as resp:
+            final_url = resp.geturl() or url
+            if not photo_url_allowed(final_url):
+                raise ValueError("照片跳转地址不受支持")
+            content_type = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+            data = resp.read(PHOTO_MAX_BYTES + 1)
+    except HTTPError as exc:
+        raise ValueError(f"照片源返回 {exc.code}") from exc
+    except URLError as exc:
+        raise ValueError("照片源暂时无法访问") from exc
+    if not data:
+        raise ValueError("照片内容为空")
+    if len(data) > PHOTO_MAX_BYTES:
+        raise ValueError("照片超过大小上限")
+    if content_type not in {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}:
+        if data.startswith(b"\xff\xd8"):
+            content_type = "image/jpeg"
+        elif data.startswith(b"\x89PNG"):
+            content_type = "image/png"
+        else:
+            raise ValueError("照片格式无法识别")
+    return data, content_type
+
+
+def load_face_photo(record_id: str) -> tuple[bytes, str] | None:
+    conn = connect()
+    try:
+        url = lookup_face_photo_url(conn, record_id)
+    finally:
+        conn.close()
+    if not url:
+        return None
+    return fetch_remote_photo(url)
 
 
 def load_source_doc(

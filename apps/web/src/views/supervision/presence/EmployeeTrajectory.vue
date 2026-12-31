@@ -404,7 +404,41 @@
                         <p v-if="!daysFor(row.employeeNo).length" class="presence-muted">当前区间暂无其他日期</p>
                       </div>
                       <div class="tracks">
-                        <div class="focus-meta">{{ focusRow(row).name }} · {{ focusRow(row).date }} · {{ focusRow(row).expectText }}</div>
+                        <div class="focus-meta">{{ focusRow(row).name }} · {{ focusRow(row).employeeNo }} · {{ focusRow(row).date }} · {{ focusRow(row).orgFull || focusRow(row).org }} · {{ focusRow(row).expectText }}</div>
+                        <dl class="day-facts">
+                          <div><dt>应出勤</dt><dd>{{ focusRow(row).expectText }}</dd></div>
+                          <div><dt>常驻场地</dt><dd>{{ focusRow(row).homeSite || '—' }}</dd></div>
+                          <div><dt>预期场地 / 城市</dt><dd>{{ [focusRow(row).expectSite, focusRow(row).expectCity].filter(Boolean).join(' / ') || '—' }}</dd></div>
+                          <div><dt>打卡</dt><dd>{{ punchFact(focusRow(row)) }}</dd></div>
+                          <div><dt>人脸</dt><dd>{{ faceFact(focusRow(row)) }}</dd></div>
+                          <div><dt>终端会话</dt><dd>{{ sessionFact(focusRow(row)) }}</dd></div>
+                          <div><dt>终端登录 IP</dt><dd>{{ (focusRow(row).terminalIps || []).join('、') || '—' }}</dd></div>
+                          <div><dt>MAC</dt><dd>{{ (focusRow(row).terminalMacs || []).join('、') || '—' }}</dd></div>
+                          <div><dt>终端名</dt><dd>{{ (focusRow(row).terminalNames || []).join('、') || '—' }}</dd></div>
+                          <div><dt>首末地点</dt><dd>{{ focusRow(row).startPlace }} → {{ focusRow(row).endPlace }}</dd></div>
+                          <div><dt>城市路径</dt><dd>{{ focusRow(row).cityPath || '—' }}</dd></div>
+                          <div><dt>票务关联</dt><dd>{{ ticketFact(focusRow(row)) }}</dd></div>
+                        </dl>
+                        <div v-if="(focusRow(row).terminalSessions || []).length" class="session-list">
+                          <h4>当日终端登录</h4>
+                          <p v-for="sess in focusRow(row).terminalSessions" :key="sess.sessionId">
+                            {{ sess.startTime || '—' }} ~ {{ sess.endTime || '—' }}
+                            · IP {{ sess.terminalIp || '未上报' }}
+                            · MAC {{ sess.macAddr || '—' }}
+                            · {{ sess.terminalName || '未命名终端' }}
+                            · 账号 {{ sess.terminalUser || '—' }}
+                            · {{ sess.intranetLabel || '未知' }}
+                            · {{ sess.activeMinutes || 0 }} 分钟
+                          </p>
+                        </div>
+                        <div v-if="(focusRow(row).markDetails || []).length" class="mark-detail-list">
+                          <h4>标注明细</h4>
+                          <p v-for="mark in focusRow(row).markDetails" :key="`${mark.ruleCode}-${mark.title}`">
+                            <strong>{{ mark.severity || '' }} {{ mark.title }}</strong>
+                            <span v-if="mark.ruleCode"> · {{ mark.ruleCode }}</span>
+                            <span v-if="mark.detail"> · {{ mark.detail }}</span>
+                          </p>
+                        </div>
                         <div class="track-block">
                           <h4>轨迹明细（按时间顺序：打卡 / 人脸 / 终端 / 车辆 / 外出 / 差旅） · 点击段查看原始单据</h4>
                           <p v-if="timelineLoading === focusRow(row).id" class="presence-muted empty-inline">正在加载轨迹明细…</p>
@@ -422,6 +456,11 @@
                               <div class="meta">
                                 <span class="seg-badge">{{ seg.trackLabel || seg.source }}</span>
                                 {{ seg.place }} · {{ seg.source }} · {{ seg.sourceId }}
+                                <span v-if="seg.terminalIp"> · IP {{ seg.terminalIp }}</span>
+                                <span v-if="seg.macAddr"> · MAC {{ seg.macAddr }}</span>
+                                <span v-if="seg.terminalName"> · {{ seg.terminalName }}</span>
+                                <span v-if="seg.terminalUser"> · 账号 {{ seg.terminalUser }}</span>
+                                <span v-if="seg.hasPhoto" class="seg-badge seg-badge-photo">有照片</span>
                                 <span v-if="seg.intranetLabel" class="seg-badge" :class="seg.intranetLabel === '内网' ? 'seg-badge-in' : 'seg-badge-out'">{{ seg.intranetLabel }}</span>
                                 <span v-if="seg.mergedCount" class="seg-badge seg-badge-dedup" :title="seg.mergedIds?.length ? `已合并重复单据 ID：${seg.mergedIds.join(', ')}` : undefined">已合并 {{ seg.mergedCount }} 条重复{{ seg.mergedLastTime && seg.mergedLastTime !== (seg.sortTime || seg.time) ? `，至 ${seg.mergedLastTime}` : '' }}</span>
                               </div>
@@ -485,13 +524,25 @@
         <button type="button" class="drawer-close" @click="drawer = null">关闭</button>
       </div>
       <div class="drawer-body">
-        <p v-if="drawerSeg" class="drawer-seg"><strong>{{ drawerSeg.label }}</strong><span>{{ drawerSeg.time }} · {{ drawerSeg.place }} · {{ drawerSeg.source }} · {{ drawerSeg.sourceId }}</span></p>
+        <p v-if="drawerSeg" class="drawer-seg"><strong>{{ drawerSeg.label }}</strong><span>{{ drawerSeg.time }} · {{ drawerSeg.place }} · {{ drawerSeg.source }} · {{ drawerSeg.sourceId }}<template v-if="drawerSeg.terminalIp"> · IP {{ drawerSeg.terminalIp }}</template><template v-if="drawerSeg.macAddr"> · MAC {{ drawerSeg.macAddr }}</template></span></p>
+        <div v-if="drawer.hasPhoto" class="drawer-photo">
+          <p v-if="photoLoading" class="presence-muted">正在加载抓拍照片…</p>
+          <button v-else-if="photoUrl" type="button" class="drawer-photo-btn" @click="photoPreviewOpen = true">
+            <img :src="photoUrl" alt="人脸抓拍照片" />
+            <span>点击查看原图</span>
+          </button>
+          <p v-else class="presence-muted">{{ photoError || '暂无抓拍照片' }}</p>
+        </div>
         <dl class="drawer-fields">
           <div v-for="field in drawer.fields" :key="field[0]"><dt>{{ field[0] }}</dt><dd>{{ field[1] }}</dd></div>
         </dl>
       </div>
-      <p class="drawer-foot">只读回源 · 不展示抓拍照片、终端账号与手机号</p>
+      <p class="drawer-foot">只读回源 · 有抓拍链接的照片可在此查看</p>
     </aside>
+
+    <div v-if="photoPreviewOpen && photoUrl" class="photo-preview-mask" @click="photoPreviewOpen = false">
+      <img :src="photoUrl" alt="人脸抓拍原图" @click.stop />
+    </div>
 
     <div v-if="exportOpen" class="modal-mask" @click.self="exportOpen = false">
       <div class="modal">
@@ -573,6 +624,10 @@ const noteDraft = ref('')
 const noteAuthor = ref(localStorage.getItem('presence_note_author') || authStore.state.user?.name || '')
 const drawer = ref<PresenceSourceDoc | null>(null)
 const drawerSeg = ref<PresenceSegment | null>(null)
+const photoUrl = ref('')
+const photoLoading = ref(false)
+const photoError = ref('')
+const photoPreviewOpen = ref(false)
 const exportOpen = ref(false)
 const exportPurpose = ref('')
 const toast = ref('')
@@ -989,7 +1044,38 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onKey)
+  revokePhotoUrl()
 })
+
+function revokePhotoUrl() {
+  if (photoUrl.value) URL.revokeObjectURL(photoUrl.value)
+  photoUrl.value = ''
+}
+
+async function loadDrawerPhoto(doc: PresenceSourceDoc | null) {
+  revokePhotoUrl()
+  photoError.value = ''
+  photoPreviewOpen.value = false
+  if (!doc?.hasPhoto || !doc.photoId) {
+    photoLoading.value = false
+    return
+  }
+  photoLoading.value = true
+  try {
+    const blob = await presenceApi.facePhoto(doc.photoId)
+    if (!(blob instanceof Blob) || (blob.type && blob.type.includes('application/json'))) {
+      photoError.value = '照片暂时无法加载'
+      return
+    }
+    photoUrl.value = URL.createObjectURL(blob)
+  } catch {
+    photoError.value = '照片暂时无法加载'
+  } finally {
+    photoLoading.value = false
+  }
+}
+
+watch(drawer, (doc) => { void loadDrawerPhoto(doc) })
 
 function onDocClick(event: MouseEvent) {
   if (orgBoxRef.value && !orgBoxRef.value.contains(event.target as Node)) orgMenuOpen.value = false
@@ -1254,6 +1340,28 @@ function resetFilters() {
   page.value = 1
 }
 
+function punchFact(row: PresenceRow) {
+  const bits = []
+  if (row.punchIn) bits.push(`上班 ${row.punchIn}`)
+  if (row.punchOut) bits.push(`下班 ${row.punchOut}`)
+  bits.push(`${row.punchCount || 0} 次`)
+  return bits.join(' · ')
+}
+function faceFact(row: PresenceRow) {
+  const bits = [`${row.facePassCount || 0} 次`]
+  if (row.faceFirstIn) bits.push(`首次进入 ${row.faceFirstIn}`)
+  if (row.faceLastOut) bits.push(`末次离开 ${row.faceLastOut}`)
+  return bits.join(' · ')
+}
+function sessionFact(row: PresenceRow) {
+  if (!row.hasSession && !(row.terminalSessions || []).length) return '无终端会话'
+  return `${(row.terminalSessions || []).length || (row.hasSession ? 1 : 0)} 段 · 有效 ${row.activeMinutes || 0} 分钟${row.hasRemoteSession ? ' · 含非内网' : ''}`
+}
+function ticketFact(row: PresenceRow) {
+  const status = row.ticketLinkStatus || (row.hasTicket ? 'linked' : 'none')
+  if (status === 'none' || !status) return '无票'
+  return status === 'linked' ? '已关联差旅票' : status
+}
 function daysFor(no: string) { return baseRows.value.filter((item) => item.employeeNo === no).sort((a, b) => a.date.localeCompare(b.date)) }
 function focusDate(row: PresenceRow) { return focusDateByEmp.value[row.employeeNo] || row.date }
 function focusRow(row: PresenceRow) {
@@ -1352,9 +1460,9 @@ async function removeNote(row: PresenceRow, noteId: string) {
 
 function confirmExport() {
   if (!exportPurpose.value) { notify('请填写导出用途'); return }
-  const header = ['日期', '工号', '姓名', '一级部门', '完整部门', '应出勤状态', '轨迹', '首地点', '末地点', '城市路径', '形态', '信号', '标注', '备注数']
+  const header = ['日期', '工号', '姓名', '一级部门', '完整部门', '应出勤状态', '轨迹', '首地点', '末地点', '城市路径', '形态', '信号', '终端登录IP', 'MAC', '终端名', '标注', '标注明细', '备注数']
   const csvEsc = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
-  const lines = [header.map(csvEsc).join(','), ...sortedRows.value.map((row) => [row.date, row.employeeNo, row.name, row.org, row.orgFull || row.org, row.expectText, row.trajectory, row.startPlace, row.endPlace, row.cityPath, PATTERN_LABEL[row.pattern] || row.pattern, row.signal, row.marks.join('；'), row.notes.length].map(csvEsc).join(','))]
+  const lines = [header.map(csvEsc).join(','), ...sortedRows.value.map((row) => [row.date, row.employeeNo, row.name, row.org, row.orgFull || row.org, row.expectText, row.trajectory, row.startPlace, row.endPlace, row.cityPath, PATTERN_LABEL[row.pattern] || row.pattern, row.signal, (row.terminalIps || []).join(' / '), (row.terminalMacs || []).join(' / '), (row.terminalNames || []).join(' / '), row.marks.join('；'), (row.markDetails || []).map((item) => [item.severity, item.ruleCode, item.title, item.detail].filter(Boolean).join(' ')).join('；'), row.notes.length].map(csvEsc).join(','))]
   const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

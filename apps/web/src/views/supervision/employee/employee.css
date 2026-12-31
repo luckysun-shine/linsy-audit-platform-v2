@@ -316,7 +316,23 @@
 .day-chip small { display: block; margin-top: 2px; color: var(--color-text-secondary); font-size: 12px; font-weight: 400; }
 .tracks { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .focus-meta { color: var(--color-text-secondary); font-size: 13px; }
-.track-block h4 { margin: 0 0 8px; color: var(--color-text-secondary); font-size: 12px; letter-spacing: .06em; }
+.day-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.day-facts div { min-width: 0; }
+.day-facts dt { color: var(--color-text-secondary); font-size: 12px; font-weight: 400; }
+.day-facts dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; word-break: break-all; }
+.session-list, .mark-detail-list { display: grid; gap: 6px; }
+.session-list h4, .mark-detail-list h4, .track-block h4 { margin: 0 0 8px; color: var(--color-text-secondary); font-size: 12px; letter-spacing: .06em; }
+.session-list p, .mark-detail-list p { margin: 0; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: #fff; font-size: 12px; line-height: 1.5; word-break: break-all; }
+.mark-detail-list strong { font-weight: 650; }
 .presence-page .seg.marked { border-color: #f0b4b8; background: #fff7f7; }
 .presence-page .seg:not(.marked):hover { border-color: #b9d4ce; background: #f7fbfa; }
 .presence-page .seg {
@@ -351,6 +367,7 @@
 .seg-badge-in { color: #0e7c66; background: rgba(22, 160, 133, 0.14); }
 .seg-badge-out { color: #6b46c1; background: rgba(115, 94, 173, 0.14); }
 .seg-badge-dedup { color: #8a5a00; background: rgba(233, 157, 57, 0.16); }
+.seg-badge-photo { color: #0e5f8a; background: rgba(75, 143, 217, 0.16); }
 .seg .meta { margin-top: 4px; color: var(--color-text-secondary); font-size: 12px; }
 .seg .seg-action { padding-top: 2px; color: var(--linsy-immersive); font-size: 12px; font-weight: 650; white-space: nowrap; }
 .empty-inline { margin: 0; min-height: 0; padding: 8px 0; }
@@ -398,7 +415,7 @@
   z-index: 41;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  width: min(420px, 100%);
+  width: min(560px, 100%);
   height: 100%;
   background: var(--color-surface);
   box-shadow: var(--shadow-float);
@@ -421,8 +438,31 @@
   background: #f2f8f6;
   font-size: 13px;
 }
+.drawer-photo { margin: 0 0 16px; }
+.drawer-photo-btn {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #f7fbfa;
+  text-align: left;
+}
+.drawer-photo-btn img { display: block; width: 100%; max-height: 320px; object-fit: contain; background: #102a30; border-radius: 6px; }
+.drawer-photo-btn span { color: var(--linsy-immersive); font-size: 12px; font-weight: 650; }
+.photo-preview-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 22, 26, .78);
+}
+.photo-preview-mask img { max-width: min(920px, 100%); max-height: calc(100vh - 48px); object-fit: contain; border-radius: 8px; }
 .drawer-fields { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
-.drawer-fields div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--color-border); font-size: 13px; }
+.drawer-fields div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--color-border); font-size: 13px; }
 .drawer-fields div:last-child { border-bottom: 0; }
 .drawer-fields dt { color: var(--color-text-secondary); font-weight: 400; }
 .drawer-fields dd { margin: 0; font-weight: 600; word-break: break-all; white-space: pre-line; }
@@ -901,6 +941,7 @@
   .pattern-bars button, .mark-list button, .city-list button, .org-rank button { grid-template-columns: 1fr; }
   .presence-page .seg { grid-template-columns: 72px minmax(0, 1fr) auto; }
   .expand-inner { grid-template-columns: 1fr; }
+  .day-facts { grid-template-columns: 1fr 1fr; }
   .day-strip { flex-direction: row; flex-wrap: wrap; }
 }
 @media (max-width: 520px) {

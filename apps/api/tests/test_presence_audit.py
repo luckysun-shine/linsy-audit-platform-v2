@@ -95,7 +95,9 @@ def warehouse():
             {"request_no": "T1", "start_date": "2026-12-12", "end_date": "2026-12-12"},
         ],
         "ods_face_pass": [{"source_record_id": "R7"}],
-        "dwd_work_session": [{"session_id": "R6", "remote_flag": "no", "terminal_user": "secret-user"}],
+        "dwd_work_session": [{"session_id": "R6", "employee_no": "E1", "biz_date": DAY, "remote_flag": "no",
+                              "terminal_ip": "10.0.0.8", "mac_addr": "AA:BB:CC:DD:EE:FF",
+                              "terminal_name": "PC-01", "terminal_user": "desk-user", "asset_no": "A1"}],
         "dim_employee": [{"ym": "202612", "l1": "产品中心", "cnt": 5}, {"ym": "", "l1": "x", "cnt": 1}],
     })
 
@@ -158,7 +160,11 @@ def test_build_bundle():
     assert "(×2)" in first["trajectory"]
     assert "打车 1" in first["signal"] and "酒店 1" in first["signal"]
     assert first["notes"][0]["content"] == "已核"
-    assert "secret-user" not in str(result)
+    assert first["terminalIps"] == ["10.0.0.8"]
+    assert "10.0.0.8" in first["signal"]
+    session_seg = next(item for item in first["segments"]["timeline"] if item.get("segmentType") == "desk_session")
+    assert session_seg["terminalIp"] == "10.0.0.8"
+    assert session_seg["terminalUser"] == "desk-user"
     assert second["marks"] == ["异常", "待核"] and second["trajectory"] == "全天无实迹信号"
     assert third["expectText"] == "在岗 · 早班"
     assert result["orgs"] == ["产品中心"]
@@ -186,7 +192,8 @@ def test_build_bundle():
 @pytest.mark.parametrize("source,table,row,kind", [
     ("人脸", "stg_door_open", {"stg_id": 1, "gate_name": "东门入口", "image_url": "photo"}, "人脸通行"),
     ("终端", "dwd_work_session", {"session_id": "1", "biz_date": DAY, "employee_no": "E1", "asset_no": "A",
-                                 "terminal_ip": "8.8.8.8", "remote_flag": "no", "terminal_user": "photo"}, "终端会话"),
+                                 "terminal_ip": "8.8.8.8", "mac_addr": "AA:BB", "terminal_name": "PC-01",
+                                 "remote_flag": "no", "terminal_user": "desk-user"}, "终端会话"),
     ("车辆", "stg_parking_access", {"stg_id": 1, "plate_no": "粤A12345"}, "车辆旁证"),
     ("差旅申请", "v_ods_travel_request", {"request_no": "1"}, "差旅申请"),
     ("机票", "v_dwd_air_order", {"order_no": "1"}, "机票订单"),
@@ -200,12 +207,21 @@ def test_source_docs(source, table, row, kind):
     conn = FakeConn({table: [row], "ods_endpoint_event": [{"terminal_ip": "8.8.8.8", "remote_flag": "yes"}]})
     doc = presence.fetch_source_doc(conn, source, "1")
     assert doc["type"] == kind
-    assert "photo" not in str(doc)
+    if source == "人脸":
+        assert doc["hasPhoto"] is True
+        assert doc["photoId"] == "1"
+        assert ["抓拍照片", "见上方预览，可点开原图"] in doc["fields"]
+    else:
+        assert "photo" not in str(doc)
     if source == "车辆":
         assert ["车牌号码", "粤A12345"] in doc["fields"]
     if source == "打车":
         assert ["上车地点", "酒店门口"] in doc["fields"]
         assert ["下车地点", "园区"] in doc["fields"]
+    if source == "终端":
+        assert ["终端登录 IP", "8.8.8.8"] in doc["fields"]
+        assert ["MAC 地址", "AA:BB"] in doc["fields"]
+        assert ["终端名", "PC-01"] in doc["fields"]
     assert presence.fetch_source_doc(FakeConn(), source, "1") is None
 
 
@@ -229,6 +245,11 @@ def test_source_doc_edges():
         }],
     })
     assert presence.fetch_source_doc(leave_conn, "请假", "休息", "E1", "2026-12-10")["type"] == "请假"
+    photo_conn = FakeConn({"stg_door_open": [{"stg_id": 1, "image_url": "https://open.ys7.com/a.jpg"}]})
+    assert presence.lookup_face_photo_url(photo_conn, "FP-1") == "https://open.ys7.com/a.jpg"
+    assert presence.lookup_face_photo_url(FakeConn(), "1") == ""
+    assert presence.photo_url_allowed("https://open.ys7.com/a.jpg")
+    assert not presence.photo_url_allowed("https://example.com/a.jpg")
     assert presence.classify_ip_note(conn, "")[0] == "未知（无IP）"
     assert presence.classify_ip_note(conn, "10.0.0.1")[0] == "是（内网）"
     hit = FakeConn({"dim_intranet_ip": [{"site_name": "总部", "ip_pattern": "8.8.8.8"}]})
@@ -301,6 +322,13 @@ def test_presence_api(client, auth_headers, monkeypatch):
     assert client.get(f"{base}/source-doc", headers=auth_headers).status_code == 422
     assert client.get(f"{base}/source-doc?source=差旅申请&id=T1", headers=auth_headers).status_code == 200
     assert client.get(f"{base}/source-doc?source=未知&id=1", headers=auth_headers).status_code == 404
+    assert client.get(f"{base}/face-photo", headers=auth_headers).status_code == 422
+    monkeypatch.setattr(presence_api, "load_face_photo", lambda _id: None)
+    assert client.get(f"{base}/face-photo?id=1", headers=auth_headers).status_code == 404
+    monkeypatch.setattr(presence_api, "load_face_photo", lambda _id: (b"\xff\xd8fake", "image/jpeg"))
+    photo = client.get(f"{base}/face-photo?id=1", headers=auth_headers)
+    assert photo.status_code == 200
+    assert photo.data.startswith(b"\xff\xd8")
     note = {"employeeNo": "E1", "bizDate": "2026-12-10", "content": "备注"}
     assert client.post(f"{base}/notes", json=note, headers=auth_headers).status_code == 201
     assert client.post(f"{base}/notes", json={}, headers=auth_headers).status_code == 422

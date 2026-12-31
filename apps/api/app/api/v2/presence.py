@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app, request
+from flask import Blueprint, Response, current_app, request
 
 from app.common.audit import write_operation
 from app.common.errors import AppError
@@ -16,6 +16,7 @@ from app.services.presence_audit import (
     list_data_issues,
     load_bundle,
     load_day_timeline,
+    load_face_photo,
     load_source_doc,
 )
 from app.services.presence_audit import staging_import
@@ -86,6 +87,24 @@ def presence_source_doc():
     if not doc:
         raise AppError("NOT_FOUND", "未找到对应原始单据", 404)
     return success(doc)
+
+
+@presence_bp.get("/face-photo")
+@permission_required("supervision:profile:read")
+def presence_face_photo():
+    record_id = (request.args.get("id") or request.args.get("recordId") or "").strip()
+    if not record_id:
+        raise AppError("VALIDATION_ERROR", "需要照片记录号", 422)
+    try:
+        photo = load_face_photo(record_id)
+    except ValueError as exc:
+        raise AppError("PRESENCE_PHOTO_UNAVAILABLE", str(exc), 502) from exc
+    except Exception as exc:
+        raise _warehouse_error(exc) from exc
+    if not photo:
+        raise AppError("NOT_FOUND", "未找到对应抓拍照片", 404)
+    content, mime = photo
+    return Response(content, mimetype=mime)
 
 
 @presence_bp.post("/notes")

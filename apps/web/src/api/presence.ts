@@ -36,10 +36,36 @@ export interface PresenceSegment {
   source: string
   sourceId: string
   marked?: boolean
+  hasPhoto?: boolean
   intranetLabel?: string
+  terminalIp?: string
+  macAddr?: string
+  terminalName?: string
+  terminalUser?: string
+  assetNo?: string
   mergedCount?: number
   mergedLastTime?: string
   mergedIds?: string[]
+}
+
+export interface PresenceMarkDetail {
+  title: string
+  detail?: string
+  ruleCode?: string
+  severity?: string
+}
+
+export interface PresenceTerminalSession {
+  sessionId: string
+  terminalIp?: string
+  macAddr?: string
+  terminalName?: string
+  terminalUser?: string
+  assetNo?: string
+  startTime?: string
+  endTime?: string
+  activeMinutes?: number
+  intranetLabel?: string
 }
 
 export interface PresenceRow {
@@ -49,8 +75,13 @@ export interface PresenceRow {
   orgFull?: string
   employeeNo: string
   name: string
+  homeSite?: string
   expectType: string
   expectText: string
+  expectSite?: string
+  expectCity?: string
+  expectDocType?: string
+  expectDocNo?: string
   trajectory: string
   startPlace: string
   endPlace: string
@@ -58,6 +89,7 @@ export interface PresenceRow {
   pattern: string
   signal: string
   marks: string[]
+  markDetails?: PresenceMarkDetail[]
   hasFace?: boolean
   hasSession?: boolean
   hasRemoteSession?: boolean
@@ -65,6 +97,20 @@ export interface PresenceRow {
   hasVehicle?: boolean
   hasTicket?: boolean
   travelCity?: string
+  travelRequestNo?: string
+  punchIn?: string
+  punchOut?: string
+  punchCount?: number
+  facePassCount?: number
+  faceFirstIn?: string
+  faceLastOut?: string
+  activeMinutes?: number
+  segmentCount?: number
+  ticketLinkStatus?: string
+  terminalIps?: string[]
+  terminalMacs?: string[]
+  terminalNames?: string[]
+  terminalSessions?: PresenceTerminalSession[]
   segments: {
     timeline: PresenceSegment[]
     declared?: PresenceSegment[]
@@ -113,6 +159,8 @@ export interface PresenceSourceDoc {
   type: string
   title: string
   subtitle?: string
+  hasPhoto?: boolean
+  photoId?: string
   fields: Array<[string, string]>
 }
 
@@ -202,6 +250,8 @@ export const presenceApi = {
     ),
   sourceDoc: (source: string, id: string, extra: { employeeNo?: string; date?: string } = {}) =>
     request.get<unknown, Envelope<PresenceSourceDoc>>(`${BASE}/source-doc`, { params: { source, id, ...extra } }),
+  facePhoto: (id: string) =>
+    request.get<unknown, Blob>(`${BASE}/face-photo`, { params: { id }, responseType: 'blob', timeout: 30000 } as never),
   addNote: (payload: { employeeNo: string; bizDate: string; content: string; author?: string }) =>
     request.post<unknown, Envelope<PresenceNote>>(`${BASE}/notes`, payload),
   deleteNote: (noteId: string) => request.delete<unknown, Envelope<{ id: string }>>(`${BASE}/notes/${encodeURIComponent(noteId)}`),
